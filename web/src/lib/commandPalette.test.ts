@@ -1,0 +1,114 @@
+import { expect, it } from "vitest";
+import {
+  dashboardCommands,
+  searchCommands,
+  workspaceCommands,
+} from "./commandPalette";
+import type { Project, Scoped, Volume, Workspace } from "../services/types";
+
+const workspace: Workspace = {
+  id: "studio",
+  name: "Studio",
+  permissions: ["files.read"],
+};
+const project: Project = {
+  id: "web",
+  name: "Café Web",
+  workspace_id: workspace.id,
+  git_url: "https://example.test/web",
+  permissions: ["deploy", "containers.exec"],
+};
+const can = (permission: string, scope?: Scoped) =>
+  scope?.permissions?.includes(permission) ?? false;
+
+it("ranks exact labels first and finds fuzzy, accent-insensitive multiword matches across fields", () => {
+  const commands = workspaceCommands(
+    { workspace, projects: [project], releases: [] },
+    () => true,
+  );
+  expect(searchCommands(commands, "containers")[0]?.action).toEqual({
+    kind: "navigate",
+    to: "/project/web/containers",
+  });
+  expect(searchCommands(commands, "cafe lgs")[0]?.action).toEqual({
+    kind: "navigate",
+    to: "/project/web/logs",
+  });
+  expect(searchCommands(commands, "studio envrnmt")[0]?.label).toBe(
+    "Environment",
+  );
+  expect(searchCommands(commands, "deploy nonexistent")).toEqual([]);
+});
+
+it("scopes deploy, runtime terminal and Files commands and never treats a volume as a terminal", () => {
+  const volumes = [
+    { id: "data", name: "Data" },
+    { id: "project-data", name: "Attachments", project_id: project.id },
+    { id: "hidden-data", name: "Cache", project_id: "unlisted-project" },
+    { id: "backup", name: "Backup", purpose: "backups" },
+  ] as Volume[];
+  const data = {
+    workspace,
+    projects: [project],
+    releases: [],
+    volumes,
+    containers: [
+      {
+        id: "running",
+        name: "Runtime",
+        project_id: project.id,
+        port: 80,
+        status: "running",
+        active_deployment: "d",
+      },
+      {
+        id: "stopped",
+        name: "Stopped",
+        project_id: project.id,
+        port: 80,
+        status: "stopped",
+        active_deployment: "d",
+      },
+      {
+        id: "queued",
+        name: "Queued",
+        project_id: project.id,
+        port: 80,
+        status: "running",
+      },
+    ],
+  };
+  const commands = workspaceCommands(data, can);
+  expect(
+    commands
+      .filter(({ action }) => action.kind !== "navigate")
+      .map(({ id }) => id),
+  ).toEqual([
+    "deploy:web",
+    "terminal:containers/running",
+    "files:volumes/data",
+  ]);
+  expect(commands.some(({ label }) => label === "Logs")).toBe(false);
+  expect(commands.some(({ label }) => label === "Environment")).toBe(true);
+  expect(
+    workspaceCommands(
+      {
+        ...data,
+        releases: [
+          {
+            id: "d",
+            status: "building",
+            created: "2026-01-01",
+            project_id: project.id,
+          },
+        ],
+      },
+      can,
+    ).some(({ action }) => action.kind === "deploy"),
+  ).toBe(false);
+  expect(
+    dashboardCommands([workspace], can, false, false, false).map(
+      ({ id }) => id,
+    ),
+  ).not.toContain("/system/network-firewall");
+});

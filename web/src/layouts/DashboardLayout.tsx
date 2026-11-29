@@ -28,6 +28,11 @@ import { ProjectLoading } from "../components/ProjectLoading";
 import { Skeleton } from "../components/Skeleton";
 import { SystemUpdateLink } from "../components/SystemUpdateLink";
 import { useLiveSubscription } from "../providers/LiveProvider";
+import {
+  CommandPalette,
+  commandKeyShortcuts,
+  commandShortcut,
+} from "../components/CommandPalette";
 
 interface DashboardContext {
   workspace?: Workspace;
@@ -70,6 +75,7 @@ export function DashboardLayout() {
     () => localStorage.getItem("startship-sidebar-collapsed") === "true",
   );
   const drawer = useRef<HTMLDialogElement>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const matchedWorkspace = workspaces.find(
     (w) =>
       w.id ===
@@ -148,6 +154,19 @@ export function DashboardLayout() {
           <Icon name="close" />
         </button>
       </div>
+      <button
+        type="button"
+        className="sidebar-selector command-trigger"
+        aria-label="Open command palette"
+        aria-haspopup="dialog"
+        aria-keyshortcuts={commandKeyShortcuts}
+        title={`Open command palette (${commandShortcut})`}
+        onClick={() => setPaletteOpen(true)}
+      >
+        <Icon name="search" />
+        <span className="selector-name">Quick search</span>
+        <kbd>{commandShortcut}</kbd>
+      </button>
       <Popover
         id={`workspace-menu-${mobile}`}
         className="sidebar-selector"
@@ -337,6 +356,13 @@ export function DashboardLayout() {
         >
           {ui.navigationOpen && sidebar(true)}
         </dialog>
+        <CommandPalette
+          open={paletteOpen}
+          setOpen={setPaletteOpen}
+          workspaces={workspaces}
+          workspacesPending={workspacesPending}
+          workspacesError={!!workspacesError}
+        />
         <div className="dashboard-body">
           <main className={projectId ? "main project-main" : "main"}>
             <div

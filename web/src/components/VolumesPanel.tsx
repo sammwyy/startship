@@ -20,6 +20,7 @@ import { Heading } from "./Heading";
 import { ProjectHeading } from "./ProjectHeading";
 import { ResourceTransfer } from "./ResourceTransfer";
 import { FileExplorerButton } from "./FileExplorerButton";
+import { useResourceAnchor } from "../lib/resourceAnchor";
 
 export function volumeSize(bytes: number) {
   if (!bytes) return "0 B";
@@ -195,6 +196,7 @@ export function VolumesPanel({
     services = useServices(workspaceId),
     projects = useQuery(queries.projects(workspaceId)),
     catalog = useQuery(queries.catalog());
+  useResourceAnchor("volume", volumes.data?.volumes);
   const [open, setOpen] = useState(false),
     changed = useResourceDeployNeeded(project),
     allowed =
@@ -283,7 +285,12 @@ export function VolumesPanel({
                       ?.name
                   : projects.data?.find((p) => p.id === v.project_id)?.name;
               return (
-                <div className="volume-table-row" key={v.id}>
+                <div
+                  className="volume-table-row"
+                  key={v.id}
+                  id={`volume-${v.id}`}
+                  tabIndex={-1}
+                >
                   <div className="volume-name">
                     <span className="volume-mark">
                       <Icon name="hard-drive" />
