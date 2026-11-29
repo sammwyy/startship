@@ -13,6 +13,7 @@ import {
 import type { WorkspaceNetwork } from "../../services/types";
 import { Heading } from "../../components/Heading";
 import { Icon } from "../../components/Icon";
+import { useResourceAnchor } from "../../lib/resourceAnchor";
 import { Empty, ErrorMessage, Loading } from "../../components/ui";
 import { ServicePicker } from "../../components/ServiceUI";
 import {
@@ -53,7 +54,12 @@ function NetworkCard({
     });
   }
   return (
-    <section className="panel service-panel" aria-label={network.name}>
+    <section
+      className="panel service-panel"
+      aria-label={network.name}
+      id={`network-${network.id}`}
+      tabIndex={-1}
+    >
       <div className="service-section-head">
         <h2>
           <Icon name="share" /> {network.name}
@@ -168,6 +174,7 @@ export function WorkspaceNetworksView() {
     connections = useConnections(id),
     { find } = useWorkspaceResources(id),
     manage = can("networks.manage", workspace);
+  useResourceAnchor("network", networks.data?.networks);
   function create() {
     ui.dialog({
       title: "New network",
