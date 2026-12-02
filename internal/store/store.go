@@ -11,6 +11,20 @@ import (
 	"time"
 )
 
+type GitHubSource struct {
+	HookID         string `json:"hook_id,omitempty"`
+	InstallationID int64  `json:"installation_id"`
+	RepositoryID   int64  `json:"repository_id"`
+	Repository     string `json:"repository"`
+}
+
+type WebhookFilters struct {
+	Branches     []string  `json:"branches,omitempty"`
+	IncludePaths []string  `json:"include_paths,omitempty"`
+	ExcludePaths []string  `json:"exclude_paths,omitempty"`
+	SkipMarkers  *[]string `json:"skip_markers,omitempty"`
+}
+
 type Record struct {
 	Previews          bool               `json:"previews"`
 	PreviewID         string             `json:"preview_id,omitempty"`
@@ -29,6 +43,8 @@ type Record struct {
 	ContainerReleases []string           `json:"container_releases,omitempty"`
 	GitURL            string             `json:"git_url,omitempty"`
 	GitToken          string             `json:"git_token,omitempty"`
+	GitHub            *GitHubSource      `json:"github,omitempty"`
+	WebhookFilters    *WebhookFilters    `json:"webhook_filters,omitempty"`
 	Branch            string             `json:"branch,omitempty"`
 	RootDir           string             `json:"root_dir,omitempty"`
 	BuildType         string             `json:"build_type,omitempty"`

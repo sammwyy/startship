@@ -1,4 +1,4 @@
-import type { Container, Release } from "../services/types";
+import type { Container, Project, Release } from "../services/types";
 
 export const projectSections = [
   ["overview", "Overview", "grid"],
@@ -42,10 +42,28 @@ export function environmentData(value: string) {
 }
 export const text = (form: FormData, name: string) =>
   String(form.get(name) ?? "");
-export function sourceData(form: FormData) {
+export function sourceData(form: FormData): {
+  branch: string;
+  git_url?: string;
+  git_token?: string;
+  github?: Project["github"] | null;
+} {
+  const branch = text(form, "branch");
+  if (form.get("source_kind") === "github") {
+    const choice = text(form, "github_repository");
+    if (!choice && form.get("existing_github")) return { branch };
+    if (!choice) throw new Error("Choose a GitHub repository.");
+    const [installation_id, repository_id, repository]: [
+      number,
+      number,
+      string,
+    ] = JSON.parse(choice);
+    return { branch, github: { installation_id, repository_id, repository } };
+  }
   return {
     git_url: text(form, "git_url"),
-    branch: text(form, "branch"),
+    branch,
+    ...(form.get("source_kind") === "manual" ? { github: null } : {}),
     ...(form.get("git_token") ? { git_token: text(form, "git_token") } : {}),
   };
 }

@@ -46,14 +46,21 @@ export function SourceView() {
             <dt>Branch</dt>
             <dd>{project.branch || "main"}</dd>
             <dt>Credentials</dt>
-            <dd>{project.has_git_token ? "Token configured" : "No token"}</dd>
+            <dd>
+              {project.github
+                ? "GitHub App installation"
+                : project.has_git_token
+                  ? "Token configured"
+                  : "No token"}
+            </dd>
           </dl>
         </section>
         <section className="panel panel-pad">
           <h2>GitHub webhook</h2>
           <p className="small muted">
-            A signed push queues one project deployment when automatic
-            deployment is enabled in the project overview.
+            {project.github
+              ? "The GitHub App delivers signed events automatically. A manually configured webhook is not needed for this source."
+              : "A signed push queues a project deployment when automatic deployment is enabled and its webhook filters match."}
           </p>
           <Field
             label="Payload URL"

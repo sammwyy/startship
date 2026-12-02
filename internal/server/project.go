@@ -144,6 +144,7 @@ func (a *Server) enqueueProject(p Record, next Record) (Record, error) {
 	next.ID, next.Kind, next.Owner, next.Parent, next.ProjectID = randomID(), "releases", p.Owner, p.ID, p.ID
 	next.Status, next.Created, next.Name = "queued", time.Now().UTC(), p.Name
 	next.GitURL, next.GitToken, next.Branch = p.GitURL, p.GitToken, p.Branch
+	next.GitHub = p.GitHub
 	next.RootDir, next.BuildType, next.Port, next.Env, next.TestCommand = p.RootDir, p.BuildType, p.Port, maps.Clone(p.Env), p.TestCommand
 	if p.Pipeline != nil {
 		b, _ := json.Marshal(p.Pipeline)

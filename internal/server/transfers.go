@@ -121,7 +121,7 @@ func (n transferNode) sourceAllowed(x *access) bool {
 	case "projects":
 		return x.can(n.project, "project.view") && x.can(n.project, "project.delete") &&
 			(len(n.project.Env) == 0 || x.can(n.project, "project.environment")) &&
-			(n.project.GitToken == "" || x.can(n.project, "project.source"))
+			(n.project.GitToken == "" && n.project.GitHub == nil || x.can(n.project, "project.source"))
 	case "apps":
 		return x.at(ws, "")["apps.manage"]
 	case "volumes":
@@ -354,6 +354,13 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 		case "projects":
 			p := n.project
 			p.ID, p.WorkspaceID, p.Parent, p.Owner = id, dst.ID, dst.ID, dst.Owner
+			if p.GitHub != nil {
+				g, err := a.githubApp("hook_id", p.GitHub.HookID)
+				if err != nil || g.User != uid {
+					p.GitHub, p.GitURL, p.WebhookSecret = nil, "", ""
+					notes = append(notes, "The GitHub source must be connected again by someone in the destination workspace.")
+				}
+			}
 			if move {
 				child, err := a.transferProjectChildren(x, p, source)
 				if err != nil {

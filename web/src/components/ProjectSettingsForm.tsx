@@ -12,6 +12,13 @@ export function ProjectSettingsForm() {
     { can } = useSession(),
     ui = useUI();
   const editable = can("project.settings", project);
+  const filters = project.webhook_filters;
+  const currentFilters = {
+    branches: filters?.branches ?? [],
+    include_paths: filters?.include_paths ?? [],
+    exclude_paths: filters?.exclude_paths ?? [],
+    skip_markers: filters?.skip_markers ?? ["[skip ci]", "[ci skip]"],
+  };
   const staticOnly =
     containers.length > 0 && containers.every((c) => c.pipeline?.deploy.static);
   const [sleepEnabled, setSleepEnabled] = useState(!!project.sleep_after);
@@ -30,6 +37,17 @@ export function ProjectSettingsForm() {
         className="panel panel-pad project-form"
         disabled={!editable}
         onSubmit={async (form) => {
+          const lines = (name: string) =>
+            text(form, name)
+              .split("\n")
+              .map((line) => line.trim())
+              .filter(Boolean);
+          const updatedFilters = {
+            branches: lines("webhook_branches"),
+            include_paths: lines("webhook_include"),
+            exclude_paths: lines("webhook_exclude"),
+            skip_markers: lines("webhook_markers"),
+          };
           await request(
             `projects/${project.id}`,
             {
@@ -37,6 +55,10 @@ export function ProjectSettingsForm() {
               root_dir: text(form, "root_dir"),
               auto_deploy: form.has("auto_deploy"),
               previews: form.has("previews"),
+              ...(JSON.stringify(updatedFilters) !==
+              JSON.stringify(currentFilters)
+                ? { webhook_filters: updatedFilters }
+                : {}),
               sleep_after:
                 !staticOnly && form.has("sleep_enabled")
                   ? Number(text(form, "sleep_after"))
@@ -52,6 +74,56 @@ export function ProjectSettingsForm() {
           <div>
             <h2>General configuration</h2>
             <p className="small">Shared by every container in this project.</p>
+          </div>
+        </div>
+        <div className="webhook-filters">
+          <div>
+            <h3>Webhook deploy filters</h3>
+            <p className="small muted">
+              One pattern per line. Use <code>*</code> within a path segment and
+              <code> ** </code> for any depth. At least one changed file must
+              match an include pattern (if set) without matching an exclude
+              pattern. Production still deploys only the shared branch.
+            </p>
+          </div>
+          <div className="split">
+            <label>
+              Branches
+              <textarea
+                name="webhook_branches"
+                rows={2}
+                placeholder="main&#10;feature/**"
+                defaultValue={currentFilters.branches.join("\n")}
+              />
+            </label>
+            <label>
+              Skip markers
+              <textarea
+                name="webhook_markers"
+                rows={2}
+                defaultValue={currentFilters.skip_markers.join("\n")}
+              />
+            </label>
+          </div>
+          <div className="split">
+            <label>
+              Include paths
+              <textarea
+                name="webhook_include"
+                rows={2}
+                placeholder="src/**"
+                defaultValue={currentFilters.include_paths.join("\n")}
+              />
+            </label>
+            <label>
+              Exclude paths
+              <textarea
+                name="webhook_exclude"
+                rows={2}
+                placeholder="docs/**"
+                defaultValue={currentFilters.exclude_paths.join("\n")}
+              />
+            </label>
           </div>
         </div>
         <div className="split">

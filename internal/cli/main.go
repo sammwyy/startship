@@ -322,6 +322,8 @@ const usage = `startship [--json] COMMAND
   login [SERVER]                 prompt for username and password
   logout | whoami | passwd       session and account management
   account update [USERNAME] [--display-name NAME] [--email EMAIL]
+  github connect [--org ORG]      print a GitHub App setup link
+  github list|install|repos|disconnect
                                  prompts for current password
   account sessions | account revoke SESSION
   account activity [--follow]    your recent actions
@@ -522,6 +524,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "account" {
 		return c.runAccount(a)
+	}
+	if cmd == "github" {
+		return c.runGitHub(a)
 	}
 	if cmd == "activity" {
 		return c.runActivity(a)

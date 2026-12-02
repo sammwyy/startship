@@ -72,6 +72,25 @@ startship containers list website
 
 `startship logs website` shows the build log; use `startship logs --container CONTAINER_ID` for runtime output. Use IDs when names are ambiguous. `startship --json` before a command requests the API response as JSON. `startship projects env set` replaces the whole environment, not just the named keys.
 
+### GitHub repositories and webhook filters
+
+Use an HTTP login session (`startship login https://deploy.example.com`), not the
+admin socket or a personal access token, to connect your GitHub account.
+
+```sh
+startship github connect                  # Open the printed setup link
+startship github connect --org my-org     # Optional: register the App with an organization
+startship github list                     # Show the connected App and install URL
+startship github install                  # Print the install URL again
+startship github repos                    # Find authorized repository and installation IDs
+startship projects source website '{"github":{"installation_id":12,"repository_id":34,"repository":"my-org/website"},"branch":"main"}'
+startship projects update website '{"webhook_filters":{"branches":["main","feature/**"],"include_paths":["src/**"],"exclude_paths":["src/docs/**"],"skip_markers":["[skip ci]","[ci skip]"]}}'
+```
+
+Switch back to a manual source with `projects source ID` and a JSON object
+containing `"github":null` and a `git_url`. `startship github disconnect` removes
+the Startship connection; it doesn't uninstall the App on GitHub.
+
 ## Common operations
 
 | Task | Command |

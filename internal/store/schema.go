@@ -6,6 +6,12 @@ const schema = `
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, must_change_password INTEGER NOT NULL DEFAULT 0, display_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS github_apps(user_id TEXT PRIMARY KEY, hook_id TEXT NOT NULL UNIQUE, app_id INTEGER NOT NULL UNIQUE, slug TEXT NOT NULL, private_key TEXT NOT NULL, webhook_secret TEXT NOT NULL, client_id TEXT NOT NULL, client_secret TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS github_setup(state TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, hook_id TEXT NOT NULL, base_url TEXT NOT NULL, organization TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS github_installations(hook_id TEXT NOT NULL, installation_id INTEGER NOT NULL, account TEXT NOT NULL, PRIMARY KEY(hook_id,installation_id));
+CREATE TABLE IF NOT EXISTS github_deliveries(hook_id TEXT NOT NULL, delivery TEXT NOT NULL, received INTEGER NOT NULL, PRIMARY KEY(hook_id,delivery));
+CREATE TRIGGER IF NOT EXISTS github_app_cleanup AFTER DELETE ON github_apps BEGIN DELETE FROM github_installations WHERE hook_id=OLD.hook_id; DELETE FROM github_deliveries WHERE hook_id=OLD.hook_id; END;
+CREATE TRIGGER IF NOT EXISTS github_user_cleanup AFTER DELETE ON users BEGIN DELETE FROM github_apps WHERE user_id=OLD.id; DELETE FROM github_setup WHERE user_id=OLD.id; END;
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL, refresh_digest TEXT, logged_at INTEGER NOT NULL DEFAULT 0, last_activity_at INTEGER NOT NULL DEFAULT 0, ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '');
 CREATE UNIQUE INDEX IF NOT EXISTS session_refresh ON sessions(refresh_digest);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id,expires);

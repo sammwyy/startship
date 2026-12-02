@@ -21,6 +21,7 @@ import { remove } from "../../services/api";
 import type { AccountSession } from "../../services/types";
 import { ActivityFeed, ActivityTime } from "./ActivityView";
 import { Tokens } from "./TokensPanel";
+import { GitHubPanel } from "./GitHubPanel";
 import "./AccountView.css";
 
 const tabs = [
@@ -28,6 +29,7 @@ const tabs = [
   ["appearance", "Appearance", "sun"],
   ["sessions", "Sessions", "key"],
   ["tokens", "Tokens", "plug"],
+  ["github", "GitHub", "plug"],
   ["activity", "Activity", "history"],
 ] as const;
 
@@ -54,6 +56,7 @@ export function AccountView() {
       {section === "appearance" && <Appearance />}
       {section === "sessions" && <Sessions />}
       {section === "tokens" && <Tokens />}
+      {section === "github" && <GitHubPanel />}
       {section === "activity" && (
         <ActivityFeed spec={{ topic: "account_activity" }} personal />
       )}

@@ -25,6 +25,8 @@ import type {
   Connection,
   WorkspaceNetwork,
   Backups,
+  GitHubConnection,
+  GitHubRepository,
 } from "./types";
 
 function resource<T>(path: string) {
@@ -34,6 +36,8 @@ function resource<T>(path: string) {
   });
 }
 export const queries = {
+  github: () => resource<GitHubConnection>("me/github"),
+  githubRepos: () => resource<GitHubRepository[]>("me/github/repos"),
   catalog: () => resource<ServiceEngine[]>("catalog"),
   services: (id: string) =>
     resource<{ services: Service[] }>(`workspaces/${id}/services`),
