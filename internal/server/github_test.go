@@ -38,6 +38,11 @@ func TestGitHubAppSetupRepositoriesAndConnectionScope(t *testing.T) {
 				t.Error("missing App JWT")
 			}
 			reply(w, 200, []map[string]any{{"id": 20, "account": map[string]string{"login": "my-org"}}})
+		case "GET /app/installations/20":
+			if strings.Count(token, ".") != 2 {
+				t.Error("missing App JWT")
+			}
+			reply(w, 200, map[string]any{"id": 20, "account": map[string]string{"login": "my-org"}})
 		case "POST /app/installations/20/access_tokens":
 			if strings.Count(token, ".") != 2 {
 				t.Error("missing App JWT")
@@ -99,6 +104,14 @@ func TestGitHubAppSetupRepositoriesAndConnectionScope(t *testing.T) {
 	}
 	if w := call("GET", callback, "", launch.Result().Cookies()...); w.Code != 303 || !strings.HasSuffix(w.Header().Get("Location"), "/startship-test/installations/new") {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	app, err := a.githubApp("user_id", uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := call("GET", "/api/github/setup/"+app.Hook+"/installed?installation_id=20", "")
+	if location := installed.Header().Get("Location"); installed.Code != http.StatusSeeOther || location != "/#/account/github" {
+		t.Fatalf("installation callback: status %d, Location %q", installed.Code, location)
 	}
 	public := call("GET", "/api/me/github", "", cookies...)
 	if public.Code != 200 || !strings.Contains(public.Body.String(), "startship-test") || strings.Contains(public.Body.String(), "fixture-") {

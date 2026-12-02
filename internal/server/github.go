@@ -335,7 +335,7 @@ func (a *Server) githubSetupPage(w http.ResponseWriter, r *http.Request, state, 
 				}
 			}
 		}
-		http.Redirect(w, r, "/account/github", http.StatusSeeOther)
+		http.Redirect(w, r, "/#/account/github", http.StatusSeeOther)
 		return
 	}
 	var user, hook, base, org string
