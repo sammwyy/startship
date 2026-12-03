@@ -54,20 +54,26 @@ export async function request<T>(
 ): Promise<T> {
   const revision = sessionRevision;
   const raw = body instanceof Blob;
+  const multipart = body instanceof FormData;
   const send = () =>
     fetch(`/api/${path}`, {
       method,
       credentials: "same-origin",
       signal,
       headers:
-        body === undefined
+        body === undefined || multipart
           ? undefined
           : {
               "Content-Type": raw
                 ? "application/octet-stream"
                 : "application/json",
             },
-      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
+      body:
+        body === undefined
+          ? undefined
+          : raw || multipart
+            ? body
+            : JSON.stringify(body),
     });
   let response = await send();
   const protectedRequest = !["login", "setup", "logout", "refresh"].includes(

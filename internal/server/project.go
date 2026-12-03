@@ -138,13 +138,14 @@ func projectCandidates(checkout string, p Record) ([]pipelineCandidate, error) {
 }
 
 func (a *Server) enqueueProject(p Record, next Record) (Record, error) {
-	if next.RedeployOf == "" && p.GitURL == "" {
+	if next.RedeployOf == "" && p.GitURL == "" && p.SourceArchiveID == "" {
 		return Record{}, fmt.Errorf("configure the project's source before deploying")
 	}
 	next.ID, next.Kind, next.Owner, next.Parent, next.ProjectID = randomID(), "releases", p.Owner, p.ID, p.ID
 	next.Status, next.Created, next.Name = "queued", time.Now().UTC(), p.Name
 	next.GitURL, next.GitToken, next.Branch = p.GitURL, p.GitToken, p.Branch
 	next.GitHub = p.GitHub
+	next.SourceArchiveID, next.SourceArchive = p.SourceArchiveID, p.SourceArchive
 	next.RootDir, next.BuildType, next.Port, next.Env, next.TestCommand = p.RootDir, p.BuildType, p.Port, maps.Clone(p.Env), p.TestCommand
 	if p.Pipeline != nil {
 		b, _ := json.Marshal(p.Pipeline)
@@ -153,7 +154,7 @@ func (a *Server) enqueueProject(p Record, next Record) (Record, error) {
 	if next.RootDir == "" {
 		next.RootDir = "."
 	}
-	if next.Branch == "" {
+	if next.Branch == "" && next.SourceArchiveID == "" {
 		next.Branch = "main"
 	}
 	if err := a.store.Save(next); err != nil {
@@ -285,12 +286,10 @@ func (a *Server) buildProject(id string) {
 		if err = a.clone(p, checkout, logger); err != nil {
 			return
 		}
-		var sha []byte
-		sha, err = exec.Command("git", "-C", checkout, "rev-parse", "HEAD").Output()
+		commit, err = a.sourceRevision(p, checkout)
 		if err != nil {
 			return
 		}
-		commit = strings.TrimSpace(string(sha))
 		plan, err = projectCandidates(checkout, p)
 		if err != nil {
 			return

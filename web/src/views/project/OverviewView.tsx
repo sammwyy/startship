@@ -174,20 +174,25 @@ export function OverviewView() {
             </div>
             <dl className="overview-details">
               <div>
-                <dt>Repository</dt>
+                <dt>{project.source_archive ? "Source" : "Repository"}</dt>
                 <dd>
                   <Link to={`${base}/source`}>
-                    {project.git_url || "Connect a repository"}
+                    {project.source_archive ||
+                      project.github?.repository ||
+                      project.git_url ||
+                      "Connect a source"}
                   </Link>
                 </dd>
               </div>
-              <div>
-                <dt>Branch</dt>
-                <dd>
-                  <Icon name="branch" />
-                  {project.branch || "main"}
-                </dd>
-              </div>
+              {!project.source_archive && (
+                <div>
+                  <dt>Branch</dt>
+                  <dd>
+                    <Icon name="branch" />
+                    {project.branch || "main"}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>Containers</dt>
                 <dd>

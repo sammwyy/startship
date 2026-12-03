@@ -110,12 +110,15 @@ func TestGitHubAppSetupRepositoriesAndConnectionScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	installed := call("GET", "/api/github/setup/"+app.Hook+"/installed?installation_id=20", "")
-	if location := installed.Header().Get("Location"); installed.Code != http.StatusSeeOther || location != "/#/account/github" {
+	if location := installed.Header().Get("Location"); installed.Code != http.StatusSeeOther || location != "/#/account/connections" {
 		t.Fatalf("installation callback: status %d, Location %q", installed.Code, location)
 	}
 	public := call("GET", "/api/me/github", "", cookies...)
 	if public.Code != 200 || !strings.Contains(public.Body.String(), "startship-test") || strings.Contains(public.Body.String(), "fixture-") {
 		t.Fatal(public.Code, public.Body.String())
+	}
+	if !strings.Contains(public.Body.String(), `"accounts":["my-org"]`) {
+		t.Fatal("missing installed account:", public.Body.String())
 	}
 	repos := call("GET", "/api/me/github/repos", "", cookies...)
 	if repos.Code != 200 || !strings.Contains(repos.Body.String(), `"private":true`) || !strings.Contains(repos.Body.String(), "my-org/private") || strings.Contains(repos.Body.String(), "fixture-") {

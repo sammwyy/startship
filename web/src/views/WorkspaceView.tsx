@@ -7,7 +7,7 @@ import { useUI } from "../providers/UIProvider";
 import { queries } from "../services/queries";
 import { request } from "../services/api";
 import type { Project } from "../services/types";
-import { sourceData, sortReleases, text } from "../lib/project";
+import { sourceRequest, sortReleases, text } from "../lib/project";
 import { SourceFields } from "../components/SourceFields";
 import { Heading } from "../components/Heading";
 import { ScopedActivityTabs } from "../components/ScopedActivityTabs";
@@ -45,7 +45,7 @@ export function WorkspaceView() {
     ui.dialog({
       title: "Create project",
       description:
-        "One repository, one deployment. Startship detects the containers your project needs.",
+        "Choose a source. Startship detects what to build when you deploy.",
       submit: "Create project",
       fields: (
         <>
@@ -53,15 +53,17 @@ export function WorkspaceView() {
             Project name
             <input name="name" required placeholder="My Website" />
           </label>
-          <SourceFields />
+          <SourceFields preserveDraft />
         </>
       ),
       onSubmit: async (form) => {
-        const project = await request<Project>("projects", {
-          name: text(form, "name"),
-          workspace_id: id,
-          ...sourceData(form),
-        });
+        const project = await request<Project>(
+          "projects",
+          sourceRequest(form, {
+            name: text(form, "name"),
+            workspace_id: id,
+          }),
+        );
         await client.invalidateQueries(queries.projects(id));
         navigate(`/project/${project.id}`);
         ui.notify("Project created");
@@ -147,9 +149,8 @@ export function WorkspaceView() {
                       <span>
                         {owned.length} container{owned.length === 1 ? "" : "s"}{" "}
                         ·{" "}
-                        {p.git_url
-                          ? p.branch || "main"
-                          : "Connect a repository"}
+                        {p.source_archive ||
+                          (p.git_url ? p.branch || "main" : "Connect a source")}
                       </span>
                     </span>
                     <Badge

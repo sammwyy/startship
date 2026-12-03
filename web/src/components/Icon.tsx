@@ -53,7 +53,23 @@ import {
   ArchiveRestore,
 } from "lucide-react";
 
+import { siGithub } from "simple-icons";
+
+function GitHubMark({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d={siGithub.path} />
+    </svg>
+  );
+}
+
 const icons = {
+  github: GitHubMark,
   database: Database,
   "hard-drive": HardDrive,
   plug: Plug,

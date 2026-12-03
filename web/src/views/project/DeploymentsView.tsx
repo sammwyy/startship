@@ -4,7 +4,7 @@ import { useProject } from "../../layouts/ProjectLayout";
 import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
 import { request } from "../../services/api";
-import { busyRelease } from "../../lib/project";
+import { busyRelease, hasProjectSource } from "../../lib/project";
 import { ProjectHeading } from "../../components/ProjectHeading";
 import { LogPanel, useLog } from "../../components/LogPanel";
 import { Badge } from "../../components/ui";
@@ -67,7 +67,9 @@ export function DeploymentsView() {
             )}
             <button
               className="primary"
-              disabled={busy || !project.git_url || !can("deploy", project)}
+              disabled={
+                busy || !hasProjectSource(project) || !can("deploy", project)
+              }
               onClick={() => ui.run(() => deploy())}
             >
               <Icon name="plus" />

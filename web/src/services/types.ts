@@ -161,6 +161,7 @@ export interface Project extends Workspace {
   resources_updated?: string;
   workspace_id: string;
   git_url?: string;
+  source_archive?: string;
   github?: {
     installation_id: number;
     repository_id: number;
@@ -186,6 +187,7 @@ export interface Project extends Workspace {
 }
 export interface GitHubConnection {
   connected: boolean;
+  accounts?: string[];
   slug?: string;
   install_url?: string;
   manage_url?: string;

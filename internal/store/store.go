@@ -44,6 +44,8 @@ type Record struct {
 	GitURL            string             `json:"git_url,omitempty"`
 	GitToken          string             `json:"git_token,omitempty"`
 	GitHub            *GitHubSource      `json:"github,omitempty"`
+	SourceArchiveID   string             `json:"source_archive_id,omitempty"`
+	SourceArchive     string             `json:"source_archive,omitempty"`
 	WebhookFilters    *WebhookFilters    `json:"webhook_filters,omitempty"`
 	Branch            string             `json:"branch,omitempty"`
 	RootDir           string             `json:"root_dir,omitempty"`

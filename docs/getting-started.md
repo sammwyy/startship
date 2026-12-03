@@ -30,7 +30,7 @@ For a local source build with the [installation example](../INSTALL.md#build-fro
 
 ## Connect a GitHub account
 
-Open **Account settings → GitHub**, then **Connect GitHub**. If an organization
+Open **Account settings → Connections**, then **Connect GitHub**. If an organization
 should own the GitHub App, enter its login first. On GitHub, create the App,
 then install it on an account or organization you manage, authorizing all or
 selected repositories (including private repositories). GitHub may require an

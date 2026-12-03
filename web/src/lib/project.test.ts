@@ -6,10 +6,23 @@ import {
   projectSummary,
   sortReleases,
   sourceData,
+  sourceRequest,
 } from "./project";
 import type { Container, Release } from "../services/types";
 
 describe("project configuration", () => {
+  it("uploads a ZIP as multipart with project metadata and rejects other files", () => {
+    const form = new FormData();
+    form.set("source_kind", "zip");
+    const file = new File(["content"], "site.zip");
+    form.set("archive", file);
+    const body = sourceRequest(form, { name: "Website" }) as FormData;
+    expect([...body.keys()]).toEqual(["project", "archive"]);
+    expect(body.get("project")).toBe('{"name":"Website"}');
+    expect(body.get("archive")).toBe(file);
+    form.set("archive", new File(["content"], "site.tar"));
+    expect(() => sourceRequest(form)).toThrow("Choose a ZIP file");
+  });
   it("keeps project-centred sidebar sections without user-managed apps", () => {
     expect(projectSections.map(([key]) => key)).toEqual([
       "overview",

@@ -72,6 +72,8 @@ startship containers list website
 
 `startship logs website` shows the build log; use `startship logs --container CONTAINER_ID` for runtime output. Use IDs when names are ambiguous. `startship --json` before a command requests the API response as JSON. `startship projects env set` replaces the whole environment, not just the named keys.
 
+For a ZIP source, create a project with `startship projects create website Team --zip ./site.zip` or replace its source with `startship projects source website --zip ./site.zip`. Uploading does not deploy the project; run `startship deploy website --wait`. ZIP sources do not receive Git webhooks.
+
 ### GitHub repositories and webhook filters
 
 Use an HTTP login session (`startship login https://deploy.example.com`), not the

@@ -4,38 +4,146 @@
   margin-inline: auto;
 }
 .account-tabs {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(max-content, 1fr);
-  gap: 3px;
-  width: min(100%, 42rem);
+  display: flex;
+  gap: 18px;
   overflow-x: auto;
-  padding: 4px;
+  padding-inline: 2px;
   margin-bottom: 20px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
+  border-bottom: 1px solid var(--line);
 }
 .account-tabs a {
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 4px;
-  border-radius: 6px;
+  gap: 6px;
+  min-height: 38px;
+  padding-inline: 2px;
+  border-bottom: 2px solid transparent;
   color: var(--muted);
   text-decoration: none;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
+}
+.account-tabs a .icon {
+  width: 14px;
+  height: 14px;
 }
 .account-tabs a:hover,
 .account-tabs a[aria-current="page"] {
   color: var(--text);
-  background: var(--raised);
 }
 .account-tabs a[aria-current="page"] {
-  box-shadow: inset 0 0 0 1px var(--line);
+  border-bottom-color: var(--accent-ink);
+}
+.account-tabs a:focus-visible {
+  outline-offset: -2px;
+}
+.connection-heading,
+.connection-accounts,
+.connection-actions,
+.connection-empty {
+  padding: 14px 16px;
+}
+.connection-heading,
+.connection-accounts-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.connection-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+}
+.connection-heading h2,
+.connection-accounts h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.connection-heading p,
+.connection-accounts p,
+.connection-empty {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.connection-title,
+.connection-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.connection-status {
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.connection-status.is-connected {
+  color: var(--success);
+}
+.connection-status .icon {
+  width: 12px;
+  height: 12px;
+}
+.connection-accounts,
+.connection-actions {
+  border-top: 1px solid var(--line);
+}
+.connection-accounts-heading {
+  justify-content: space-between;
+}
+.connection-accounts-heading a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.connection-accounts-heading .icon,
+.connection-accounts li .icon {
+  width: 13px;
+  height: 13px;
+}
+.connection-accounts ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.connection-accounts li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 12px;
+}
+.connection-actions .form-fields {
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.connection-actions details {
+  margin-inline-end: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.connection-actions summary {
+  padding-block: 6px;
+  cursor: pointer;
+}
+.connection-actions label {
+  margin-block: 6px 0;
 }
 .account-stack {
   display: grid;
@@ -294,11 +402,10 @@
 }
 @media (max-width: 520px) {
   .account-tabs {
-    gap: 2px;
+    gap: 12px;
   }
   .account-tabs a {
-    padding-inline: 6px;
-    font-size: 13px;
+    font-size: 12px;
   }
   .account-tabs .icon {
     display: none;

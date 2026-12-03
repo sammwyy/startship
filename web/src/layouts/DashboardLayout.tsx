@@ -237,13 +237,26 @@ export function DashboardLayout() {
                     <Link
                       className="sidebar-source"
                       to={`/project/${projectId}/source`}
-                      title={project.branch || "Connect source"}
+                      title={
+                        project.source_archive ||
+                        project.branch ||
+                        "Connect source"
+                      }
                     >
-                      <Icon name="branch" />
+                      <Icon
+                        name={
+                          project.source_archive
+                            ? "archive"
+                            : project.github
+                              ? "github"
+                              : "branch"
+                        }
+                      />
                       <span>
-                        {project.git_url
-                          ? project.branch || "main"
-                          : "Connect source"}
+                        {project.source_archive ||
+                          (project.git_url
+                            ? project.branch || "main"
+                            : "Connect source")}
                       </span>
                     </Link>
                   </>
