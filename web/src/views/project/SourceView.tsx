@@ -46,36 +46,47 @@ export function SourceView() {
             <dt>Branch</dt>
             <dd>{project.branch || "main"}</dd>
             <dt>Credentials</dt>
-            <dd>{project.has_git_token ? "Token configured" : "No token"}</dd>
+            <dd>
+              {project.github
+                ? "GitHub App installation"
+                : project.has_git_token
+                  ? "Token configured"
+                  : "No token"}
+            </dd>
           </dl>
         </section>
         <section className="panel panel-pad">
           <h2>GitHub webhook</h2>
           <p className="small muted">
-            A signed push queues one project deployment when automatic
-            deployment is enabled in the project overview.
+            {project.github
+              ? "The GitHub App delivers signed events automatically. A manually configured webhook is not needed for this source."
+              : "A signed push queues a project deployment when automatic deployment is enabled and its webhook filters match."}
           </p>
-          <Field
-            label="Payload URL"
-            readOnly
-            value={
-              project.webhook_secret
-                ? `${location.origin}/api/webhooks/github/${project.id}`
-                : ""
-            }
-          />
-          <Field
-            label="Webhook secret"
-            readOnly
-            type={reveal ? "text" : "password"}
-            value={project.webhook_secret || "Connect a source first"}
-          />
-          <button onClick={() => setReveal(!reveal)}>
-            {reveal ? "Hide secret" : "Show secret"}
-          </button>
-          <p className="small muted">
-            Content type: application/json · Event: push
-          </p>
+          {!project.github && (
+            <>
+              <Field
+                label="Payload URL"
+                readOnly
+                value={
+                  project.webhook_secret
+                    ? `${location.origin}/api/webhooks/github/${project.id}`
+                    : ""
+                }
+              />
+              <Field
+                label="Webhook secret"
+                readOnly
+                type={reveal ? "text" : "password"}
+                value={project.webhook_secret || "Connect a source first"}
+              />
+              <button onClick={() => setReveal(!reveal)}>
+                {reveal ? "Hide secret" : "Show secret"}
+              </button>
+              <p className="small muted">
+                Content type: application/json · Event: push
+              </p>
+            </>
+          )}
         </section>
       </div>
     </>

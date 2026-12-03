@@ -28,6 +28,7 @@ import (
 )
 
 type Server struct {
+	githubAPIBase        string
 	sleep                sleepRuntime
 	dockerService        func(...string) (string, error)
 	dockerStream         func(io.Writer, ...string) error
@@ -231,6 +232,14 @@ func (a *Server) api() http.Handler {
 			a.webhook(w, r, p[3])
 			return
 		}
+		if len(p) == 5 && p[1] == "webhooks" && p[2] == "github" && p[3] == "apps" {
+			a.githubAppWebhook(w, r, p[4])
+			return
+		}
+		if len(p) == 5 && p[1] == "github" && p[2] == "setup" {
+			a.githubSetupPage(w, r, p[3], p[4])
+			return
+		}
 		if p[1] == "setup" {
 			if r.Method == "GET" {
 				var n int
@@ -350,6 +359,10 @@ func (a *Server) api() http.Handler {
 		}
 		if pending && !localRequest(r) {
 			fail(w, 403, "change your password to complete setup before continuing")
+			return
+		}
+		if len(p) >= 3 && p[1] == "me" && p[2] == "github" {
+			a.githubAccount(w, r, p[3:], s)
 			return
 		}
 		if p[1] == "live" && len(p) == 2 {
@@ -692,8 +705,21 @@ func (a *Server) api() http.Handler {
 			fail(w, 400, "invalid JSON")
 			return
 		}
+		for field := range fields {
+			if (field != "github" && strings.EqualFold(field, "github")) ||
+				(field != "webhook_filters" && strings.EqualFold(field, "webhook_filters")) {
+				fail(w, 400, "use lower-case project field names")
+				return
+			}
+		}
 		if _, ok := fields["pipeline"]; ok {
 			v.Pipeline = nil
+		}
+		if _, ok := fields["github"]; ok {
+			v.GitHub = nil
+		}
+		if _, ok := fields["webhook_filters"]; ok {
+			v.WebhookFilters = nil
 		}
 		if json.Unmarshal(body, &v) != nil {
 			fail(w, 400, "invalid JSON")
@@ -734,6 +760,24 @@ func (a *Server) api() http.Handler {
 		}
 		switch kind {
 		case "projects":
+			if e := validateWebhookFilters(v.WebhookFilters); e != nil {
+				fail(w, 400, e.Error())
+				return
+			}
+			if _, changed := fields["github"]; changed && v.GitHub != nil {
+				if e := a.selectGitHubSource(r.Context(), &v, s); e != nil {
+					fail(w, 400, e.Error())
+					return
+				}
+			}
+			if v.GitHub != nil {
+				v.GitURL, v.GitToken = githubCloneURL(v.GitHub.Repository), ""
+			} else if old.GitHub != nil {
+				if _, changed := fields["git_url"]; !changed {
+					fail(w, 400, "provide a Git URL when changing to a manual source")
+					return
+				}
+			}
 			v.Sleeping = old.Sleeping
 			v.UptimeSince = old.UptimeSince
 			if v.SleepAfter < 0 || v.SleepAfter > 10080 {
@@ -788,7 +832,7 @@ func (a *Server) api() http.Handler {
 			}
 		case "apps":
 			v.Parent = v.ProjectID
-			if v.GitURL != "" || v.GitToken != "" || v.Branch != "" {
+			if v.GitURL != "" || v.GitToken != "" || v.Branch != "" || v.GitHub != nil {
 				fail(w, 400, "source is configured on the project, not on individual apps")
 				return
 			}
@@ -925,23 +969,21 @@ func (a *Server) webhook(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, 401, "invalid signature")
 		return
 	}
-	var event struct {
-		Ref         string `json:"ref"`
-		RefType     string `json:"ref_type"`
-		Deleted     bool   `json:"deleted"`
-		Action      string `json:"action"`
-		PullRequest struct {
-			Head struct {
-				Ref string `json:"ref"`
-			} `json:"head"`
-		} `json:"pull_request"`
-	}
+	var event githubWebhookEvent
 	if json.Unmarshal(body, &event) != nil {
 		fail(w, 400, "invalid JSON")
 		return
 	}
 	kind := r.Header.Get("X-GitHub-Event")
+	status, result := a.handleGitHubEvent(r, project, kind, event)
+	reply(w, status, result)
+}
+
+func (a *Server) handleGitHubEvent(r *http.Request, project Record, kind string, event githubWebhookEvent) (int, any) {
 	branch := strings.TrimPrefix(event.Ref, "refs/heads/")
+	if kind == "push" && !event.Deleted && strings.HasPrefix(event.Ref, "refs/heads/") && !webhookPushAllowed(project.WebhookFilters, branch, event) {
+		return 200, map[string]bool{"ignored": true}
+	}
 	remove := kind == "push" && event.Deleted
 	if kind == "delete" && event.RefType == "branch" {
 		branch, remove = event.Ref, true
@@ -954,43 +996,36 @@ func (a *Server) webhook(w http.ResponseWriter, r *http.Request, id string) {
 			for _, preview := range a.previews(project.ID) {
 				if preview.Branch == branch {
 					if err := a.removePreview(preview); err != nil {
-						fail(w, 500, err.Error())
-						return
+						return 500, map[string]string{"error": err.Error()}
 					}
 					a.audit(r.Context(), "", "preview.delete", preview.Name, scopeProject, project.ID, nil)
 				}
 			}
-			reply(w, 200, map[string]bool{"deleted": true})
-			return
+			return 200, map[string]bool{"deleted": true}
 		}
 		if project.AutoDeploy {
 			preview, err := a.previewForBranch(project, branch)
 			if err != nil {
-				fail(w, 500, err.Error())
-				return
+				return 500, map[string]string{"error": err.Error()}
 			}
 			project.Branch = branch
 			d, err := a.enqueueProject(project, Record{PreviewID: preview.ID})
 			if err != nil {
-				fail(w, 409, err.Error())
-				return
+				return 409, map[string]string{"error": err.Error()}
 			}
 			a.audit(r.Context(), "", "preview.autodeploy", preview.Name, scopeProject, project.ID, map[string]string{"release_id": d.ID})
-			reply(w, 202, publicRecord(d))
-			return
+			return 202, publicRecord(d)
 		}
 	}
 	if kind != "push" || event.Deleted || event.Ref != "refs/heads/"+project.Branch || !project.AutoDeploy {
-		reply(w, 200, map[string]bool{"ignored": true})
-		return
+		return 200, map[string]bool{"ignored": true}
 	}
 	d, err := a.enqueueProject(project, Record{})
 	if err != nil {
-		fail(w, 409, err.Error())
-		return
+		return 409, map[string]string{"error": err.Error()}
 	}
 	a.audit(r.Context(), "", "project.autodeploy", project.Name, scopeProject, project.ID, map[string]string{"release_id": d.ID})
-	reply(w, 202, publicRecord(d))
+	return 202, publicRecord(d)
 }
 func safeRoot(root string) bool {
 	return !filepath.IsAbs(root) && root != ".." && !strings.HasPrefix(filepath.Clean(root), ".."+string(filepath.Separator))

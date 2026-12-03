@@ -79,6 +79,9 @@ func command(dir string, out io.Writer, name string, args ...string) error {
 	return nil
 }
 func (a *Server) clone(app Record, dir string, out io.Writer) error {
+	if app.GitHub != nil {
+		return a.cloneGitHub(app, dir)
+	}
 	raw := app.GitURL
 	if app.GitToken != "" {
 		u, e := url.Parse(raw)

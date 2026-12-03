@@ -161,6 +161,17 @@ export interface Project extends Workspace {
   resources_updated?: string;
   workspace_id: string;
   git_url?: string;
+  github?: {
+    installation_id: number;
+    repository_id: number;
+    repository: string;
+  };
+  webhook_filters?: {
+    branches?: string[];
+    include_paths?: string[];
+    exclude_paths?: string[];
+    skip_markers?: string[];
+  };
   branch?: string;
   has_git_token?: boolean;
   webhook_secret?: string;
@@ -172,6 +183,20 @@ export interface Project extends Workspace {
   auto_deploy?: boolean;
   env?: Record<string, string>;
   active_deployment?: string;
+}
+export interface GitHubConnection {
+  connected: boolean;
+  slug?: string;
+  install_url?: string;
+  manage_url?: string;
+}
+export interface GitHubRepository {
+  id: number;
+  full_name: string;
+  default_branch: string;
+  private: boolean;
+  installation_id: number;
+  account: string;
 }
 export interface Container {
   pipeline?: Pipeline;

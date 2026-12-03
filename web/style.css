@@ -269,6 +269,8 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
 .project-log-panel .log { min-height: 420px; height: calc(100dvh - 205px); max-height: none; }
 .project-form { width: 100%; }
 .project-form textarea { min-height: 300px; }
+.project-form .webhook-filters textarea { min-height: 0; }
+.webhook-filters { display: grid; gap: 12px; }
 .container-row { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .container-row:last-child { border-bottom: 0; }
 .container-copy { flex: 1; min-width: 140px; overflow-wrap: anywhere; }

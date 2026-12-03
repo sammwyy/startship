@@ -115,6 +115,33 @@ describe("project overview", () => {
     ).toBe(true);
     expect(screen.getByRole("link", { name: /abcdef1/ })).toBeTruthy();
   });
+  it("saves changed webhook filters and allows clearing default skip markers", async () => {
+    show();
+    fireEvent.change(screen.getByLabelText("Branches"), {
+      target: { value: " main \n feature/**\n" },
+    });
+    fireEvent.change(screen.getByLabelText("Include paths"), {
+      target: { value: "src/**" },
+    });
+    fireEvent.change(screen.getByLabelText("Skip markers"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith(
+        "projects/p1",
+        expect.objectContaining({
+          webhook_filters: {
+            branches: ["main", "feature/**"],
+            include_paths: ["src/**"],
+            exclude_paths: [],
+            skip_markers: [],
+          },
+        }),
+        "PATCH",
+      ),
+    );
+  });
   it("saves branch previews using the settings checkbox", async () => {
     show();
     fireEvent.click(screen.getByRole("checkbox", { name: "Branch previews" }));

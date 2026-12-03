@@ -28,6 +28,40 @@ For a local source build with the [installation example](../INSTALL.md#build-fro
 - Use workspace **Volumes** for persistent storage, and **Backups** to schedule copies for a service backed by a volume.
 - To deploy matching GitHub pushes automatically, enable push deployment in the project overview and use the signed webhook URL and secret shown under **Source**. The webhook endpoint must be reachable by GitHub; do not expose raw dashboard port 9000 just for this.
 
+## Connect a GitHub account
+
+Open **Account settings → GitHub**, then **Connect GitHub**. If an organization
+should own the GitHub App, enter its login first. On GitHub, create the App,
+then install it on an account or organization you manage, authorizing all or
+selected repositories (including private repositories). GitHub may require an
+organization owner to approve the installation. The App permits installation
+on other accounts so you can use the same connection with multiple
+organizations. Share its installation link only with intended administrators.
+
+Choose **GitHub** in a project's source form to search your installations.
+The project uses the installation linked by the person who selected the
+repository, even when another member deploys it or a webhook queues a build.
+If you disconnect the App or revoke the repository on GitHub, select an
+authorized repository again before cloning. A manual Git URL and token are
+still supported.
+
+GitHub must be able to reach the dashboard over HTTPS. Startship uses the
+configured dashboard domain (`STARTSHIP_DASHBOARD_DOMAIN`) when present;
+otherwise it uses the hostname and scheme of the API request. Use the public
+dashboard URL for the setup, not a local address or admin socket. The App
+delivers signed events automatically, so don't add a second manual webhook for
+the same project.
+
+In project settings, both App and manually configured webhook pushes respect
+branch globs, path includes/excludes, and skip markers. Production still
+deploys only from the configured branch; other branches require previews to be
+enabled. `*` matches within a segment and `**` matches any number of segments.
+A push passes path filtering if at least one reported added, modified, or
+removed file matches an include (if set) and no exclude for that file.
+By default, a head commit message containing `[skip ci]` or `[ci skip]` skips
+the push (case-insensitive). Clear the marker list to disable that behavior.
+Filters do not block preview cleanup on branch deletion or PR closure.
+
 ## Sleep when idle
 
 In the project overview, enable **Sleep when idle** and choose idle minutes (1–10080).

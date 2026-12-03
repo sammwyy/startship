@@ -66,6 +66,30 @@ describe("project configuration", () => {
     expect(busyRelease(releases[1])).toBe(true);
     expect(busyRelease(releases[0])).toBe(false);
   });
+  it("selects an installation repository and preserves an existing connection without a new selection", () => {
+    const form = new FormData();
+    form.set("source_kind", "github");
+    form.set("branch", "trunk");
+    expect(() => sourceData(form)).toThrow("Choose a GitHub repository");
+    form.set("existing_github", "true");
+    expect(sourceData(form)).toEqual({ branch: "trunk" });
+    form.set("github_repository", JSON.stringify([3, 56, "org/private"]));
+    expect(sourceData(form)).toEqual({
+      branch: "trunk",
+      github: {
+        installation_id: 3,
+        repository_id: 56,
+        repository: "org/private",
+      },
+    });
+    form.set("source_kind", "manual");
+    form.set("git_url", "https://example.com/repo");
+    expect(sourceData(form)).toEqual({
+      branch: "trunk",
+      github: null,
+      git_url: "https://example.com/repo",
+    });
+  });
   it("describes sleeping projects without reporting their stopped containers as running", () => {
     expect(
       projectSummary([{ status: "running" }] as Container[], [{}], true),
