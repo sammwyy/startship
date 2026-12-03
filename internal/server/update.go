@@ -128,6 +128,8 @@ func (a *Server) systemAPI(w http.ResponseWriter, r *http.Request, p []string, u
 		a.interfacesAPI(w, r, uid, x)
 	case "router":
 		a.routerSettingsAPI(w, r, uid, x)
+	case "prune":
+		a.pruneDockerAPI(w, r, uid, x)
 	case "version":
 		if r.Method != "GET" {
 			fail(w, 405, "method not allowed")

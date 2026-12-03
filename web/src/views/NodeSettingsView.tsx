@@ -5,13 +5,17 @@ import { ErrorMessage, Loading, ThemeButton } from "../components/ui";
 import { useLiveStatus } from "../providers/LiveProvider";
 import { DashboardListenPanel } from "./DashboardListenPanel";
 import { RouterPanel } from "./RouterPanel";
+import { HostTelemetryPanel } from "./HostTelemetryPanel";
+import { useSession } from "../providers/SessionProvider";
 
 export function NodeSettingsView() {
   const version = useQuery(queries.version());
   const updates = useQuery(queries.updates());
   const liveStatus = useLiveStatus();
+  const { user } = useSession();
   return (
     <div className="node-settings">
+      {user?.platform_admin && <HostTelemetryPanel />}
       <section className="panel panel-pad" aria-labelledby="node-info-title">
         <div className="section-head">
           <div>

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/sammwyy/startship/internal/config"
 	"github.com/sammwyy/startship/internal/version"
 )
 
@@ -36,6 +37,7 @@ type liveClient struct {
 
 func (a *Server) initLive() {
 	a.live = &liveHub{clients: make(map[*liveClient]bool)}
+	a.telemetry.root = config.Env("STARTSHIP_HOST_ROOT", "/")
 	a.store.OnChange = func(r Record, deleted bool) { a.live.publish(liveEvent{record: r, deleted: deleted}) }
 }
 func (h *liveHub) publish(e liveEvent) {
@@ -172,7 +174,7 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 			return x, Record{}, "forbidden"
 		}
 		return x, Record{}, ""
-	case "system_migrations":
+	case "system_migrations", "system_telemetry":
 		if !x.admin {
 			return x, Record{}, "forbidden"
 		}
@@ -213,6 +215,8 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		return out
 	}
 	switch s.Topic {
+	case "system_telemetry":
+		return a.telemetry.snapshot(), nil, r, ""
 	case "recipes_catalog", "services_catalog":
 		a.ensureCatalog(s.Topic)
 		entries, meta := a.catalogData(s.Topic)
@@ -499,6 +503,9 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 			s := &req
 			s.logEnd = len(record.Log)
 			subs[s.ID] = s
+			if s.Topic == "system_telemetry" {
+				s.cancel = a.subscribeTelemetry()
+			}
 			remember(s, records)
 			m := s.message("snapshot")
 			m["data"] = data
@@ -581,7 +588,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				periodic = periodic || s.Topic == "firewall" && s.firewallDirty && !now.Before(s.next)
 				key := s.activityKey(uid)
 				switch s.Topic {
-				case "system_dashboard", "system_router", "system_migrations", "recipes_catalog", "services_catalog":
+				case "system_dashboard", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog":
 					key = s.Topic
 				case "uptime":
 					key = "uptime:" + s.ProjectID

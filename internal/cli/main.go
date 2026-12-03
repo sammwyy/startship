@@ -421,6 +421,8 @@ const usage = `startship [--json] COMMAND
   router [show]                  show active router settings and startup overrides
   router set [--http ADDR[,ADDR]] [--https ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--http-port PORT] [--https-port PORT]
   router disable | router enable  apply and save changes without a restart (Platform Admin)
+  system telemetry               stream host and Docker telemetry (Platform Admin)
+  system prune [--yes]           prune dangling images and unused build cache (Platform Admin)
   migrate detect [--platform P]  detect Openship, Dokploy, and Coolify installations (Platform Admin)
   migrate import PLATFORM (--all | --project ID[:NAME]...) (--workspace WS | --create-workspace NAME) [options]
   migrate jobs [JOB_ID]          list or inspect competitor migration jobs (Platform Admin)
@@ -491,6 +493,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "router" {
 		return c.runRouter(a)
+	}
+	if cmd == "system" {
+		return c.runSystem(a)
 	}
 	if cmd == "migrate" {
 		return c.runMigrate(a)
