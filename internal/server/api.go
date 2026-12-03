@@ -21,6 +21,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -81,6 +82,7 @@ type apiRecord struct {
 func publicRecord(v Record) apiRecord {
 	hasToken := v.GitToken != ""
 	v.GitToken = ""
+	v.SourceArchiveID = ""
 	if v.Kind == "apps" {
 		v.GitURL, v.Branch = "", ""
 	}
@@ -699,13 +701,17 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		v := old
-		body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		body, archive, e := projectSourceBody(w, r, kind)
 		fields := map[string]json.RawMessage{}
 		if e != nil || json.Unmarshal(body, &fields) != nil {
 			fail(w, 400, "invalid JSON")
 			return
 		}
 		for field := range fields {
+			if strings.EqualFold(field, "source_archive") || strings.EqualFold(field, "source_archive_id") {
+				fail(w, 400, "upload a ZIP file to set the project archive")
+				return
+			}
 			if (field != "github" && strings.EqualFold(field, "github")) ||
 				(field != "webhook_filters" && strings.EqualFold(field, "webhook_filters")) {
 				fail(w, 400, "use lower-case project field names")
@@ -724,6 +730,9 @@ func (a *Server) api() http.Handler {
 		if json.Unmarshal(body, &v) != nil {
 			fail(w, 400, "invalid JSON")
 			return
+		}
+		if archive != nil {
+			fields["source_archive"] = nil
 		}
 		if old.ID != "" && (v.WorkspaceID != old.WorkspaceID || v.ProjectID != old.ProjectID) {
 			fail(w, 400, "records cannot be moved to another workspace or project")
@@ -764,6 +773,12 @@ func (a *Server) api() http.Handler {
 				fail(w, 400, e.Error())
 				return
 			}
+			if archive != nil {
+				v.GitHub, v.GitURL, v.GitToken, v.Branch, v.WebhookSecret = nil, "", "", "", ""
+				v.AutoDeploy, v.Previews = false, false
+			} else if v.GitURL != "" || v.GitHub != nil {
+				v.SourceArchiveID, v.SourceArchive = "", ""
+			}
 			if _, changed := fields["github"]; changed && v.GitHub != nil {
 				if e := a.selectGitHubSource(r.Context(), &v, s); e != nil {
 					fail(w, 400, e.Error())
@@ -772,7 +787,7 @@ func (a *Server) api() http.Handler {
 			}
 			if v.GitHub != nil {
 				v.GitURL, v.GitToken = githubCloneURL(v.GitHub.Repository), ""
-			} else if old.GitHub != nil {
+			} else if old.GitHub != nil && archive == nil {
 				if _, changed := fields["git_url"]; !changed {
 					fail(w, 400, "provide a Git URL when changing to a manual source")
 					return
@@ -826,7 +841,7 @@ func (a *Server) api() http.Handler {
 				if v.WebhookSecret == "" {
 					v.WebhookSecret = randomID()
 				}
-			} else if old.GitURL != "" {
+			} else if old.GitURL != "" && archive == nil {
 				fail(w, 400, "project source cannot be empty")
 				return
 			}
@@ -907,12 +922,23 @@ func (a *Server) api() http.Handler {
 			}
 			v.Owner = parent.Owner
 		}
+		if archive != nil {
+			var err error
+			v.SourceArchiveID, v.SourceArchive, err = a.saveSourceArchive(archive)
+			if err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+		}
 		save := a.store.Save
 		if kind == "projects" && old.ID != "" && old.UptimeMonitoring != v.UptimeMonitoring {
 			v.UptimeSince = time.Now().UnixMilli()
 			save = a.saveUptimeSettings
 		}
 		if e := save(v); e != nil {
+			if archive != nil {
+				os.Remove(a.sourceArchivePath(v.SourceArchiveID))
+			}
 			fail(w, 500, "save failed")
 			return
 		}

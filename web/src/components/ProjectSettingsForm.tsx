@@ -55,8 +55,8 @@ export function ProjectSettingsForm() {
               root_dir: text(form, "root_dir"),
               auto_deploy: form.has("auto_deploy"),
               previews: form.has("previews"),
-              ...(JSON.stringify(updatedFilters) !==
-              JSON.stringify(currentFilters)
+              ...(!project.source_archive &&
+              JSON.stringify(updatedFilters) !== JSON.stringify(currentFilters)
                 ? { webhook_filters: updatedFilters }
                 : {}),
               sleep_after:
@@ -76,56 +76,59 @@ export function ProjectSettingsForm() {
             <p className="small">Shared by every container in this project.</p>
           </div>
         </div>
-        <div className="webhook-filters">
-          <div>
-            <h3>Webhook deploy filters</h3>
-            <p className="small muted">
-              One pattern per line. Use <code>*</code> within a path segment and
-              <code> ** </code> for any depth. At least one changed file must
-              match an include pattern (if set) without matching an exclude
-              pattern. Production still deploys only the shared branch.
-            </p>
+        {!project.source_archive && (
+          <div className="webhook-filters">
+            <div>
+              <h3>Webhook deploy filters</h3>
+              <p className="small muted">
+                One pattern per line. Use <code>*</code> within a path segment
+                and
+                <code> ** </code> for any depth. At least one changed file must
+                match an include pattern (if set) without matching an exclude
+                pattern. Production still deploys only the shared branch.
+              </p>
+            </div>
+            <div className="split">
+              <label>
+                Branches
+                <textarea
+                  name="webhook_branches"
+                  rows={2}
+                  placeholder="main&#10;feature/**"
+                  defaultValue={currentFilters.branches.join("\n")}
+                />
+              </label>
+              <label>
+                Skip markers
+                <textarea
+                  name="webhook_markers"
+                  rows={2}
+                  defaultValue={currentFilters.skip_markers.join("\n")}
+                />
+              </label>
+            </div>
+            <div className="split">
+              <label>
+                Include paths
+                <textarea
+                  name="webhook_include"
+                  rows={2}
+                  placeholder="src/**"
+                  defaultValue={currentFilters.include_paths.join("\n")}
+                />
+              </label>
+              <label>
+                Exclude paths
+                <textarea
+                  name="webhook_exclude"
+                  rows={2}
+                  placeholder="docs/**"
+                  defaultValue={currentFilters.exclude_paths.join("\n")}
+                />
+              </label>
+            </div>
           </div>
-          <div className="split">
-            <label>
-              Branches
-              <textarea
-                name="webhook_branches"
-                rows={2}
-                placeholder="main&#10;feature/**"
-                defaultValue={currentFilters.branches.join("\n")}
-              />
-            </label>
-            <label>
-              Skip markers
-              <textarea
-                name="webhook_markers"
-                rows={2}
-                defaultValue={currentFilters.skip_markers.join("\n")}
-              />
-            </label>
-          </div>
-          <div className="split">
-            <label>
-              Include paths
-              <textarea
-                name="webhook_include"
-                rows={2}
-                placeholder="src/**"
-                defaultValue={currentFilters.include_paths.join("\n")}
-              />
-            </label>
-            <label>
-              Exclude paths
-              <textarea
-                name="webhook_exclude"
-                rows={2}
-                placeholder="docs/**"
-                defaultValue={currentFilters.exclude_paths.join("\n")}
-              />
-            </label>
-          </div>
-        </div>
+        )}
         <div className="split">
           <Field
             label="Project name"
@@ -134,35 +137,39 @@ export function ProjectSettingsForm() {
             required
           />
           <Field
-            label="Repository root"
+            label={project.source_archive ? "Archive root" : "Repository root"}
             name="root_dir"
             defaultValue={project.root_dir || "."}
             required
           />
         </div>
-        <label className="inline-check">
-          <input
-            type="checkbox"
-            name="auto_deploy"
-            defaultChecked={project.auto_deploy}
-          />
-          Deploy project on source pushes
-        </label>
-        <div className="idle-sleep-settings">
-          <label className="inline-check">
-            <input
-              type="checkbox"
-              name="previews"
-              defaultChecked={project.previews}
-              aria-describedby="branch-previews-help"
-            />
-            Branch previews
-          </label>
-          <p className="small muted" id="branch-previews-help">
-            Pushes to other branches deploy at &lt;branch&gt;--&lt;host&gt;;
-            removed when deleted or merged, and sleep when idle.
-          </p>
-        </div>
+        {!project.source_archive && (
+          <>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                name="auto_deploy"
+                defaultChecked={project.auto_deploy}
+              />
+              Deploy project on source pushes
+            </label>
+            <div className="idle-sleep-settings">
+              <label className="inline-check">
+                <input
+                  type="checkbox"
+                  name="previews"
+                  defaultChecked={project.previews}
+                  aria-describedby="branch-previews-help"
+                />
+                Branch previews
+              </label>
+              <p className="small muted" id="branch-previews-help">
+                Pushes to other branches deploy at &lt;branch&gt;--&lt;host&gt;;
+                removed when deleted or merged, and sleep when idle.
+              </p>
+            </div>
+          </>
+        )}
         <div className="idle-sleep-settings">
           <div className="idle-sleep-control">
             <label className="inline-check">

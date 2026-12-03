@@ -1,51 +1,82 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Icon } from "../../components/Icon";
 import { AsyncForm, ErrorMessage, Field } from "../../components/ui";
 import { text } from "../../lib/project";
 import { request } from "../../services/api";
 import { queries } from "../../services/queries";
-import { PanelHeading } from "./AccountView";
 
 export function GitHubPanel() {
   const connection = useQuery(queries.github());
   const client = useQueryClient();
   const app = connection.data;
   return (
-    <section className="panel account-panel">
-      <PanelHeading
-        title="GitHub connection"
-        description="Authorize repositories through a GitHub App. Projects that you connect use your installation, including for automatic deployments."
-      />
+    <section
+      className="panel account-panel connection-card"
+      aria-labelledby="github-connection"
+    >
+      <header className="connection-heading">
+        <span className="connection-mark">
+          <Icon name="github" />
+        </span>
+        <div>
+          <h2 id="github-connection">GitHub</h2>
+          <p>Deploy from personal and organization repositories.</p>
+        </div>
+        {app && (
+          <span className="connection-status">
+            {app.connected ? "Connected" : "Not connected"}
+          </span>
+        )}
+      </header>
       <ErrorMessage error={connection.error} />
-      {connection.isPending && <p className="small">Loading connection…</p>}
+      {connection.isPending && (
+        <p className="connection-empty">Loading GitHub connection…</p>
+      )}
       {app?.connected ? (
-        <AsyncForm
-          className="account-form"
-          onSubmit={async () => {
-            await request("me/github", undefined, "DELETE");
-            await Promise.all([
-              client.invalidateQueries(queries.github()),
-              client.invalidateQueries(queries.githubRepos()),
-            ]);
-          }}
-        >
-          <p className="small">
-            Connected as GitHub App <strong>{app.slug}</strong>.
-          </p>
-          <p className="small">
-            <a href={app.install_url}>Install on GitHub</a> to choose an account
-            or organization and grant access to all or selected repositories.
-          </p>
-          <p className="small">
-            Disconnecting prevents new clones using this App. It does not
-            uninstall the App on GitHub; you can{" "}
-            <a href={app.manage_url}>manage it on GitHub</a>.
-          </p>
-          <button type="submit">Disconnect GitHub</button>
-        </AsyncForm>
+        <>
+          <div className="connection-accounts">
+            <div className="connection-accounts-heading">
+              <h3>Installed accounts</h3>
+              <a href={app.manage_url}>
+                Manage App <Icon name="arrow" />
+              </a>
+            </div>
+            {app.accounts?.length ? (
+              <ul>
+                {app.accounts.map((account) => (
+                  <li key={account}>
+                    <Icon name="github" /> {account}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>
+                No installations yet. Install the App to authorize repositories.
+              </p>
+            )}
+          </div>
+          <AsyncForm
+            className="connection-actions"
+            onSubmit={async () => {
+              await request("me/github", undefined, "DELETE");
+              await Promise.all([
+                client.invalidateQueries(queries.github()),
+                client.invalidateQueries(queries.githubRepos()),
+              ]);
+            }}
+          >
+            <a className="button primary" href={app.install_url}>
+              Install on GitHub <Icon name="arrow" />
+            </a>
+            <button type="submit" title="Disables new clones that use this App">
+              Disconnect GitHub
+            </button>
+          </AsyncForm>
+        </>
       ) : (
         app && (
           <AsyncForm
-            className="account-form"
+            className="connection-actions"
             onSubmit={async (form) => {
               const { url } = await request<{ url: string }>(
                 "me/github/connect",
@@ -54,12 +85,17 @@ export function GitHubPanel() {
               window.location.assign(url);
             }}
           >
-            <Field
-              label="App owner organization (optional)"
-              name="organization"
-              autoComplete="off"
-            />
-            <button type="submit">Connect GitHub</button>
+            <details>
+              <summary>Register the App with an organization</summary>
+              <Field
+                label="Organization login"
+                name="organization"
+                autoComplete="off"
+              />
+            </details>
+            <button type="submit" className="primary">
+              Connect GitHub <Icon name="arrow" />
+            </button>
           </AsyncForm>
         )
       )}

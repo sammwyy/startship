@@ -245,7 +245,26 @@ func (a *Server) githubAccount(w http.ResponseWriter, r *http.Request, path []st
 			reply(w, 200, map[string]bool{"connected": false})
 			return
 		}
-		reply(w, 200, map[string]any{"connected": true, "slug": g.Slug, "install_url": "https://github.com/apps/" + g.Slug + "/installations/new", "manage_url": "https://github.com/apps/" + g.Slug})
+		rows, err := a.store.DB.QueryContext(r.Context(), "SELECT DISTINCT account FROM github_installations WHERE hook_id=? ORDER BY account COLLATE NOCASE", g.Hook)
+		if err != nil {
+			fail(w, 500, "GitHub installations unavailable")
+			return
+		}
+		defer rows.Close()
+		accounts := []string{}
+		for rows.Next() {
+			var account string
+			if err := rows.Scan(&account); err != nil {
+				fail(w, 500, "GitHub installations unavailable")
+				return
+			}
+			accounts = append(accounts, account)
+		}
+		if rows.Err() != nil {
+			fail(w, 500, "GitHub installations unavailable")
+			return
+		}
+		reply(w, 200, map[string]any{"connected": true, "slug": g.Slug, "install_url": "https://github.com/apps/" + g.Slug + "/installations/new", "manage_url": "https://github.com/apps/" + g.Slug, "accounts": accounts})
 	case len(path) == 0 && r.Method == "DELETE":
 		tx, err := a.store.DB.Begin()
 		if err == nil {
@@ -335,7 +354,7 @@ func (a *Server) githubSetupPage(w http.ResponseWriter, r *http.Request, state, 
 				}
 			}
 		}
-		http.Redirect(w, r, "/#/account/github", http.StatusSeeOther)
+		http.Redirect(w, r, "/#/account/connections", http.StatusSeeOther)
 		return
 	}
 	var user, hook, base, org string

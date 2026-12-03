@@ -1,0 +1,144 @@
+.source-picker {
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.source-picker legend,
+.source-repository > span {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.source-options {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.source-options .source-option {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.source-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  opacity: 0;
+}
+.source-option span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 31px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.source-option span:hover,
+.source-option input:checked + span {
+  color: var(--text);
+  background: var(--raised);
+}
+.source-option input:checked + span {
+  border-color: var(--line-strong);
+}
+.source-option input:focus-visible + span {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 1px;
+}
+.source-option .icon,
+.source-connection .icon,
+.source-repo-trigger .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.source-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 12px;
+}
+.source-file::file-selector-button {
+  margin-right: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.source-connection,
+.source-connection span,
+.source-connection a,
+.source-repo-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.source-connection {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.source-repository {
+  margin-bottom: 12px;
+}
+.source-settings .form-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.source-settings > .small {
+  margin-bottom: 16px;
+}
+.source-settings button[type="submit"] {
+  margin-top: 12px;
+}
+.source-repository > span {
+  display: block;
+}
+.source-repo-trigger {
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+}
+.source-repo-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.source-repo-menu {
+  width: min(340px, calc(100vw - 16px));
+}
+.source-repo-menu label,
+.source-repo-menu p,
+.source-repo-menu strong {
+  margin: 4px 6px;
+}
+.source-repo-menu strong {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+.source-repo-menu button {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.source-repo-menu small {
+  color: var(--muted);
+}

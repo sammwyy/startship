@@ -79,6 +79,9 @@ func command(dir string, out io.Writer, name string, args ...string) error {
 	return nil
 }
 func (a *Server) clone(app Record, dir string, out io.Writer) error {
+	if app.SourceArchiveID != "" {
+		return a.unpackSourceArchive(app.SourceArchiveID, dir)
+	}
 	if app.GitHub != nil {
 		return a.cloneGitHub(app, dir)
 	}
@@ -220,12 +223,10 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) {
 		if e = a.clone(source, dir, logger); e != nil {
 			return
 		}
-		var sha []byte
-		sha, e = exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+		commit, e = a.sourceRevision(source, dir)
 		if e != nil {
 			return
 		}
-		commit = strings.TrimSpace(string(sha))
 		if e = os.RemoveAll(filepath.Join(dir, ".git")); e != nil {
 			return
 		}

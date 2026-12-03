@@ -121,7 +121,7 @@ func (n transferNode) sourceAllowed(x *access) bool {
 	case "projects":
 		return x.can(n.project, "project.view") && x.can(n.project, "project.delete") &&
 			(len(n.project.Env) == 0 || x.can(n.project, "project.environment")) &&
-			(n.project.GitToken == "" && n.project.GitHub == nil || x.can(n.project, "project.source"))
+			(n.project.GitToken == "" && n.project.GitHub == nil && n.project.SourceArchiveID == "" || x.can(n.project, "project.source"))
 	case "apps":
 		return x.at(ws, "")["apps.manage"]
 	case "volumes":

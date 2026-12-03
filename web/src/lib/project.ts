@@ -42,6 +42,26 @@ export function environmentData(value: string) {
 }
 export const text = (form: FormData, name: string) =>
   String(form.get(name) ?? "");
+export const hasProjectSource = (project: Project) =>
+  Boolean(project.git_url || project.source_archive);
+export function sourceRequest(
+  form: FormData,
+  fields: Record<string, string> = {},
+) {
+  if (form.get("source_kind") !== "zip")
+    return { ...fields, ...sourceData(form) };
+  const file = form.get("archive");
+  if (!(file instanceof File) || !file.name) {
+    if (form.get("existing_archive")) return fields;
+    throw new Error("Choose a ZIP file.");
+  }
+  if (!/\.zip$/i.test(file.name) || file.size > 512 * 1024 * 1024)
+    throw new Error("Choose a ZIP file no larger than 512 MiB.");
+  const body = new FormData();
+  body.set("project", JSON.stringify(fields));
+  body.set("archive", file);
+  return body;
+}
 export function sourceData(form: FormData): {
   branch: string;
   git_url?: string;

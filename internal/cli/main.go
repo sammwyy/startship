@@ -343,6 +343,8 @@ const usage = `startship [--json] COMMAND
   previews PROJECT | previews remove PROJECT PREVIEW_ID
   projects update ID '{"sleep_after":10}'  sleep after idle minutes (0 = off)
   projects source ID JSON        git_url, branch, git_token, build defaults
+  projects source ID --zip FILE  replace the source with a ZIP archive
+  projects create NAME WORKSPACE --zip FILE
   projects env get ID | projects env set ID KEY=VALUE...
   deploy PROJECT [--wait] [--no-cache]
   redeploy PROJECT [RELEASE] [--wait]
@@ -807,12 +809,16 @@ func (c *cli) run(args []string) error {
 			break
 		}
 		if op == "create" && kind == "projects" {
-			if e := need(2); e != nil {
-				return e
+			withZIP := len(a) == 4 && a[2] == "--zip"
+			if len(a) != 2 && !withZIP {
+				return errors.New("use projects create NAME WORKSPACE [--zip FILE]")
 			}
 			id, e := c.resolve("workspaces", a[1])
 			if e != nil {
 				return e
+			}
+			if withZIP {
+				return c.uploadProjectSource("POST", path, a[3], map[string]string{"name": a[0], "workspace_id": id})
 			}
 			method, body = "POST", map[string]string{"name": a[0], "workspace_id": id}
 			break
@@ -869,6 +875,9 @@ func (c *cli) run(args []string) error {
 			}
 			method, body = "PATCH", map[string]string{"name": a[1]}
 		case (op == "update" && (kind == "projects" || kind == "routes")) || (op == "source" && kind == "projects"):
+			if op == "source" && len(a) == 3 && a[1] == "--zip" {
+				return c.uploadProjectSource("PATCH", path, a[2], map[string]string{})
+			}
 			if e := need(2); e != nil {
 				return e
 			}

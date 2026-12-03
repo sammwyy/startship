@@ -12,7 +12,12 @@ import type {
   Workspace,
   WorkspaceNetwork,
 } from "../services/types";
-import { busyRelease, projectSections, sortReleases } from "./project";
+import {
+  busyRelease,
+  hasProjectSource,
+  projectSections,
+  sortReleases,
+} from "./project";
 import type { ThemePreference, ThemeStyle } from "./theme";
 
 export type CommandAction =
@@ -124,7 +129,7 @@ export function workspaceCommands(
     }
     if (
       releases &&
-      project.git_url &&
+      hasProjectSource(project) &&
       can("deploy", project) &&
       !busyRelease(newestRelease.get(project.id))
     ) {
@@ -261,6 +266,7 @@ export function dashboardCommands(
     page("/account/appearance", "Appearance", "Account settings", "sun"),
     page("/account/sessions", "Sessions", "Account settings", "key"),
     page("/account/tokens", "Tokens", "Account settings", "plug"),
+    page("/account/connections", "Connections", "Account settings", "plug"),
     page("/account/activity", "Activity", "Account settings", "history"),
     {
       id: "theme",

@@ -10,7 +10,7 @@ import (
 
 func (a *Server) detectAPI(w http.ResponseWriter, r *http.Request, x *access) {
 	var v Record
-	if decode(w, r, &v) != nil || v.ProjectID == "" || v.GitURL != "" || v.GitToken != "" || v.Branch != "" || v.GitHub != nil {
+	if decode(w, r, &v) != nil || v.ProjectID == "" || v.GitURL != "" || v.GitToken != "" || v.Branch != "" || v.GitHub != nil || v.SourceArchiveID != "" || v.SourceArchive != "" {
 		fail(w, 400, "detect requires project_id; configure the source on the project")
 		return
 	}
@@ -31,7 +31,7 @@ func (a *Server) detectAPI(w http.ResponseWriter, r *http.Request, x *access) {
 	}
 	defer os.RemoveAll(dir)
 	if e = a.clone(source, dir, nil); e != nil {
-		if source.GitHub != nil {
+		if source.GitHub != nil || source.SourceArchiveID != "" {
 			fail(w, 400, e.Error())
 			return
 		}
