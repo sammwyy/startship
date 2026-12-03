@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { SourceFields } from "../../components/SourceFields";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Project } from "../../services/types";
 import { SourceView } from "./SourceView";
 
@@ -21,6 +22,17 @@ vi.mock("../../providers/UIProvider", () => ({
 vi.mock("../../components/ProjectHeading", () => ({
   ProjectHeading: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
 
 const project = {
   id: "project-1",
@@ -85,6 +97,10 @@ it("switches among ZIP, Git, and GitHub without mixing source fields", () => {
   renderSource();
   expect(screen.getByRole("radio", { name: "ZIP file" })).toBeChecked();
   expect(screen.getByLabelText("Replace ZIP file")).toBeVisible();
+  expect(screen.getByText(/Deploy ZIP updates/)).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "Deployments" }),
+  ).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Payload URL")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Git" }));
   expect(screen.getByLabelText("Repository URL")).toBeVisible();
@@ -95,6 +111,48 @@ it("switches among ZIP, Git, and GitHub without mixing source fields", () => {
     "/account/connections",
   );
   expect(screen.queryByLabelText("Repository URL")).not.toBeInTheDocument();
+});
+
+it("chooses and replaces a ZIP with the custom dropzone", async () => {
+  state.project = { ...project, source_archive: "site.zip" };
+  const { container } = renderSource();
+  const zone = screen.getByRole("button", { name: "Replace ZIP file" });
+  const input = container.querySelector<HTMLInputElement>(
+    "input[name=archive]",
+  )!;
+  const click = vi.spyOn(input, "click");
+  fireEvent.click(zone);
+  expect(click).toHaveBeenCalledOnce();
+  const picked = new File(["test"], "replacement.zip");
+  await userEvent.upload(input, picked);
+  expect(screen.getByText("replacement.zip")).toBeVisible();
+  expect(screen.getByText("4 B")).toBeVisible();
+
+  fireEvent.drop(zone, {
+    dataTransfer: { files: [new File(["bad"], "site.txt")] },
+  });
+  expect(
+    screen.getByText("Choose a ZIP file no larger than 512 MiB."),
+  ).toBeVisible();
+  expect(screen.getByText("replacement.zip")).toBeVisible();
+
+  click.mockRestore();
+});
+
+it("forwards a dropped ZIP to the file input for upload", () => {
+  state.project = { ...project, source_archive: "site.zip" };
+  const { container } = renderSource();
+  const zone = screen.getByRole("button", { name: "Replace ZIP file" });
+  const input = container.querySelector<HTMLInputElement>(
+    "input[name=archive]",
+  )!;
+  const setFiles = vi.spyOn(input, "files", "set").mockImplementation(() => {});
+  const files = [new File(["archive"], "dropped.zip")];
+  fireEvent.drop(zone, { dataTransfer: { files } });
+  expect(screen.getByText("dropped.zip")).toBeVisible();
+  expect(screen.getByText("7 B")).toBeVisible();
+  expect(setFiles).toHaveBeenCalledWith(files);
+  setFiles.mockRestore();
 });
 
 it("opens GitHub setup without unmounting a project creation draft", () => {

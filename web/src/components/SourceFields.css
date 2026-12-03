@@ -70,15 +70,54 @@
   color: var(--muted);
   font-size: 12px;
 }
-.source-file::file-selector-button {
-  margin-right: 8px;
-  padding: 4px 8px;
+.archive-dropzone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 76px;
+  padding: 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  text-align: left;
+}
+.archive-dropzone:not(:disabled):hover,
+.archive-dropzone[data-dragging] {
+  border-color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.archive-dropzone-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--raised);
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
+}
+.archive-dropzone-copy {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.archive-dropzone-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.archive-dropzone-copy span,
+.archive-dropzone-action {
+  font-size: 12px;
+}
+.archive-dropzone-copy span {
+  color: var(--muted);
+}
+.archive-dropzone-action {
+  flex: none;
+  color: var(--accent-ink);
 }
 .source-connection,
 .source-connection span,
@@ -104,8 +143,25 @@
   margin: 0;
   min-width: 0;
 }
+.source-layout {
+  width: min(100%, 720px);
+  margin-inline: auto;
+}
 .source-settings > .small {
   margin-bottom: 16px;
+}
+.source-settings .source-settings-hint,
+.source-settings-webhook {
+  margin: 16px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.source-settings-webhook h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.source-settings-webhook p:last-child {
+  margin-bottom: 0;
 }
 .source-settings button[type="submit"] {
   margin-top: 12px;
@@ -121,9 +177,6 @@
 .source-repo-trigger span {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.source-repo-menu {
-  width: min(340px, calc(100vw - 16px));
 }
 .source-repo-menu label,
 .source-repo-menu p,

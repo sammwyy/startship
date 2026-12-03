@@ -73,14 +73,24 @@
   color: var(--muted);
   font-size: 12px;
 }
+.connection-title,
 .connection-status {
-  margin-inline-start: auto;
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.connection-status {
+  gap: 3px;
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
+}
+.connection-status.is-connected {
+  color: var(--success);
+}
+.connection-status .icon {
+  width: 12px;
+  height: 12px;
 }
 .connection-accounts,
 .connection-actions {

@@ -1,6 +1,7 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { archiveFileError } from "../lib/project";
 import { queries } from "../services/queries";
 import type { GitHubRepository, Project } from "../services/types";
 import { Icon } from "./Icon";
@@ -47,28 +48,7 @@ export function SourceFields({
         </div>
       </fieldset>
       {source === "zip" ? (
-        <>
-          <input
-            type="hidden"
-            name="existing_archive"
-            value={project?.source_archive || ""}
-          />
-          <Field
-            className="source-file"
-            label={
-              project?.source_archive ? "Replace ZIP file" : "Project ZIP file"
-            }
-            type="file"
-            name="archive"
-            accept=".zip,application/zip"
-            required={!project?.source_archive}
-          />
-          <p className="source-hint">
-            {project?.source_archive
-              ? `Current file: ${project.source_archive}`
-              : "Upload your project files in one ZIP archive (up to 512 MiB)."}
-          </p>
-        </>
+        <ArchiveField existing={project?.source_archive} />
       ) : source === "github" ? (
         <GitHubFields project={project} preserveDraft={preserveDraft} />
       ) : (
@@ -99,6 +79,96 @@ export function SourceFields({
           />
         </>
       )}
+    </>
+  );
+}
+
+function archiveSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  const mib = bytes >= 1024 * 1024;
+  const size = bytes / (mib ? 1024 * 1024 : 1024);
+  return `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(size)} ${mib ? "MiB" : "KiB"}`;
+}
+
+function ArchiveField({ existing }: { existing?: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const hint = useId();
+  const [file, setFile] = useState<File>();
+  const [error, setError] = useState<string>();
+  const [dragging, setDragging] = useState(false);
+  const filename = file?.name || existing;
+  return (
+    <>
+      <input type="hidden" name="existing_archive" value={existing || ""} />
+      <input
+        ref={input}
+        type="file"
+        name="archive"
+        accept=".zip,application/zip"
+        hidden
+        onChange={(event) => {
+          const picked = event.currentTarget.files?.[0];
+          const invalid = picked && archiveFileError(picked);
+          setError(invalid);
+          setFile(invalid ? undefined : picked);
+          if (invalid) event.currentTarget.value = "";
+        }}
+      />
+      <button
+        type="button"
+        className="archive-dropzone"
+        data-dragging={dragging || undefined}
+        aria-label={filename ? "Replace ZIP file" : "Choose ZIP file"}
+        aria-describedby={hint}
+        onClick={() => input.current?.click()}
+        onDragOver={(event) => {
+          event.preventDefault();
+          if (event.currentTarget.matches(":disabled")) return;
+          event.dataTransfer.dropEffect = "copy";
+          setDragging(true);
+        }}
+        onDragLeave={(event) => {
+          if (
+            !(event.relatedTarget instanceof Node) ||
+            !event.currentTarget.contains(event.relatedTarget)
+          )
+            setDragging(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          if (!input.current || input.current.matches(":disabled")) return;
+          const files = event.dataTransfer.files;
+          if (files.length !== 1) {
+            setError("Drop one ZIP file at a time.");
+            return;
+          }
+          const dropped = files[0];
+          const invalid = archiveFileError(dropped);
+          setError(invalid);
+          if (invalid) return;
+          input.current.files = files;
+          setFile(dropped);
+        }}
+      >
+        <span className="archive-dropzone-icon">
+          <Icon name="archive" />
+        </span>
+        <span className="archive-dropzone-copy" id={hint} aria-live="polite">
+          <strong>{filename || "Drop a ZIP file here"}</strong>
+          <span>
+            {file
+              ? archiveSize(file.size)
+              : existing
+                ? "Current archive"
+                : "ZIP archives up to 512 MiB"}
+          </span>
+        </span>
+        <span className="archive-dropzone-action">
+          {filename ? "Replace" : "Browse files"}
+        </span>
+      </button>
+      <ErrorMessage error={error} />
     </>
   );
 }
@@ -182,6 +252,7 @@ function GitHubFields({
           label="GitHub repository"
           className="source-repo-trigger"
           menuClassName="source-repo-menu"
+          fitTrigger
           disabled={!connection.data?.connected}
           trigger={
             <>

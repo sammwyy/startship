@@ -17,7 +17,7 @@ export function SourceView() {
   return (
     <>
       <ProjectHeading title="Source" />
-      <div className="integration-layout">
+      <div className="source-layout">
         <section className="panel panel-pad source-settings">
           <h2>Project source</h2>
           <p className="small muted">
@@ -43,50 +43,47 @@ export function SourceView() {
               Save source
             </button>
           </AsyncForm>
+          {project.source_archive ? (
+            <p className="small muted source-settings-hint">
+              Deploy ZIP updates from the Deployments page. ZIP sources don’t
+              use webhooks.
+            </p>
+          ) : (
+            <section className="source-settings-webhook">
+              <h3>GitHub webhook</h3>
+              <p className="small muted">
+                {project.github
+                  ? "The GitHub App delivers signed events automatically. A manually configured webhook is not needed for this source."
+                  : "A signed push queues a project deployment when automatic deployment is enabled and its webhook filters match."}
+              </p>
+              {!project.github && (
+                <>
+                  <Field
+                    label="Payload URL"
+                    readOnly
+                    value={
+                      project.webhook_secret
+                        ? `${location.origin}/api/webhooks/github/${project.id}`
+                        : ""
+                    }
+                  />
+                  <Field
+                    label="Webhook secret"
+                    readOnly
+                    type={reveal ? "text" : "password"}
+                    value={project.webhook_secret || "Connect a source first"}
+                  />
+                  <button onClick={() => setReveal(!reveal)}>
+                    {reveal ? "Hide secret" : "Show secret"}
+                  </button>
+                  <p className="small muted">
+                    Content type: application/json · Event: push
+                  </p>
+                </>
+              )}
+            </section>
+          )}
         </section>
-        {project.source_archive ? (
-          <section className="panel panel-pad">
-            <h2>Deployments</h2>
-            <p className="small muted">
-              ZIP sources don’t use webhooks. After uploading an update, deploy
-              it from the Deployments page.
-            </p>
-          </section>
-        ) : (
-          <section className="panel panel-pad">
-            <h2>GitHub webhook</h2>
-            <p className="small muted">
-              {project.github
-                ? "The GitHub App delivers signed events automatically. A manually configured webhook is not needed for this source."
-                : "A signed push queues a project deployment when automatic deployment is enabled and its webhook filters match."}
-            </p>
-            {!project.github && (
-              <>
-                <Field
-                  label="Payload URL"
-                  readOnly
-                  value={
-                    project.webhook_secret
-                      ? `${location.origin}/api/webhooks/github/${project.id}`
-                      : ""
-                  }
-                />
-                <Field
-                  label="Webhook secret"
-                  readOnly
-                  type={reveal ? "text" : "password"}
-                  value={project.webhook_secret || "Connect a source first"}
-                />
-                <button onClick={() => setReveal(!reveal)}>
-                  {reveal ? "Hide secret" : "Show secret"}
-                </button>
-                <p className="small muted">
-                  Content type: application/json · Event: push
-                </p>
-              </>
-            )}
-          </section>
-        )}
       </div>
     </>
   );

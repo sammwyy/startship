@@ -19,14 +19,23 @@ export function GitHubPanel() {
           <Icon name="github" />
         </span>
         <div>
-          <h2 id="github-connection">GitHub</h2>
+          <div className="connection-title">
+            <h2 id="github-connection">GitHub</h2>
+            {app && (
+              <span
+                className={
+                  app.connected
+                    ? "connection-status is-connected"
+                    : "connection-status"
+                }
+              >
+                {app.connected && <Icon name="check" />}
+                {app.connected ? "Connected" : "Not connected"}
+              </span>
+            )}
+          </div>
           <p>Deploy from personal and organization repositories.</p>
         </div>
-        {app && (
-          <span className="connection-status">
-            {app.connected ? "Connected" : "Not connected"}
-          </span>
-        )}
       </header>
       <ErrorMessage error={connection.error} />
       {connection.isPending && (
