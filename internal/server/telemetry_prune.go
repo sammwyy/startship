@@ -32,6 +32,14 @@ func (t *hostTelemetry) dockerBuilders(ctx context.Context) (string, []telemetry
 		return "", nil, err
 	}
 	current := strings.TrimSpace(string(out))
+	out, err = t.dockerCommand(ctx, "context", "inspect", "--format", "{{with .Endpoints.docker}}{{.Host}}{{end}}", current)
+	if err != nil {
+		return "", nil, err
+	}
+	host := strings.TrimSpace(string(out))
+	if current == "" || host == "" {
+		return "", nil, fmt.Errorf("could not determine the current Docker endpoint")
+	}
 	out, err = t.dockerCommand(ctx, "buildx", "ls", "--format", "{{json .}}")
 	if err != nil {
 		return "", nil, err
@@ -43,7 +51,10 @@ func (t *hostTelemetry) dockerBuilders(ctx context.Context) (string, []telemetry
 		if err := json.Unmarshal([]byte(line), &b); err != nil {
 			return "", nil, err
 		}
-		if seen[b.Name] || b.Dynamic || len(b.Nodes) != 1 || b.Nodes[0].Endpoint != current {
+		if seen[b.Name] || b.Dynamic || len(b.Nodes) != 1 {
+			continue
+		}
+		if endpoint := b.Nodes[0].Endpoint; endpoint != current && endpoint != host {
 			continue
 		}
 		if b.Driver == "docker" && b.Name == current || b.Driver == "docker-container" && projectBuilderName.MatchString(b.Name) {

@@ -19,14 +19,18 @@ func TestDockerPruneAPI(t *testing.T) {
 			return []byte("Total reclaimed space: 512kB\n"), nil
 		case "context show":
 			return []byte("default\n"), nil
+		case "context inspect --format {{with .Endpoints.docker}}{{.Host}}{{end}} default":
+			return []byte("unix:///var/run/docker.sock\n"), nil
 		case "buildx ls --format {{json .}}":
 			return []byte(strings.Join([]string{
 				`{"Name":"default","Driver":"docker","Nodes":[{"Endpoint":"default","Status":"running"}]}`,
-				`{"Name":"startship-build-project-012345abcdef","Driver":"docker-container","Nodes":[{"Endpoint":"default","Status":"running"}]}`,
-				`{"Name":"startship-build-project-012345abcdef","Driver":"docker-container","Nodes":[{"Endpoint":"default","Status":"running"}]}`,
+				`{"Name":"startship-build-project-012345abcdef","Driver":"docker-container","Nodes":[{"Name":"startship-build-project-012345abcdef0","Endpoint":"unix:///var/run/docker.sock","Status":"running"}]}`,
+				`{"Name":"startship-build-project-012345abcdef","Driver":"docker-container","Nodes":[{"Endpoint":"unix:///var/run/docker.sock","Status":"running"}]}`,
 				`{"Name":"startship-build-project-abcdef012345","Driver":"docker-container","Nodes":[{"Endpoint":"default","Status":"stopped"}]}`,
 				`{"Name":"startship-build-remote-012345abcdef","Driver":"docker-container","Nodes":[{"Endpoint":"remote","Status":"running"}]}`,
+				`{"Name":"startship-build-remote-abcdef012345","Driver":"docker-container","Nodes":[{"Endpoint":"unix:///run/user/1001/docker.sock","Status":"running"}]}`,
 				`{"Name":"unrelated","Driver":"docker-container","Nodes":[{"Endpoint":"default","Status":"running"}]}`,
+				`{"Name":"unrelated-socket","Driver":"docker-container","Nodes":[{"Endpoint":"unix:///var/run/docker.sock","Status":"running"}]}`,
 			}, "\n")), nil
 		case "buildx prune --builder default --force", "buildx prune --builder startship-build-project-012345abcdef --force":
 			return []byte("ID RECLAIMABLE SIZE\nTotal:\t1.5MB\n"), nil
@@ -52,11 +56,37 @@ func TestDockerPruneAPI(t *testing.T) {
 		t.Fatalf("prune result: %+v", result)
 	}
 	want := []string{
-		"image prune --force", "context show", "buildx ls --format {{json .}}",
+		"image prune --force", "context show", "context inspect --format {{with .Endpoints.docker}}{{.Host}}{{end}} default", "buildx ls --format {{json .}}",
 		"buildx prune --builder default --force", "buildx prune --builder startship-build-project-012345abcdef --force",
 	}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("got %v, want %v", calls, want)
+	}
+}
+
+func TestReadBuilderCacheUsesCurrentDockerEndpoint(t *testing.T) {
+	a := &Server{}
+	a.telemetry.runDocker = func(_ context.Context, args ...string) ([]byte, error) {
+		switch call := strings.Join(args, " "); call {
+		case "context show":
+			return []byte("rootless\n"), nil
+		case "context inspect --format {{with .Endpoints.docker}}{{.Host}}{{end}} rootless":
+			return []byte("unix:///run/user/1000/docker.sock\n"), nil
+		case "buildx ls --format {{json .}}":
+			return []byte(strings.Join([]string{
+				`{"Name":"startship-build-one-012345abcdef","Driver":"docker-container","Nodes":[{"Endpoint":"unix:///run/user/1000/docker.sock","Status":"running"}]}`,
+				`{"Name":"startship-build-two-012345abcdef","Driver":"docker-container","Nodes":[{"Endpoint":"rootless","Status":"running"}]}`,
+				`{"Name":"startship-build-other-012345abcdef","Driver":"docker-container","Nodes":[{"Endpoint":"unix:///var/run/docker.sock","Status":"running"}]}`,
+			}, "\n")), nil
+		case "buildx du --builder startship-build-one-012345abcdef", "buildx du --builder startship-build-two-012345abcdef":
+			return []byte("Reclaimable:\t1.5MB\nTotal:\t2MB\n"), nil
+		default:
+			t.Fatalf("unexpected Docker command: %s", call)
+			return nil, nil
+		}
+	}
+	if got := a.readBuilderCache(context.Background()); got == nil || got.Size != 4000000 || got.Reclaimable != 3000000 {
+		t.Fatalf("project builder cache: %+v", got)
 	}
 }
 
