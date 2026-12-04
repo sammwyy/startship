@@ -297,12 +297,16 @@ export function BackupsPanel({
                 <strong>
                   {service ? (
                     when(r.created_at)
-                  ) : (
+                  ) : services.some((s) => s.id === r.target.resource_id) ? (
                     <Link
                       to={`/workspace/${workspaceId}/services/${r.target.resource_id}?tab=backups`}
                     >
                       {r.target.name}
                     </Link>
+                  ) : (
+                    <span title="This service does not exist in the workspace">
+                      {r.target.name}
+                    </span>
                   )}
                   {r.pinned && !service && (
                     <span

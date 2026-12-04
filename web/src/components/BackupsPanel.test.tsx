@@ -157,6 +157,7 @@ describe("BackupsPanel", () => {
       />,
     );
     await screen.findByText(/abcdef012345/);
+    expect(screen.getByRole("link", { name: "db" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Restore backup/ })).toBeNull();
   });
@@ -185,6 +186,12 @@ describe("BackupsPanel", () => {
       kind: "managed_service",
       resource_id: "s",
     });
+  });
+
+  it("does not link services that are missing from the workspace", async () => {
+    wrap(<BackupsPanel workspaceId="w" services={[]} perms={all} />);
+    expect(await screen.findByText("db")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "db" })).toBeNull();
   });
 });
 
