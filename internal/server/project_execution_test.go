@@ -164,9 +164,9 @@ func TestProjectRoutesRequireActiveReadyOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []Record{
-		{ID: "p", Kind: "projects", Active: "release"},
+		{ID: "ws", Kind: "workspaces"},
+		{ID: "p", Kind: "projects", Parent: "ws", WorkspaceID: "ws", Active: "release"},
 		{ID: "app", Kind: "apps", ProjectID: "p", Active: "output"},
-		{ID: "route", Kind: "routes", ProjectID: "p", AppID: "app", Host: "project.local", PathPrefix: "/"},
 		{ID: "release", Kind: "releases", ProjectID: "p", Status: "running"},
 		{ID: "output", Kind: "deployments", AppID: "app", ReleaseID: "release", StaticDir: dir, Status: "running"},
 	} {
@@ -175,6 +175,8 @@ func TestProjectRoutesRequireActiveReadyOutput(t *testing.T) {
 		}
 	}
 	seedProduction(t, a, "p")
+	seedCoverage(t, a, "ws", "project.local", false)
+	seedClaimedRoute(t, a, Record{ID: "route", Kind: "routes", ProjectID: "p", AppID: "app", Host: "project.local", PathPrefix: "/"})
 	served := func(want bool) {
 		t.Helper()
 		a.refresh()

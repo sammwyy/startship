@@ -33,16 +33,8 @@ func shortHash(value string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(value)))[:6]
 }
 
-func previewHost(slug, host string) string {
-	label, rest, dotted := strings.Cut(host, ".")
-	if !dotted {
-		return slug + "." + host
-	}
-	label = slug + "--" + label
-	if len(label) > 63 {
-		label = strings.TrimRight(label[:56], "-") + "-" + shortHash(label)
-	}
-	return label + "." + rest
+func previewHost(project, preview Record, host string) string {
+	return previewSlug(preview.HostSlug) + "-" + shortHash(project.ID+":"+preview.ID+":"+host) + "." + project.PreviewNamespace
 }
 
 func (a *Server) previews(project string) []Record {

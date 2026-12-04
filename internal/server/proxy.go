@@ -104,6 +104,9 @@ func (a *Server) refreshLocked() error {
 		return err
 	}
 	targets := []Target{}
+	var previewTargets []Target
+	var previewClaims []previewRouteClaim
+	previewWorkspaces := map[string]string{}
 	routeWorkspace := map[string]string{}
 	asleep := map[string]bool{}
 	addresses := map[string][]string{}
@@ -115,6 +118,9 @@ func (a *Server) refreshLocked() error {
 		addresses[p.ID] = nil
 	}
 	for _, r := range a.store.List("routes", "") {
+		if !a.committedEnvironmentRoute(r) {
+			continue
+		}
 		app, err := a.store.Get(r.AppID)
 		if err != nil {
 			continue
@@ -142,33 +148,56 @@ func (a *Server) refreshLocked() error {
 			}
 			routeWorkspace[r.ID] = ws
 			for _, preview := range a.previews(projectID) {
+				if !project.Previews || project.PreviewNamespace == "" {
+					continue
+				}
 				release, e := a.store.Get(preview.Active)
 				if e != nil || release.Status != "running" {
 					continue
 				}
 				pr := r
-				pr.ID, pr.ProjectID, pr.Host = r.ID+":"+preview.ID, preview.ID, previewHost(preview.HostSlug, r.Host)
+				pr.ID, pr.ProjectID = r.ID+":"+preview.ID, preview.ID
+				pr.Host = previewHost(project, preview, r.Host)
 				pr.CertificateID, pr.ForceHTTPS = "", false
-				if !a.routeAllowed(ws, pr.Host) {
+				if _, ok := canonicalHostname(pr.Host); !ok {
 					continue
 				}
-				if c := a.storedCertificate(pr.Host); c != nil {
-					pr.CertificateID, pr.ForceHTTPS = c.ID, r.ForceHTTPS
-				} else if a.acmeSettings().Email != "" && (r.CertificateID != "" || r.ForceHTTPS || a.https) {
-					go a.ensurePreviewCertificate(preview.ID, ws, pr.Host)
-				}
+				pr.ForceHTTPS = r.ForceHTTPS
+				pr.CertificateID = r.CertificateID
 				for _, id := range release.ContainerReleases {
 					pd, e := a.store.Get(id)
 					if e == nil && pd.AppID == app.ID && pd.Status == "running" && active.allows(pd, projectID, preview.ID) {
-						targets = append(targets, Target{Route: pr, Deployment: pd, Port: port})
-						routeWorkspace[pr.ID] = ws
-						address := previewRouteURL(pr)
-						if !slices.Contains(addresses[preview.ID], address) {
-							addresses[preview.ID] = append(addresses[preview.ID], address)
-						}
+						previewTargets = append(previewTargets, Target{Route: pr, Deployment: pd, Port: port})
+						previewClaims = append(previewClaims, previewRouteClaim{pr.ID, r.ID, ws, preview.ID, pr.Host, pr.PathPrefix})
+						previewWorkspaces[pr.ID] = ws
 					}
 				}
 			}
+		}
+	}
+	accepted, err := a.syncPreviewClaims(previewClaims)
+	if err != nil {
+		return err
+	}
+	for _, t := range previewTargets {
+		if !accepted[t.Route.ID] {
+			continue
+		}
+		pr := &t.Route
+		ws := previewWorkspaces[pr.ID]
+		if c := a.storedCertificate(pr.Host); c != nil && c.WorkspaceID == ws {
+			pr.CertificateID = c.ID
+		} else {
+			if a.acmeSettings().Email != "" && (pr.CertificateID != "" || pr.ForceHTTPS || a.https) {
+				go a.ensurePreviewCertificate(pr.ProjectID, ws, pr.Host)
+			}
+			pr.CertificateID, pr.ForceHTTPS = "", false
+		}
+		targets = append(targets, t)
+		routeWorkspace[pr.ID] = ws
+		address := previewRouteURL(*pr)
+		if !slices.Contains(addresses[pr.ProjectID], address) {
+			addresses[pr.ProjectID] = append(addresses[pr.ProjectID], address)
 		}
 	}
 	for _, t := range a.recipeAppTargets() {

@@ -176,6 +176,7 @@ func TestRecordCreationTimes(t *testing.T) {
 			case "apps":
 				body["project_id"] = ids["projects"]
 			case "routes":
+				seedCoverage(t, a, ids["workspaces"], "test.local", false)
 				body["project_id"] = ids["projects"]
 				body["app_id"] = ids["apps"]
 				body["host"] = "test.local"

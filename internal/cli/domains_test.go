@@ -25,11 +25,13 @@ func TestDomainCommands(t *testing.T) {
 		{[]string{"domains", "rm", "Team", "*.example.com"}, "DELETE", "/api/workspaces/w/domains/d", ""},
 		{[]string{"domains", "delete", "w", "d"}, "DELETE", "/api/workspaces/w/domains/d", ""},
 		{[]string{"workspaces", "domains", "remove", "Team", "EXAMPLE.COM."}, "DELETE", "/api/workspaces/w/domains/d", ""},
+		{[]string{"domains", "policy", "Team", "EXAMPLE.COM.", "descendants", "selected", "--detach"}, "PATCH", "/api/workspaces/w/domains/d?detach=true", `{"policies":{"descendants":"selected"}}`},
+		{[]string{"domains", "grants", "remove", "Team", "example.com", "assignment", "--detach"}, "DELETE", "/api/workspaces/w/domains/d/grants/assignment?detach=true", ""},
 	} {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
 			called := false
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == tt.method && r.URL.Path == tt.path {
+				if r.Method == tt.method && r.URL.RequestURI() == tt.path {
 					called = true
 					if tt.body != "" {
 						var got, want any

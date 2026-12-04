@@ -43,6 +43,21 @@ func (a *Server) saveProject(ctx context.Context, uid string, p Record, create, 
 func (a *Server) deleteProject(ctx context.Context, uid string, p Record) error {
 	scope := activityScope{kind: scopeProject, id: p.ID, workspace: p.Parent}
 	err := a.store.Tx(func(tx *store.Tx) error {
+		routes, err := tx.List("routes", "")
+		if err != nil {
+			return err
+		}
+		for _, route := range routes {
+			if route.ProjectID != p.ID {
+				continue
+			}
+			if err := tx.Delete(route); err != nil {
+				return err
+			}
+			if err := auditRouteRelease(ctx, tx, uid, route.Host, scope); err != nil {
+				return err
+			}
+		}
 		if err := tx.DeleteProjectTargets(p.ID); err != nil {
 			return err
 		}

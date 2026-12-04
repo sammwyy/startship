@@ -5,13 +5,41 @@ import { useProject } from "../../layouts/ProjectLayout";
 import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
 import { remove, request } from "../../services/api";
-import type { DomainRoute, WorkspaceDomain } from "../../services/types";
+import type {
+  DomainRoute,
+  EligibleDomain,
+  WorkspaceDomain,
+} from "../../services/types";
 import { ProjectHeading } from "../../components/ProjectHeading";
 import { RouteEditor } from "../../components/RouteEditor";
 import { Icon } from "../../components/Icon";
 import { useDashboard } from "../../layouts/DashboardLayout";
 import { useCertificates } from "../../services/certificates";
 import { ErrorMessage } from "../../components/ui";
+
+function eligibleOptions(entries: EligibleDomain[]): WorkspaceDomain[] {
+  const result = new Map<string, WorkspaceDomain>();
+  function add(name: string, wildcard: boolean) {
+    const previous = result.get(name);
+    result.set(name, {
+      id: name,
+      name,
+      routes: 0,
+      apex: !wildcard || !!previous?.apex,
+      subdomains: wildcard || !!previous?.subdomains,
+    });
+  }
+  for (const entry of entries) {
+    if (entry.policy !== "restricted") {
+      add(entry.name, entry.coverage === "descendants");
+    } else {
+      for (const grant of entry.grants ?? []) {
+        add(grant.pattern.replace(/^\*\./, ""), grant.pattern_kind !== "host");
+      }
+    }
+  }
+  return [...result.values()];
+}
 
 export function DomainsView() {
   const { project, containers, routes, refresh } = useProject(),
@@ -38,10 +66,10 @@ export function DomainsView() {
   async function edit(route?: DomainRoute) {
     setLoading(true);
     try {
-      const { domains } = await request<{ domains: WorkspaceDomain[] }>(
-        `workspaces/${project.workspace_id}/domains`,
+      const entries = await request<EligibleDomain[]>(
+        `projects/${project.id}/eligible-domains`,
       );
-      setEditor({ route, domains });
+      setEditor({ route, domains: eligibleOptions(entries) });
     } finally {
       setLoading(false);
     }
@@ -64,13 +92,14 @@ export function DomainsView() {
       <ErrorMessage error={certificates.error || certificates.liveError} />
       {editor && (
         <>
-          {!editor.domains.length && !user?.platform_admin && (
+          {!editor.domains.length && (
             <p className="note">
-              Register a domain in{" "}
-              <Link to={`/workspace/${project.workspace_id}/settings`}>
-                Workspace settings
-              </Link>{" "}
-              first, or ask a workspace administrator.
+              No hostname is delegated to this project. Ask a workspace domain
+              manager for access in{" "}
+              <Link to={`/workspace/${project.workspace_id}/domains`}>
+                Workspace Domains
+              </Link>
+              .
             </p>
           )}
           <RouteEditor
@@ -78,7 +107,6 @@ export function DomainsView() {
             containers={containers}
             domains={editor.domains}
             route={editor.route}
-            admin={user?.platform_admin}
             certificates={certificates.data?.certificates}
             workspaceId={project.workspace_id}
             certificatesAvailable={
