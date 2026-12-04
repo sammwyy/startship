@@ -52,7 +52,7 @@ func (a *Server) environmentBindingsAPI(w http.ResponseWriter, r *http.Request, 
 		}
 		if add {
 			var serviceID string
-			if err := tx.QueryRow("SELECT id FROM services WHERE id=? AND workspace_id=?", body.ServiceID, env.WorkspaceID).Scan(&serviceID); err != nil {
+			if err := tx.QueryRow("SELECT id FROM services WHERE id=? AND workspace_id=? AND COALESCE(json_extract(body,'$.node_id'),'')=''", body.ServiceID, env.WorkspaceID).Scan(&serviceID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec("INSERT INTO environment_service_bindings(id,environment_id,workspace_id,service_id,alias) VALUES(?,?,?,?,?)",
@@ -105,7 +105,7 @@ func (a *Server) environmentRuntime(job Record) (map[string]string, []netJoin, e
 			ON s.id=b.service_id AND s.workspace_id=b.workspace_id WHERE b.id=? AND b.environment_id=? AND s.id=? AND b.alias=?`,
 			binding.ID, job.EnvironmentTarget, binding.ServiceID, binding.Alias).Scan(&body, &workspace)
 		var service Service
-		if err != nil || json.Unmarshal([]byte(body), &service) != nil || service.WorkspaceID != workspace {
+		if err != nil || json.Unmarshal([]byte(body), &service) != nil || service.WorkspaceID != workspace || service.NodeID != "" {
 			return nil, nil, fmt.Errorf("service binding %s is no longer available", binding.Alias)
 		}
 		engine, ok := service.engineDefinition()

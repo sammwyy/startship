@@ -21,7 +21,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS nodes_one_local ON nodes(kind) WHERE kind='loc
 CREATE TABLE IF NOT EXISTS node_inventory (
   node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
   node_generation INTEGER NOT NULL, observed_at INTEGER NOT NULL,
-  entries TEXT NOT NULL, unexpected INTEGER NOT NULL, upgrade_key_id TEXT NOT NULL
+  entries TEXT NOT NULL, unexpected INTEGER NOT NULL, upgrade_key_id TEXT NOT NULL, services INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS node_enrollments (
   token_digest TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,

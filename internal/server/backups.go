@@ -289,6 +289,9 @@ func (a *Server) backupTarget(ws, id string) (backupTarget, error) {
 
 // ensureServiceTarget returns the backup target for a volume-backed service, creating it.
 func (a *Server) ensureServiceTarget(s Service) (string, error) {
+	if s.NodeID != "" {
+		return "", errors.New("backups are not yet available for agent volumes")
+	}
 	if s.VolumeID == "" {
 		return "", errors.New("service has no persistent volume")
 	}
@@ -584,6 +587,10 @@ func (a *Server) executeBackup(id string) {
 	defer lock.Unlock()
 	if s, err = getResource[Service](a, "services", s.ID); err != nil || s.VolumeID == "" {
 		a.failBackup(run, permanentBackupError{"service no longer exists or has no persistent volume"})
+		return
+	}
+	if s.NodeID != "" {
+		a.failBackup(run, permanentBackupError{"backups are not yet available for agent volumes"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)

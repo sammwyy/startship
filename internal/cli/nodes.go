@@ -121,7 +121,7 @@ func (c *cli) runPlacement(args []string) error {
 		path, args = base+"/placement", args[3:]
 	case "service":
 		if len(args) < 2 {
-			return errors.New("expected placement service SERVICE_ID [local REVISION]")
+			return errors.New("expected placement service SERVICE_ID [NODE REVISION]")
 		}
 		path, args = "services/"+url.PathEscape(args[1])+"/placement", args[2:]
 	default:

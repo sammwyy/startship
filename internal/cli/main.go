@@ -393,7 +393,7 @@ const usage = `startship [--json] COMMAND
   apps domains add WORKSPACE APP ENDPOINT HOST [--certificate ID] [--force-https]
   apps domains rm WORKSPACE APP HOST
   services [list] WORKSPACE
-  services create WORKSPACE ENGINE NAME [--version V] [--set KEY=VALUE]... [--port N] [--volume ID]
+  services create WORKSPACE ENGINE NAME [--version V] [--set KEY=VALUE]... [--port N] [--volume ID] [--node NODE_ID]
   services show ID | services patch ID [--version V] [--set KEY=VALUE]... [--port N]
   services start|stop|restart ID | services logs ID [--tail N]
   services delete ID [--delete-volume]  keeps data by default

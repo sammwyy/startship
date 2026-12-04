@@ -49,12 +49,34 @@ func (a *Server) nodeWork(w http.ResponseWriter, r *http.Request, cert *x509.Cer
 			}
 			return tx.MarkNodeCommandSent(c.ID)
 		}
-		p, err := tx.DeploymentPlacement(response.DeploymentID)
+		kind := "deployment"
+		if c.Operation == "service" {
+			kind = "service"
+		}
+		p, err := tx.WorkloadPlacement(kind, response.DeploymentID)
 		if err != nil {
 			return err
 		}
 		if p.ID != c.PlacementID || p.Generation != response.Generation || p.NodeID != node.ID || p.WorkspaceID != response.WorkspaceID {
 			return errNoNodeWork
+		}
+		if c.Operation == "service" {
+			if req.Protocol != node.Protocol {
+				return errNoNodeWork
+			}
+			if err := recheckServiceCommand(tx, node, p, response); err != nil {
+				if isRemotePlacementError(err) {
+					return errNoNodeWork
+				}
+				return err
+			}
+			if response.Service.Action == "recreate" {
+				payload, ok := a.agents.payloads.Load(c.ID)
+				if !ok {
+					return errNoNodeWork
+				}
+				response = payload.(agent.Command)
+			}
 		}
 		if c.Operation == "deploy" {
 			allowed, err := tx.NodeAvailableToWorkspace(node.ID, p.WorkspaceID)
@@ -95,7 +117,8 @@ func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.C
 		case "invalid_command", "journal_error", "interrupted", "expired", "invalid_context", "invalid_environment",
 			"environment_file_failed", "build_failed", "image_unavailable", "network_failed", "start_failed",
 			"unhealthy", "stop_failed", "runtime_identity_mismatch", "docker_unavailable",
-			"upgrade_untrusted", "upgrade_download_failed", "upgrade_install_failed", "upgrade_digest_mismatch":
+			"upgrade_untrusted", "upgrade_download_failed", "upgrade_install_failed", "upgrade_digest_mismatch",
+			"invalid_service", "service_action_failed", "service_volume_missing":
 		default:
 			fail(w, 400, "invalid command result code")
 			return
@@ -130,11 +153,15 @@ func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.C
 		}
 		var p store.WorkloadPlacement
 		if c.Operation != "upgrade" {
-			p, err = tx.DeploymentPlacement(command.DeploymentID)
+			kind := "deployment"
+			if c.Operation == "service" {
+				kind = "service"
+			}
+			p, err = tx.WorkloadPlacement(kind, command.DeploymentID)
 			if err != nil {
 				return err
 			}
-			if p.ID != c.PlacementID || p.NodeID != node.ID || p.WorkspaceID != command.WorkspaceID {
+			if p.ID != c.PlacementID || p.NodeID != node.ID || p.WorkspaceID != command.WorkspaceID || p.Generation != result.Generation {
 				return errNodeAuth
 			}
 		}
@@ -148,6 +175,11 @@ func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.C
 		}
 		if c.Operation == "stop" && result.OK {
 			if err := tx.SetPlacementState(p.ID, "fencing", "released"); err != nil {
+				return err
+			}
+		}
+		if c.Operation == "service" && result.OK {
+			if err := observeServiceCommand(tx, p, command); err != nil {
 				return err
 			}
 		}

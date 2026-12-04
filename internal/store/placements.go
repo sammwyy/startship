@@ -55,9 +55,13 @@ type WorkloadPlacement struct {
 }
 
 func (tx *Tx) DeploymentPlacement(id string) (WorkloadPlacement, error) {
+	return tx.WorkloadPlacement("deployment", id)
+}
+
+func (tx *Tx) WorkloadPlacement(kind, id string) (WorkloadPlacement, error) {
 	var p WorkloadPlacement
 	err := tx.QueryRow(`SELECT id,workspace_id,target_kind,target_id,node_id,state,generation FROM workload_placements
-		WHERE target_kind='deployment' AND target_id=? AND state!='released'`, id).
+		WHERE target_kind=? AND target_id=? AND state!='released'`, kind, id).
 		Scan(&p.ID, &p.WorkspaceID, &p.TargetKind, &p.TargetID, &p.NodeID, &p.State, &p.Generation)
 	return p, err
 }

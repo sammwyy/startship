@@ -39,6 +39,7 @@ func (a *Server) placementOptions(workspace string) ([]placementOption, error) {
 
 func (a *Server) placementAPI(w http.ResponseWriter, r *http.Request, p []string, uid string, x *access) bool {
 	var workspace, project, target, kind string
+	var serviceNode string
 	switch {
 	case len(p) == 4 && p[1] == "workspaces" && p[3] == "placement-options":
 		ws, err := a.store.Get(p[2])
@@ -69,6 +70,7 @@ func (a *Server) placementAPI(w http.ResponseWriter, r *http.Request, p []string
 			return true
 		}
 		workspace, target, kind = s.WorkspaceID, s.ID, "service"
+		serviceNode = s.NodeID
 		if r.Method == http.MethodPut && !x.at(workspace, "")["services.manage"] {
 			fail(w, 403, "forbidden")
 			return true
@@ -90,9 +92,15 @@ func (a *Server) placementAPI(w http.ResponseWriter, r *http.Request, p []string
 			fail(w, 400, "invalid placement policy")
 			return true
 		}
-		if kind == "service" && input.NodeID != "" && input.NodeID != store.LocalNodeID {
-			fail(w, 409, "managed services remain on the local host")
-			return true
+		if kind == "service" {
+			requested := input.NodeID
+			if requested == store.LocalNodeID {
+				requested = ""
+			}
+			if requested != serviceNode {
+				fail(w, 409, "service placement is pinned at creation; create a new service to use another node")
+				return true
+			}
 		}
 	} else if r.Method != http.MethodGet {
 		fail(w, 405, "method not allowed")
@@ -131,7 +139,7 @@ func (a *Server) placementAPI(w http.ResponseWriter, r *http.Request, p []string
 			policy = value
 			return err
 		}
-		if input.NodeID != "" && input.NodeID != store.LocalNodeID {
+		if kind != "service" && input.NodeID != "" && input.NodeID != store.LocalNodeID {
 			allowed, err := tx.NodeAvailableToWorkspace(input.NodeID, workspace)
 			if err != nil {
 				return err

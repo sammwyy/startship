@@ -193,6 +193,7 @@ func Run(ctx context.Context, dir string) error {
 			if key := UpgradeKey(); key != nil {
 				snapshot.UpgradeKeyID = Digest(key)
 			}
+			snapshot.Services = true
 			if err := call(ctx, client, id.URL, "/inventory", snapshot, nil, 204); err != nil && !errors.Is(err, errInventoryUnsupported) {
 				return err
 			}

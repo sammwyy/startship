@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/agent"
+	"github.com/sammwyy/startship/internal/catalog"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -108,6 +109,110 @@ func TestNodeEnrollmentAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	heartbeat(client, 401)
+}
+
+func TestNodeServicePinAndDelivery(t *testing.T) {
+	a := testServer(t)
+	a.agents = &nodeTransport{}
+	ws, other, nodeID := store.RandomID(), store.RandomID(), store.RandomID()
+	now := time.Now()
+	cert := &x509.Certificate{Subject: pkix.Name{CommonName: nodeID}, RawSubjectPublicKeyInfo: []byte("worker key"), NotAfter: now.Add(time.Hour)}
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		for _, id := range []string{ws, other} {
+			if err := tx.Save(Record{ID: id, Kind: "workspaces"}); err != nil {
+				return err
+			}
+		}
+		node := store.Node{ID: nodeID, Name: "worker", Labels: json.RawMessage("{}"), Generation: 1}
+		if err := tx.PlanNode(node, "digest", "", 1, 10); err != nil {
+			return err
+		}
+		if err := tx.SetNodeWorkspaces(nodeID, []string{ws}); err != nil {
+			return err
+		}
+		if err := tx.EnrollNode(nodeID, "digest", agent.Digest(cert.RawSubjectPublicKeyInfo), 2, cert.NotAfter.Unix()); err != nil {
+			return err
+		}
+		return tx.ObserveNode(node, now.Unix(), agent.Protocol, "test", `{"docker":true}`, "{}")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	invoke := func(body any, handle func(http.ResponseWriter, *http.Request, *x509.Certificate), status int) []byte {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := httptest.NewRecorder()
+		handle(out, httptest.NewRequest("POST", "/", bytes.NewReader(raw)), cert)
+		if out.Code != status {
+			t.Fatalf("HTTP %d, want %d: %s", out.Code, status, out.Body)
+		}
+		return out.Body.Bytes()
+	}
+	engine, _ := catalog.Lookup("redis")
+	s := Service{ID: store.RandomID(), WorkspaceID: ws, NodeID: nodeID, Engine: engine.ID, Definition: &engine,
+		Version: engine.Versions[0], VolumeID: store.RandomID(), Config: map[string]string{"password": "fixture-secret"}}
+	v := Volume{ID: s.VolumeID, WorkspaceID: ws, NodeID: nodeID, ServiceID: s.ID}
+	if err := a.createRemoteService(s, v); err != store.ErrConflict {
+		t.Fatalf("agent without service capability was eligible: %v", err)
+	}
+	invoke(agent.Inventory{Entries: []agent.InventoryEntry{}, Services: true}, a.observeNodeInventory, 204)
+	foreign := s
+	foreign.WorkspaceID = other
+	if err := a.createRemoteService(foreign, v); err != store.ErrInvalidScope {
+		t.Fatalf("foreign workspace could reserve service: %v", err)
+	}
+	if err := a.createRemoteService(s, v); err != nil {
+		t.Fatal(err)
+	}
+	x := &access{a: a, admin: true, cache: map[string]map[string]bool{}}
+	put := func(body string, status int) {
+		t.Helper()
+		out := httptest.NewRecorder()
+		a.placementAPI(out, httptest.NewRequest("PUT", "/", bytes.NewBufferString(body)),
+			[]string{"api", "services", s.ID, "placement"}, "", x)
+		if out.Code != status {
+			t.Fatalf("placement HTTP %d, want %d: %s", out.Code, status, out.Body)
+		}
+	}
+	put(`{"revision":1,"preferred_node_id":"local"}`, 409)
+	put(`{"revision":1,"preferred_node_id":"`+nodeID+`"}`, 200)
+	put(`{"revision":1,"preferred_node_id":"`+nodeID+`"}`, 409)
+	cmd, err := a.enqueueRemoteService(s, "recreate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved string
+	if err := a.store.DB.QueryRow("SELECT payload FROM node_commands WHERE id=?", cmd.ID).Scan(&saved); err != nil || bytes.Contains([]byte(saved), []byte("fixture-secret")) {
+		t.Fatalf("unexpected durable command: %v", err)
+	}
+	if err := a.store.Tx(func(tx *store.Tx) error { return tx.SetNodeWorkspaces(nodeID, nil) }); err != nil {
+		t.Fatal(err)
+	}
+	work := agent.WorkRequest{Protocol: agent.Protocol}
+	if raw := invoke(work, a.nodeWork, 200); bytes.Contains(raw, []byte(cmd.ID)) {
+		t.Fatal("unassigned agent received a service command")
+	}
+	if err := a.store.Tx(func(tx *store.Tx) error { return tx.SetNodeWorkspaces(nodeID, []string{ws}) }); err != nil {
+		t.Fatal(err)
+	}
+	raw := invoke(work, a.nodeWork, 200)
+	var received agent.Command
+	if err := json.Unmarshal(raw, &received); err != nil || received.ID != cmd.ID || received.Service == nil ||
+		!received.Service.CreateVolume || received.Service.VolumeID != v.ID || received.Service.Config["password"] != "fixture-secret" {
+		t.Errorf("invalid service command: %v", err)
+	}
+	invoke(agent.Result{ID: cmd.ID, Generation: cmd.Generation, OK: true}, a.nodeResult, 204)
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		p, err := tx.WorkloadPlacement("volume", v.ID)
+		if err == nil && (p.State != "assigned" || p.NodeID != nodeID || p.WorkspaceID != ws) {
+			t.Errorf("volume assignment: %+v", p)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPlacementPolicyScopeAndConcurrentRevision(t *testing.T) {

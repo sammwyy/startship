@@ -52,6 +52,7 @@ const MaxInventory = 4096
 type Inventory struct {
 	Entries      []InventoryEntry `json:"entries"`
 	UpgradeKeyID string           `json:"upgrade_key_id,omitempty"`
+	Services     bool             `json:"services,omitempty"`
 }
 
 type InventoryEntry struct {
@@ -75,6 +76,18 @@ type Command struct {
 	Context      []byte            `json:"context,omitempty"`
 	Variables    map[string]string `json:"variables,omitempty"`
 	Upgrade      *UpgradeEnvelope  `json:"upgrade,omitempty"`
+	Service      *ServiceCommand   `json:"service,omitempty"`
+}
+
+type ServiceCommand struct {
+	Action           string            `json:"action"`
+	Engine           string            `json:"engine,omitempty"`
+	Version          string            `json:"version,omitempty"`
+	ExternalPort     int               `json:"external_port,omitempty"`
+	VolumeID         string            `json:"volume_id,omitempty"`
+	VolumeGeneration int64             `json:"volume_generation,omitempty"`
+	CreateVolume     bool              `json:"create_volume,omitempty"`
+	Config           map[string]string `json:"config,omitempty"`
 }
 
 type Result struct {

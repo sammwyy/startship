@@ -24,6 +24,7 @@ type Service struct {
 	Config       map[string]string `json:"config"`
 	ExternalPort int               `json:"external_port"`
 	VolumeID     string            `json:"volume_id"`
+	NodeID       string            `json:"node_id,omitempty"`
 	Status       string            `json:"status"`
 	LastError    string            `json:"last_error"`
 	Container    string            `json:"container"`
@@ -39,6 +40,7 @@ type Volume struct {
 	MountPath   string    `json:"mount_path"`
 	ServiceID   string    `json:"service_id"`
 	Purpose     string    `json:"purpose,omitempty"`
+	NodeID      string    `json:"node_id,omitempty"`
 	SizeBytes   int64     `json:"size_bytes"`
 	SizeUpdated time.Time `json:"size_updated"`
 	Created     time.Time `json:"created"`
@@ -157,6 +159,9 @@ func (a *Server) serviceAction(id, action string) error {
 	if err != nil {
 		return err
 	}
+	if s.NodeID != "" {
+		return a.remoteServiceAction(s, action)
+	}
 	if (action == "start" || action == "restart") && s.Container == "" {
 		action = "recreate"
 	}
@@ -252,6 +257,9 @@ func (a *Server) launchService(id, action string) {
 }
 func (a *Server) reconcileServices() {
 	for _, s := range listResources[Service](a, "services", "") {
+		if s.NodeID != "" {
+			continue
+		}
 		if s.Status == "restoring" {
 			s.Status, s.LastError = "failed", "restore interrupted by a daemon restart"
 			a.saveService(s)
@@ -330,6 +338,9 @@ func (a *Server) refreshVolumeSizes(ws string) {
 		return
 	}
 	for _, v := range listResources[Volume](a, "volumes", "") {
+		if v.NodeID != "" {
+			continue
+		}
 		for _, d := range data.Volumes {
 			if d.Name == volumeName(v.ID) {
 				v.SizeBytes = parseVolumeSize(d.Size)

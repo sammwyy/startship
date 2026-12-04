@@ -70,7 +70,19 @@ startship placement environment my-project Production NODE_ID 0
 
 Pass the currently returned policy revision instead of `0` after the first save. Use `local` to explicitly target the local host. The current rollout supports one same-architecture Dockerfile container, the default HTTP readiness check, runtime environment variables and environment secrets, and regular-file build contexts up to 32 MiB. The controller checks out the source so Git credentials are not sent to the agent. Only a ready, positively observed release can receive edge traffic; the edge retains TLS and uses a mutually authenticated reverse connection with a fixed deployment/port allowlist.
 
-Compose, detected multi-container projects, build inputs, hooks, previews, retained-artifact redeploy/rollback, managed services or volumes, network attachments, and direct agent files and terminals are not supported in this rollout. Keep those workloads on the local host. There is no automatic fallback to local or another node when a selected agent is unavailable. Agent capacity is informational.
+Compose, detected multi-container projects, build inputs, hooks, previews, retained-artifact redeploy/rollback, network attachments, and direct agent files and terminals are not supported for agent deployments. Keep those workloads on the local host. There is no automatic fallback to local or another node when a selected agent is unavailable. Agent capacity is informational.
+
+## Place a managed service
+
+Create a service from a built-in engine on a ready, workspace-authorized agent:
+
+```sh
+startship placement options my-workspace --json
+startship services create my-workspace redis my-cache --node NODE_ID
+startship placement service SERVICE_ID --json
+```
+
+The service and any new persistent volume are pinned to that node at creation. An existing service or volume cannot move in place. Deleting an agent service requires confirmation from its agent and retains the data volume. An explicitly published port listens on the agent host, not the controller. Workspace network connections, environment service bindings, logs, files, and the terminal are unavailable for agent services.
 
 ## Drain, revoke, and upgrade
 
