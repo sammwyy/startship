@@ -100,7 +100,11 @@ volumes:
 		name := composeProjectName(env.ID)
 		t.Cleanup(func() {
 			for _, kind := range []string{"container", "network", "volume"} {
-				b, _ := exec.Command("docker", kind, "ls", "-aq", "--filter", "label=com.docker.compose.project="+name).Output()
+				list := []string{kind, "ls", "-q", "--filter", "label=com.docker.compose.project=" + name}
+				if kind == "container" {
+					list = append(list, "--all")
+				}
+				b, _ := exec.Command("docker", list...).Output()
 				if ids := strings.Fields(string(b)); len(ids) > 0 {
 					args := []string{kind, "rm"}
 					if kind == "container" {
