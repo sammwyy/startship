@@ -77,7 +77,7 @@ func snapshotEnvironmentSecrets(tx *store.Tx, id string) (map[string]string, err
 	return out, rows.Err()
 }
 
-func secretAAD(env, name, id string) []byte { return []byte(env + ":" + name + ":" + id) }
+func environmentSecretAAD(env, name, id string) []byte { return []byte(env + ":" + name + ":" + id) }
 
 func (a *Server) runtimeEnvironmentSecrets(job Record) (map[string]string, error) {
 	values := map[string]string{}
@@ -95,7 +95,7 @@ func (a *Server) runtimeEnvironmentSecrets(job Record) (map[string]string, error
 		if err != nil || len(sealed) < box.NonceSize() {
 			return nil, fmt.Errorf("environment secret %s is unavailable or revoked", name)
 		}
-		value, err := box.Open(nil, sealed[:box.NonceSize()], sealed[box.NonceSize():], secretAAD(job.EnvironmentTarget, name, id))
+		value, err := box.Open(nil, sealed[:box.NonceSize()], sealed[box.NonceSize():], environmentSecretAAD(job.EnvironmentTarget, name, id))
 		if err != nil {
 			return nil, fmt.Errorf("environment secret %s could not be decrypted", name)
 		}
@@ -139,7 +139,7 @@ func (a *Server) environmentSecretsAPI(w http.ResponseWriter, r *http.Request, x
 		id = randomID()
 		nonce := make([]byte, box.NonceSize())
 		_, _ = rand.Read(nonce)
-		sealed = box.Seal(nonce, nonce, []byte(body.Value), secretAAD(path[0], name, id))
+		sealed = box.Seal(nonce, nonce, []byte(body.Value), environmentSecretAAD(path[0], name, id))
 	}
 	versions := []secretVersion{}
 	err := a.store.Tx(func(tx *store.Tx) error {
