@@ -438,13 +438,14 @@ func (a *Server) buildProject(id string) {
 		c := containers[i]
 		c.EnvironmentTarget, c.EnvironmentSecrets, c.EnvironmentBindings = job.EnvironmentTarget, job.EnvironmentSecrets, job.EnvironmentBindings
 		c.Pipeline, c.Port = d.Pipeline, d.Port
+		out := &logWriter{a: a, id: id, group: job.ID}
 		if d.StaticDir != "" {
 			err = a.activate(c, id)
 		} else {
-			out := &logWriter{a: a, id: id, group: job.ID}
 			err = a.startRelease(c, id, outputs[i].ImageID, d.Network, out)
 		}
 		if err != nil {
+			fmt.Fprintf(out, "Container failed: %v\n", err)
 			code = "unhealthy"
 			return
 		}
@@ -455,7 +456,12 @@ func (a *Server) buildProject(id string) {
 		if err = a.observeOutput(d, "ready", &outputs[i]); err != nil {
 			return
 		}
-		skippedReadiness = skippedReadiness || d.StaticDir == "" && readinessDisabled(d)
+		if d.StaticDir == "" && readinessDisabled(d) {
+			fmt.Fprintln(out, "Readiness check disabled; container started")
+			skippedReadiness = true
+		} else {
+			fmt.Fprintln(out, "Container healthy; ready for project activation")
+		}
 	}
 	if err = a.store.Tx(func(tx *store.Tx) error {
 		return setProjectIntent(tx, id, []string{"starting"}, "activating", "")
