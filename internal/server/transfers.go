@@ -128,7 +128,7 @@ func (n transferNode) sourceAllowed(x *access) bool {
 	case "apps":
 		return x.at(ws, "")["apps.manage"]
 	case "volumes":
-		return x.at(ws, "")["services.manage"] && n.volume.Purpose != backupVolumePurpose &&
+		return x.at(ws, "")["services.manage"] && n.volume.Purpose == "" &&
 			x.a.resourceProject(x, ws, n.volume.ProjectID, n.volume.MountPath)
 	default:
 		return x.at(ws, "")["services.manage"]
@@ -395,16 +395,14 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 			if !move {
 				s.Status, s.Container, s.LastError = "stopped", "", ""
 				s.Created, s.CreatedBy, s.ExternalPort = now, uid, 0
-				if s.Backup != nil && s.Backup.Enabled {
-					next := nextBackup(*s.Backup, now)
-					s.BackupAt = &next
-				}
 			} else {
-				for _, b := range a.backups(source, s.ID) {
-					if b.Status == "running" {
-						return nil, nil, transferConflict("wait for service backups to finish")
+				var targeted bool
+				a.store.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM backup_targets WHERE resource_id=? AND workspace_id=?)", s.ID, source).Scan(&targeted)
+				if targeted {
+					if err := a.forgetServiceBackups(source, s.ID); err != nil {
+						return nil, nil, transferConflict(err.Error())
 					}
-					notes = append(notes, "Existing service backups stay in the source workspace.")
+					notes = append(notes, "Backup policies and existing backups stay in the source workspace; set a policy in the destination workspace.")
 				}
 			}
 			s.VolumeID = ids[transferRef{"volumes", s.VolumeID}]
@@ -423,8 +421,8 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 			}
 		case "volumes":
 			v := n.volume
-			if v.Purpose == backupVolumePurpose {
-				return nil, nil, transferConflict("workspace backup storage cannot be transferred")
+			if v.Purpose != "" {
+				return nil, nil, transferConflict("confirm or roll back the restore that uses this volume first")
 			}
 			v.ID, v.WorkspaceID = id, dst.ID
 			v.ProjectID, v.ServiceID = ids[transferRef{"projects", v.ProjectID}], ids[transferRef{"services", v.ServiceID}]
