@@ -108,6 +108,15 @@ describe("deployment history", () => {
       fireEvent.click(deploy);
       expect(state.request).toHaveBeenCalledWith(
         "projects/p1/environments/stage/deployments",
+        { no_cache: true },
+      );
+      const cached = screen.getByRole("button", {
+        name: "Re-deploy from cache",
+      });
+      await waitFor(() => expect(cached).toBeEnabled());
+      fireEvent.click(cached);
+      expect(state.request).toHaveBeenCalledWith(
+        "projects/p1/environments/stage/deployments",
         { no_cache: false },
       );
     } finally {
@@ -167,31 +176,28 @@ describe("deployment history", () => {
     );
     expect(state.useLog).toHaveBeenLastCalledWith("newest");
   });
-  it("keeps build controls in the header and sends cache choice only to new builds", async () => {
+  it.each([
+    ["Deploy", true],
+    ["Re-deploy from cache", false],
+  ])("keeps %s in the header and sends no_cache: %s", async (name, noCache) => {
     render(
       <MemoryRouter initialEntries={["/project/p1/deployments?release=older"]}>
         <DeploymentsView />
       </MemoryRouter>,
     );
     const header = screen.getByRole("banner");
-    fireEvent.click(
-      within(header).getByRole("checkbox", { name: "Build without cache" }),
-    );
-    fireEvent.click(within(header).getByRole("button", { name: "Deploy" }));
+    const button = within(header).getByRole("button", { name });
+    fireEvent.click(button);
     await waitFor(() =>
       expect(state.request).toHaveBeenCalledWith("projects/p1/deploy", {
-        no_cache: true,
+        no_cache: noCache,
       }),
     );
     await waitFor(() => expect(state.refresh).toHaveBeenCalled());
-    await waitFor(() =>
-      expect(
-        within(header).getByRole("button", { name: "Deploy" }),
-      ).not.toBeDisabled(),
-    );
+    await waitFor(() => expect(button).not.toBeDisabled());
     expect(
       screen.getByRole("region", { name: "Deployment history" }),
-    ).not.toContainElement(screen.getByRole("checkbox"));
+    ).not.toContainElement(button);
   });
   it("redeploys the selected release instead of starting a new build", async () => {
     render(
@@ -220,6 +226,8 @@ describe("deployment history", () => {
     expect(
       screen.getByRole("button", { name: "Redeploy selected" }),
     ).toBeDisabled();
-    expect(screen.getByRole("checkbox")).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Re-deploy from cache" }),
+    ).toBeDisabled();
   });
 });

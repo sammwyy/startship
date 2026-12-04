@@ -128,10 +128,11 @@ export function ProjectLoading({
       subtitle={<HeadingLine width="min(17rem, 60vw)" />}
       actions={
         deployments && (
-          <div className="deployment-actions" aria-hidden="true">
-            <Skeleton width="7rem" />
-            <Skeleton width="7rem" height="2.25rem" />
-            <Skeleton width="4.5rem" height="2.25rem" />
+          <div className="deployment-toolbar-placeholder" aria-hidden="true">
+            <Skeleton width="7rem" height="2.1875rem" />
+            <Skeleton width="7.75rem" height="2.1875rem" />
+            <Skeleton width="9.5rem" height="2.1875rem" />
+            <Skeleton width="5.5rem" height="2.1875rem" />
           </div>
         )
       }
