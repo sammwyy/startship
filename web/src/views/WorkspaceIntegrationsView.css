@@ -25,7 +25,19 @@
 }
 .github-app-checklist {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
+}
+.github-app-checklist dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+.github-app-checklist dd {
+  margin: 0 0 0.5rem;
+}
+.github-app-checklist code {
+  overflow-wrap: anywhere;
 }
 .github-app-checklist ul {
   margin: 0;
