@@ -331,3 +331,121 @@ func TestCronManualRunLiveLogsAndScheduler(t *testing.T) {
 		t.Fatalf("expected 2 total runs (1 manual + 1 scheduled), got %d", count)
 	}
 }
+
+func TestCronEdgeCasesTimeoutDisabledAndNonZeroExit(t *testing.T) {
+	f := newRBACFixture(t)
+	project, _ := seedCronActiveRelease(t, f.a, f.project.ID)
+
+	// Invalid schedules, timezones, and timeouts must return 400.
+	badPayloads := []map[string]any{
+		{"name": "Bad expr", "schedule": "60 * * * *", "command": "echo hi"},
+		{"name": "Bad tz", "schedule": "* * * * *", "command": "echo hi", "timezone": "Mars/Olympus"},
+		{"name": "Too short timeout", "schedule": "* * * * *", "command": "echo hi", "timeout_seconds": 1},
+		{"name": "Too long timeout", "schedule": "* * * * *", "command": "echo hi", "timeout_seconds": 999999},
+	}
+	for _, body := range badPayloads {
+		rec := cronReq(t, f.h, f.root, "POST", "/api/projects/"+project.ID+"/cron", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for %v, got %d: %s", body["name"], rec.Code, rec.Body.String())
+		}
+	}
+
+	// Create a disabled job and verify scheduler ignores it and omits next_run.
+	rec := cronReq(t, f.h, f.root, "POST", "/api/projects/"+project.ID+"/cron", map[string]any{
+		"name":            "Disabled task",
+		"schedule":        "* * * * *",
+		"command":         "exit 42",
+		"timeout_seconds": 10,
+		"enabled":         false,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create disabled job: %d %s", rec.Code, rec.Body.String())
+	}
+	var job CronJob
+	if err := json.Unmarshal(rec.Body.Bytes(), &job); err != nil {
+		t.Fatal(err)
+	}
+	if job.Enabled || job.NextRunAt != "" || job.NextRunHuman != "" {
+		t.Fatalf("disabled job should have no next run, got %+v", job)
+	}
+
+	// Invalid PATCH schedule must return 400 and not corrupt the job.
+	rec = cronReq(t, f.h, f.root, "PATCH", "/api/projects/"+project.ID+"/cron/"+job.ID, map[string]any{
+		"schedule": "invalid cron",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid PATCH schedule, got %d", rec.Code)
+	}
+
+	var mode string
+	f.a.cron.run = func(ctx context.Context, req cronExecRequest, out io.Writer) (int, error) {
+		switch mode {
+		case "nonzero":
+			_, _ = io.WriteString(out, "something failed\n")
+			return 42, nil
+		case "timeout":
+			_, _ = io.WriteString(out, "hanging...\n")
+			return -1, context.DeadlineExceeded
+		default:
+			return 0, nil
+		}
+	}
+
+	// tickCron must NOT trigger disabled jobs.
+	f.a.tickCron(context.Background(), time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC))
+	time.Sleep(50 * time.Millisecond)
+	rec = cronReq(t, f.h, f.root, "GET", "/api/projects/"+project.ID+"/cron/"+job.ID+"/runs", nil)
+	var runs []CronRun
+	_ = json.Unmarshal(rec.Body.Bytes(), &runs)
+	if len(runs) != 0 {
+		t.Fatalf("disabled job should not be scheduled, got %d runs", len(runs))
+	}
+
+	// Manual run of disabled job with non-zero exit code -> failed + exit_code 42.
+	mode = "nonzero"
+	rec = cronReq(t, f.h, f.root, "POST", "/api/projects/"+project.ID+"/cron/"+job.ID+"/run", nil)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("manual run failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var run1 CronRun
+	_ = json.Unmarshal(rec.Body.Bytes(), &run1)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := f.a.getCronRun(project.ID, run1.ID, true)
+		if err == nil && got.Status != "running" {
+			if got.Status != "failed" || got.ExitCode == nil || *got.ExitCode != 42 {
+				t.Fatalf("expected failed exit_code=42, got %+v", got)
+			}
+			if !strings.Contains(got.Log, "something failed") {
+				t.Fatalf("expected failure log, got %q", got.Log)
+			}
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	// Manual run hitting timeout -> timed_out.
+	mode = "timeout"
+	rec = cronReq(t, f.h, f.root, "POST", "/api/projects/"+project.ID+"/cron/"+job.ID+"/run", nil)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("timeout run failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var run2 CronRun
+	_ = json.Unmarshal(rec.Body.Bytes(), &run2)
+
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := f.a.getCronRun(project.ID, run2.ID, true)
+		if err == nil && got.Status != "running" {
+			if got.Status != "timed_out" {
+				t.Fatalf("expected timed_out, got %+v", got)
+			}
+			if !strings.Contains(got.Log, "hanging...") {
+				t.Fatalf("expected partial log before timeout, got %q", got.Log)
+			}
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}

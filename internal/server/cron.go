@@ -334,29 +334,50 @@ func (a *Server) projectActiveContainers(project Record) ([]CronContainerOption,
 }
 
 func (a *Server) resolveCronTarget(project Record, containerID string) (Record, string, error) {
-	if project.Active == "" {
-		return Record{}, "", errCronNoActiveImage
+	if project.Active != "" {
+		if release, err := a.store.Get(project.Active); err == nil && release.Kind == "releases" && release.ProjectID == project.ID {
+			for _, depID := range release.ContainerReleases {
+				d, err := a.store.Get(depID)
+				if err != nil {
+					continue
+				}
+				if containerID != "" && d.AppID != containerID {
+					continue
+				}
+				if d.StaticDir != "" || d.Image == "" {
+					if containerID != "" {
+						return Record{}, "", errors.New("selected container is static and has no runtime image")
+					}
+					continue
+				}
+				app, err := a.store.Get(d.AppID)
+				if err != nil {
+					continue
+				}
+				return app, d.Image, nil
+			}
+		}
 	}
-	release, err := a.store.Get(project.Active)
-	if err != nil || release.Kind != "releases" || release.ProjectID != project.ID {
-		return Record{}, "", errCronNoActiveImage
-	}
-	for _, depID := range release.ContainerReleases {
-		d, err := a.store.Get(depID)
-		if err != nil {
+	apps := a.store.List("apps", "")
+	sort.Slice(apps, func(i, j int) bool { return apps[i].Name < apps[j].Name })
+	for _, app := range apps {
+		if app.ProjectID != project.ID {
 			continue
 		}
-		if containerID != "" && d.AppID != containerID {
+		if containerID != "" && app.ID != containerID {
+			continue
+		}
+		if app.Active == "" {
+			continue
+		}
+		d, err := a.store.Get(app.Active)
+		if err != nil {
 			continue
 		}
 		if d.StaticDir != "" || d.Image == "" {
 			if containerID != "" {
 				return Record{}, "", errors.New("selected container is static and has no runtime image")
 			}
-			continue
-		}
-		app, err := a.store.Get(d.AppID)
-		if err != nil {
 			continue
 		}
 		return app, d.Image, nil
@@ -457,10 +478,10 @@ func (w *cronLogWriter) Write(p []byte) (int, error) {
 }
 
 func (a *Server) runCronContainer(ctx context.Context, req cronExecRequest, out io.Writer) (int, error) {
-	if err := ensureNetwork(req.Network, out); err != nil {
+	if err := ensureNetwork(req.Network, io.Discard); err != nil {
 		return -1, err
 	}
-	if err := command("", out, "docker", req.Args...); err != nil {
+	if err := command("", io.Discard, "docker", req.Args...); err != nil {
 		return -1, err
 	}
 	defer func() {

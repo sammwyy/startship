@@ -198,4 +198,57 @@ describe("CronView", () => {
       );
     });
   });
+
+  it("switches log viewer to the newly triggered run when an older run is selected", async () => {
+    mockRequest.mockResolvedValueOnce({ id: "run-2", status: "running" });
+    const client = new QueryClient();
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <CronView />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByTestId("cron-log-panel")).toHaveTextContent(
+      "cleaning complete",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Run now/i }));
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        "projects/proj-1/cron/job-1/run",
+        undefined,
+        "POST",
+      );
+    });
+
+    mockLog = "second run output\n";
+    mockSnapshot = {
+      ...mockSnapshot,
+      runs: [
+        {
+          id: "run-2",
+          job_id: "job-1",
+          project_id: "proj-1",
+          trigger: "manual",
+          status: "running",
+          started_at: "2026-12-04T02:00:00Z",
+          duration_ms: 0,
+          command: "echo cleaning",
+        },
+        ...mockSnapshot.runs,
+      ],
+    };
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <CronView />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cron-log-panel")).toHaveTextContent(
+        "second run output",
+      );
+    });
+  });
 });
