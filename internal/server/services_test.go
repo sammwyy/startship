@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,7 +65,13 @@ func TestServicesAPI(t *testing.T) {
 func TestServiceLifecycle(t *testing.T) {
 	f := newRBACFixture(t)
 	calls := []string{}
-	f.a.dockerService = func(args ...string) (string, error) { calls = append(calls, strings.Join(args, " ")); return "ok", nil }
+	f.a.dockerService = func(args ...string) (string, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if len(args) > 2 && args[0] == "container" && args[1] == "inspect" && args[2] == "--format" {
+			return "\"1000:1001\"\n[{\"Type\":\"volume\",\"Name\":\"startship-vol-data\",\"RW\":true}]", nil
+		}
+		return "ok", nil
+	}
 	e, _ := catalog.Lookup("redis")
 	s := Service{ID: "lifecycle", WorkspaceID: f.workspace.ID, Name: "cache", Engine: e.ID, Version: e.Versions[0], Config: map[string]string{"password": "test-password"}, VolumeID: "data", ExternalPort: 16379}
 	f.a.saveConnection(Connection{ID: "c1", WorkspaceID: f.workspace.ID, From: Endpoint{"project", f.project.ID}, To: Endpoint{"service", s.ID}, Alias: "cache"})
@@ -80,6 +87,12 @@ func TestServiceLifecycle(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Fatal(want, all)
 		}
+	}
+	create := slices.IndexFunc(calls, func(call string) bool { return strings.HasPrefix(call, "create --name startship-svc-lifecycle ") })
+	chown := slices.IndexFunc(calls, func(call string) bool { return strings.HasSuffix(call, "/bin/chown busybox:1.37 -h 1000:1001 /data") })
+	start := slices.Index(calls, "start startship-svc-lifecycle")
+	if create < 0 || chown <= create || start <= chown {
+		t.Fatal("service volume was not prepared between create and start")
 	}
 	s.Engine = "kafka"
 	s.Version = "3.9.0"

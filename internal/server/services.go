@@ -142,7 +142,7 @@ func (a *Server) serviceDocker(args ...string) (string, error) {
 	}
 	return string(b), nil
 }
-func volumeName(id string) string       { return "startship-vol-" + id }
+func volumeName(id string) string       { return managedVolumePrefix + id }
 func serviceContainer(id string) string { return "startship-svc-" + id }
 func (a *Server) serviceNetwork(name string) error {
 	if _, err := a.serviceDocker("network", "inspect", name); err == nil {
@@ -186,7 +186,7 @@ func (a *Server) serviceAction(id, action string) error {
 		if e.ID == "opensearch" {
 			memory = "2g"
 		}
-		args := []string{"run", "-d", "--name", serviceContainer(id), "--hostname", serviceContainer(id), "--network", "startship-services", "--restart", "unless-stopped", "--label", "startship.managed=true", "--label", "startship.service=" + id, "--memory", limitEnv("STARTSHIP_SERVICE_MEMORY", memory), "--cpus", limitEnv("STARTSHIP_SERVICE_CPUS", "1")}
+		args := []string{"--name", serviceContainer(id), "--hostname", serviceContainer(id), "--network", "startship-services", "--restart", "unless-stopped", "--label", "startship.managed=true", "--label", "startship.service=" + id, "--memory", limitEnv("STARTSHIP_SERVICE_MEMORY", memory), "--cpus", limitEnv("STARTSHIP_SERVICE_CPUS", "1")}
 		if s.ExternalPort != 0 {
 			port := e.Port
 			if e.ID == "kafka" {
@@ -217,7 +217,20 @@ func (a *Server) serviceAction(id, action string) error {
 		}
 		args = append(args, e.Image+":"+s.Version)
 		args = append(args, e.Command(s.Config)...)
-		_, err = a.serviceDocker(args...)
+		if s.VolumeID == "" {
+			_, err = a.serviceDocker(append([]string{"run", "-d"}, args...)...)
+		} else {
+			container := serviceContainer(id)
+			if _, err = a.serviceDocker(append([]string{"create"}, args...)...); err == nil {
+				err = prepareVolumeOwnership(a.serviceDocker, container, managedVolumePrefix)
+				if err == nil {
+					_, err = a.serviceDocker("start", container)
+				}
+				if err != nil {
+					a.serviceDocker("rm", "-f", "-v", container)
+				}
+			}
+		}
 	} else {
 		_, err = a.serviceDocker(action, serviceContainer(id))
 	}

@@ -443,6 +443,9 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 	if e = command("", logger, "docker", createArgs(args)...); e != nil {
 		return
 	}
+	if e = prepareVolumeOwnership(a.serviceDocker, container, managedVolumePrefix); e != nil {
+		return
+	}
 	d, _ := a.store.Get(id)
 	if e = a.joinWorkload(a.projectWorkload(app.ProjectID, app.ID, container, d.PreviewID != ""), a.endpointJoins(Endpoint{"project", app.ProjectID})); e != nil {
 		return
