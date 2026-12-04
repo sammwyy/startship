@@ -316,6 +316,34 @@ func init() {
 		tool("move_resource", "Move to another workspace", "Move a resource and its linked resources into another workspace.", false, true, transferToolSchema(true), transferTool("move")),
 		tool("whoami", "Who am I", "The account and token this MCP connection acts as, with platform permissions.", true, false, object(nil),
 			func(c *mcpCall, _ map[string]any) (any, error) { return c.do("GET", "me", nil) }),
+		tool("list_integrations", "List workspace integrations", "GitHub integrations connected to a workspace, with status and repository access. Credentials are never returned.", true, false,
+			object(map[string]any{"workspace": workspaceArg}, "workspace"),
+			func(c *mcpCall, in map[string]any) (any, error) {
+				id, err := c.resolve("workspaces", in, "workspace")
+				if err != nil {
+					return nil, err
+				}
+				return c.do("GET", "workspaces/"+url.PathEscape(id)+"/integrations", nil)
+			}),
+		tool("list_source_repositories", "List source repositories", "Repositories a workspace GitHub integration can deploy into a project.", true, false,
+			object(map[string]any{"project": projectArg, "integration_id": text("Workspace integration ID from list_integrations.")}, "project", "integration_id"),
+			func(c *mcpCall, in map[string]any) (any, error) {
+				id, err := c.resolve("projects", in, "project")
+				if err != nil {
+					return nil, err
+				}
+				return c.do("GET", "projects/"+url.PathEscape(id)+"/source/repositories?integration_id="+url.QueryEscape(str(in, "integration_id")), nil)
+			}),
+		tool("select_github_source", "Select GitHub source", "Point a project at a repository from one of its workspace's GitHub integrations.", false, false,
+			object(map[string]any{"project": projectArg, "integration_id": text("Workspace integration ID."), "repository_id": map[string]any{"type": "integer", "description": "GitHub repository ID from list_source_repositories."}, "branch": text("Branch to deploy; defaults to the repository's default branch.")}, "project", "integration_id", "repository_id"),
+			func(c *mcpCall, in map[string]any) (any, error) {
+				id, err := c.resolve("projects", in, "project")
+				if err != nil {
+					return nil, err
+				}
+				repo, _ := in["repository_id"].(float64)
+				return c.do("PUT", "projects/"+url.PathEscape(id)+"/source", map[string]any{"integration_id": str(in, "integration_id"), "repository_id": int64(repo), "branch": str(in, "branch")})
+			}),
 		tool("list_workspaces", "List workspaces", "Workspaces this token can reach.", true, false, object(nil),
 			func(c *mcpCall, _ map[string]any) (any, error) { return c.do("GET", "workspaces", nil) }),
 		tool("create_workspace", "Create workspace", "Create a workspace. Needs a token with administer access to all workspaces.", false, false,

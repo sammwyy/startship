@@ -15,6 +15,7 @@ import type {
   UpdateInfo,
   Service,
   Workspace,
+  GitHubIntegrations,
 } from "./types";
 
 export type LiveSubscription =
@@ -26,6 +27,7 @@ export type LiveSubscription =
   | { topic: "recipe_apps"; workspace_id: string }
   | { topic: "certificates"; workspace_id: string }
   | { topic: "firewall"; workspace_id: string }
+  | { topic: "integrations"; workspace_id: string }
   | { topic: "project"; project_id: string }
   | { topic: "uptime"; project_id: string }
   | { topic: "cron"; project_id: string }
@@ -241,6 +243,17 @@ export function applyLiveMessage(
       spec.topic === "recipes_catalog" ? "recipes" : "catalog",
       event.data as CatalogSnapshot,
     );
+    return;
+  }
+  if (spec.topic === "integrations" && event.type === "snapshot") {
+    client.setQueryData(
+      queries.integrations(spec.workspace_id).queryKey,
+      event.data as GitHubIntegrations,
+    );
+    const detail = `workspaces/${spec.workspace_id}/integrations/`;
+    void client.invalidateQueries({
+      predicate: (q) => String(q.queryKey[0]).startsWith(detail),
+    });
     return;
   }
   if (spec.topic === "workspaces" && event.type === "snapshot") {

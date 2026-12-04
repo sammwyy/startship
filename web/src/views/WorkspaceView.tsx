@@ -53,7 +53,7 @@ export function WorkspaceView() {
             Project name
             <input name="name" required placeholder="My Website" />
           </label>
-          <SourceFields preserveDraft />
+          <SourceFields workspaceId={id} preserveDraft />
         </>
       ),
       onSubmit: async (form) => {

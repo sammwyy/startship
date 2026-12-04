@@ -41,6 +41,7 @@ type cli struct {
 	updates                *update.Client
 	binDir                 string
 	restart                func() (bool, error)
+	poll                   time.Duration
 }
 
 func (c *cli) transport() (string, *http.Client, error) {
@@ -322,9 +323,6 @@ const usage = `startship [--json] COMMAND
   login [SERVER]                 prompt for username and password
   logout | whoami | passwd       session and account management
   account update [USERNAME] [--display-name NAME] [--email EMAIL]
-  github connect [--org ORG]      print a GitHub App setup link
-  github list|install|repos|disconnect
-                                 prompts for current password
   account sessions | account revoke SESSION
   account activity [--follow]    your recent actions
   account tokens                 personal access tokens for the API, CLI and MCP
@@ -344,6 +342,16 @@ const usage = `startship [--json] COMMAND
   projects update ID '{"sleep_after":10}'  sleep after idle minutes (0 = off)
   projects source ID JSON        git_url, branch, git_token, build defaults
   projects source ID --zip FILE  replace the source with a ZIP archive
+  projects source ID             show the project's source and whether it is available
+  projects source repos ID --integration INTEGRATION
+                                 repositories the workspace integration can deploy
+  projects source ID --github INTEGRATION --repo OWNER/NAME|ID [--branch BRANCH]
+                                 deploy from a workspace GitHub integration
+  integrations list WORKSPACE    workspace GitHub integrations and their status
+  integrations github connect WORKSPACE [--no-wait] [--timeout 10m]
+                                 open the GitHub App install link and wait for it
+  integrations github refresh WORKSPACE INTEGRATION
+  integrations github disconnect WORKSPACE INTEGRATION [--yes]
   projects create NAME WORKSPACE --zip FILE
   projects env get ID | projects env set ID KEY=VALUE...
   deploy PROJECT [--wait] [--no-cache]
@@ -433,6 +441,9 @@ const usage = `startship [--json] COMMAND
   router disable | router enable  apply and save changes without a restart (Platform Admin)
   system telemetry               stream host and Docker telemetry (Platform Admin)
   system prune [--yes]           prune dangling images and unused build cache (Platform Admin)
+  github app [test]              show or test the instance GitHub App (Platform Admin)
+  github app set --app-id ID --slug SLUG --client-id ID --private-key-file FILE
+                 --webhook-secret-file FILE [--client-secret-file FILE]
   migrate detect [--platform P]  detect Openship, Dokploy, and Coolify installations (Platform Admin)
   migrate import PLATFORM (--all | --project ID[:NAME]...) (--workspace WS | --create-workspace NAME) [options]
   migrate jobs [JOB_ID]          list or inspect competitor migration jobs (Platform Admin)
@@ -545,6 +556,13 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "github" {
 		return c.runGitHub(a)
+	}
+	if cmd == "integrations" {
+		return c.runIntegrations(a)
+	}
+	if cmd == "projects" && len(a) > 1 && a[0] == "source" && projectSourceCommand(a[1:]) {
+		_, err := c.runProjectSource(a[1:])
+		return err
 	}
 	if cmd == "activity" {
 		return c.runActivity(a)

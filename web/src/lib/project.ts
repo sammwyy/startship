@@ -80,12 +80,12 @@ export function sourceData(form: FormData): {
     const choice = text(form, "github_repository");
     if (!choice && form.get("existing_github")) return { branch };
     if (!choice) throw new Error("Choose a GitHub repository.");
-    const [installation_id, repository_id, repository]: [
-      number,
+    const [integration_id, repository_id, repository]: [
+      string,
       number,
       string,
     ] = JSON.parse(choice);
-    return { branch, github: { installation_id, repository_id, repository } };
+    return { branch, github: { integration_id, repository_id, repository } };
   }
   return {
     git_url: text(form, "git_url"),

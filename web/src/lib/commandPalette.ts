@@ -88,6 +88,7 @@ export function contextualCommands(
       ["settings", "Workspace settings", "settings"],
       ["members", "Members", "users"],
       ["domains", "Domains", "globe"],
+      ["integrations", "Integrations", "github"],
       ["certificates", "Certificates", "shield-check"],
       ["backups", "Backups", "history"],
       ["networks", "Networks", "share"],
@@ -336,7 +337,6 @@ export function dashboardCommands(
     page("/account/appearance", "Appearance", "Account settings", "sun"),
     page("/account/sessions", "Sessions", "Account settings", "key"),
     page("/account/tokens", "Tokens", "Account settings", "plug"),
-    page("/account/connections", "Connections", "Account settings", "plug"),
     page("/account/activity", "Activity", "Account settings", "history"),
     {
       id: "theme",

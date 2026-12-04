@@ -234,6 +234,9 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 		return
 	}
 	logger.secret = source.GitToken
+	if source.GitHub != nil && checkout == "" {
+		source.Commit = app.Commit
+	}
 	network := "startship-" + app.ProjectID
 	if e = ensureNetwork(network, logger); e != nil {
 		return

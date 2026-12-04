@@ -10,17 +10,22 @@ export function SystemLayout() {
   const pathname = useLocation().pathname;
   const network = pathname.endsWith("/network-firewall");
   const migrations = pathname.endsWith("/migrations");
+  const github = pathname.endsWith("/github");
   const { data } = useQuery(queries.updates());
   const title = network
     ? "Network firewall"
-    : migrations
-      ? "Migrations"
-      : "Node settings";
+    : github
+      ? "GitHub App"
+      : migrations
+        ? "Migrations"
+        : "Node settings";
   const subtitle = network
     ? "Host-wide packet filtering for IPv4 and IPv6."
-    : migrations
-      ? "Import projects, services, volumes, domains, and logs from Openship, Dokploy, or Coolify."
-      : "Manage this Startship installation and your dashboard preferences.";
+    : github
+      ? "Register the GitHub App that workspaces use to connect repositories."
+      : migrations
+        ? "Import projects, services, volumes, domains, and logs from Openship, Dokploy, or Coolify."
+        : "Manage this Startship installation and your dashboard preferences.";
   return (
     <>
       <Heading kicker="System" title={title} subtitle={subtitle} />
@@ -37,6 +42,12 @@ export function SystemLayout() {
           <NavLink to="/system/network-firewall">
             <Icon name="shield" />
             Network firewall
+          </NavLink>
+        )}
+        {user?.platform_admin && (
+          <NavLink to="/system/github">
+            <Icon name="github" />
+            GitHub App
           </NavLink>
         )}
         {user?.platform_admin && (

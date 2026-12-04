@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { archiveFileError } from "../lib/project";
 import { queries } from "../services/queries";
@@ -17,9 +17,11 @@ const sources = [
 
 export function SourceFields({
   project,
+  workspaceId = project?.workspace_id,
   preserveDraft,
 }: {
   project?: Project;
+  workspaceId?: string;
   preserveDraft?: boolean;
 }) {
   const [source, setSource] = useState<(typeof sources)[number][0]>(
@@ -50,7 +52,11 @@ export function SourceFields({
       {source === "zip" ? (
         <ArchiveField existing={project?.source_archive} />
       ) : source === "github" ? (
-        <GitHubFields project={project} preserveDraft={preserveDraft} />
+        <GitHubFields
+          project={project}
+          workspaceId={workspaceId}
+          preserveDraft={preserveDraft}
+        />
       ) : (
         <>
           <Field
@@ -175,9 +181,11 @@ function ArchiveField({ existing }: { existing?: string }) {
 
 function GitHubFields({
   project,
+  workspaceId,
   preserveDraft,
 }: {
   project?: Project;
+  workspaceId?: string;
   preserveDraft?: boolean;
 }) {
   const [branch, setBranch] = useState(
@@ -186,57 +194,70 @@ function GitHubFields({
   const [selected, setSelected] = useState<GitHubRepository>();
   const [search, setSearch] = useState("");
   const id = useId();
-  const connection = useQuery({
-    ...queries.github(),
+  const integrations = useQuery({
+    ...queries.integrations(workspaceId || ""),
+    enabled: !!workspaceId,
     refetchOnWindowFocus: preserveDraft,
   });
-  const repos = useQuery({
-    ...queries.githubRepos(),
-    enabled: connection.data?.connected === true,
-    refetchOnWindowFocus: preserveDraft,
+  const active = (integrations.data?.integrations ?? []).filter(
+    (i) => i.status === "active",
+  );
+  const details = useQueries({
+    queries: active.map((i) => ({
+      ...queries.integration(workspaceId!, i.id),
+      refetchOnWindowFocus: preserveDraft,
+    })),
   });
-  const groups = new Map<string, GitHubRepository[]>();
-  for (const repo of repos.data ?? []) {
-    if (!repo.full_name.toLowerCase().includes(search.trim().toLowerCase()))
-      continue;
-    const group = groups.get(repo.account) || [];
-    group.push(repo);
-    groups.set(repo.account, group);
-  }
-  const connectionLink = (
+  const loadingRepos = details.some((d) => d.isPending);
+  const reposError = details.find((d) => d.error)?.error;
+  const query = search.trim().toLowerCase();
+  const groups = active
+    .map((integration, index) => ({
+      integration,
+      repos: (details[index]?.data?.repositories ?? []).filter(
+        (r) => r.available && r.full_name.toLowerCase().includes(query),
+      ),
+    }))
+    .filter((group) => group.repos.length);
+  const href = `/workspace/${workspaceId}/integrations`;
+  const linkLabel = (
     <>
-      {connection.data?.connected ? "Manage" : "Connect GitHub"}
+      {active.length ? "Manage integrations" : "Connect GitHub"}
       <Icon name="arrow" />
     </>
   );
+  const status = integrations.isPending
+    ? "Checking workspace integrations…"
+    : integrations.isError
+      ? "Workspace integrations unavailable"
+      : active.length
+        ? `${active.length} GitHub ${active.length === 1 ? "integration" : "integrations"}`
+        : "No GitHub integration in this workspace";
   return (
     <>
       <div className="source-connection">
         <span>
           <Icon name="github" />
-          {connection.isPending
-            ? "Checking GitHub connection…"
-            : connection.data?.connected
-              ? "GitHub connected"
-              : "GitHub connection required"}
+          {status}
         </span>
-        {preserveDraft ? (
-          <a href="/#/account/connections" target="_blank" rel="noopener">
-            {connectionLink}
-          </a>
-        ) : (
-          <Link to="/account/connections">{connectionLink}</Link>
-        )}
+        {workspaceId &&
+          (preserveDraft ? (
+            <a href={`/#${href}`} target="_blank" rel="noopener">
+              {linkLabel}
+            </a>
+          ) : (
+            <Link to={href}>{linkLabel}</Link>
+          ))}
       </div>
-      <ErrorMessage error={connection.error} />
+      <ErrorMessage error={integrations.error} />
       <input
         type="hidden"
         name="github_repository"
         value={
           selected
             ? JSON.stringify([
-                selected.installation_id,
-                selected.id,
+                selected.integration_id,
+                selected.repository_id,
                 selected.full_name,
               ])
             : ""
@@ -253,7 +274,7 @@ function GitHubFields({
           className="source-repo-trigger"
           menuClassName="source-repo-menu"
           fitTrigger
-          disabled={!connection.data?.connected}
+          disabled={!active.length}
           trigger={
             <>
               <span>
@@ -270,21 +291,24 @@ function GitHubFields({
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          {repos.isPending && <p className="small">Loading repositories…</p>}
-          {repos.isSuccess && groups.size === 0 && (
+          {loadingRepos && <p className="small">Loading repositories…</p>}
+          {!loadingRepos && groups.length === 0 && (
             <p className="small">
               {search
                 ? "No matching repositories."
                 : "No authorized repositories."}
             </p>
           )}
-          {Array.from(groups, ([account, entries]) => (
-            <section key={account} aria-label={account}>
-              <strong>{account}</strong>
-              {entries.map((repo) => (
+          {groups.map(({ integration, repos }) => (
+            <section
+              key={integration.id}
+              aria-label={integration.account_login}
+            >
+              <strong>{integration.account_login}</strong>
+              {repos.map((repo) => (
                 <button
                   type="button"
-                  key={repo.id}
+                  key={repo.repository_id}
                   onClick={() => {
                     setSelected(repo);
                     setBranch(repo.default_branch);
@@ -298,13 +322,7 @@ function GitHubFields({
           ))}
         </Popover>
       </div>
-      <ErrorMessage error={repos.error} />
-      {repos.isSuccess && repos.data.length === 0 && (
-        <p className="source-hint">
-          <a href={connection.data?.install_url}>Install the App on GitHub</a>{" "}
-          to authorize repositories.
-        </p>
-      )}
+      <ErrorMessage error={reposError} />
       <Field
         label="Branch"
         name="branch"

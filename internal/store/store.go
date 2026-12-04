@@ -15,10 +15,9 @@ import (
 )
 
 type GitHubSource struct {
-	HookID         string `json:"hook_id,omitempty"`
-	InstallationID int64  `json:"installation_id"`
-	RepositoryID   int64  `json:"repository_id"`
-	Repository     string `json:"repository"`
+	IntegrationID string `json:"integration_id"`
+	RepositoryID  int64  `json:"repository_id"`
+	Repository    string `json:"repository"`
 }
 
 type WebhookFilters struct {
@@ -167,7 +166,20 @@ func initializeSchema(db *sql.DB) error {
 	return tx.Commit()
 }
 func (s *Store) Save(r Record) error {
-	e := saveRecord(s.DB, r)
+	var e error
+	if r.Kind == "projects" {
+		var tx *sql.Tx
+		if tx, e = s.DB.Begin(); e != nil {
+			return e
+		}
+		if e = saveRecord(tx, r); e == nil {
+			e = tx.Commit()
+		} else {
+			tx.Rollback()
+		}
+	} else {
+		e = saveRecord(s.DB, r)
+	}
 	if e == nil {
 		s.Notify(r)
 	}
@@ -201,7 +213,32 @@ func saveRecord(db interface {
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec("INSERT INTO records VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body, parent=excluded.parent", r.ID, r.Kind, r.Owner, r.Parent, string(b))
+	if r.Kind == "projects" {
+		if _, err = db.Exec("DELETE FROM project_sources WHERE project_id=?", r.ID); err != nil {
+			return err
+		}
+	}
+	if _, err = db.Exec("INSERT INTO records VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body, parent=excluded.parent", r.ID, r.Kind, r.Owner, r.Parent, string(b)); err != nil || r.Kind != "projects" {
+		return err
+	}
+	return saveProjectSource(db, r)
+}
+
+// saveProjectSource materializes the project's single source variant so that
+// foreign keys bind GitHub sources to an integration of the same workspace.
+func saveProjectSource(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, r Record) error {
+	const insert = "INSERT INTO project_sources(project_id,workspace_id,kind,integration_id,repository_id,repository_name,git_url,archive_id,default_ref) VALUES(?,?,?,?,?,?,?,?,?)"
+	var err error
+	switch {
+	case r.GitHub != nil:
+		_, err = db.Exec(insert, r.ID, r.Parent, "github", r.GitHub.IntegrationID, r.GitHub.RepositoryID, r.GitHub.Repository, nil, nil, r.Branch)
+	case r.SourceArchiveID != "":
+		_, err = db.Exec(insert, r.ID, r.Parent, "archive", nil, nil, nil, nil, r.SourceArchiveID, nil)
+	case r.GitURL != "":
+		_, err = db.Exec(insert, r.ID, r.Parent, "git", nil, nil, nil, r.GitURL, nil, r.Branch)
+	}
 	return err
 }
 
