@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { UIProvider } from "../providers/UIProvider";
 import { request } from "../services/api";
 import { CommandPalette } from "./CommandPalette";
+import type { Project, Workspace } from "../services/types";
 
 vi.mock("../services/api", () => ({ request: vi.fn() }));
 vi.mock("../providers/SessionProvider", () => ({
@@ -53,7 +54,13 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function view() {
+function view(
+  context: {
+    workspace?: Workspace;
+    project?: Project;
+    workspaces?: Workspace[];
+  } = {},
+) {
   function Harness() {
     const [open, setOpen] = useState(false);
     const location = useLocation();
@@ -71,6 +78,7 @@ function view() {
           workspaces={[workspace]}
           workspacesPending={false}
           workspacesError={false}
+          {...context}
         />
       </>
     );
@@ -89,6 +97,81 @@ function view() {
     </QueryClientProvider>,
   );
 }
+
+it("shows general, parent workspace, and project commands together and deduplicates destinations", async () => {
+  const user = userEvent.setup();
+  view({
+    workspace,
+    project: {
+      ...project,
+      permissions: [...project.permissions, "project.settings"],
+    },
+  });
+  await user.keyboard("{Control>}k{/Control}");
+  expect(screen.getByRole("group", { name: "General" })).toBeVisible();
+  const projectGroup = screen.getByRole("group", {
+    name: "Project · Web Portal",
+  });
+  const workspaceGroup = screen.getByRole("group", {
+    name: "Workspace · Design",
+  });
+  expect(
+    within(projectGroup).getByRole("option", { name: /Project settings/ }),
+  ).toBeVisible();
+  expect(
+    within(workspaceGroup).getByRole("option", { name: /Workspace settings/ }),
+  ).toBeVisible();
+  await user.type(screen.getByRole("combobox"), "workspace settings");
+  expect(
+    screen.getAllByRole("option", { name: /Workspace settings/ }),
+  ).toHaveLength(1);
+  await user.keyboard("{Enter}");
+  expect(screen.getByLabelText("Location")).toHaveTextContent(
+    "/workspace/design/settings",
+  );
+});
+
+it("searches apps and services in another workspace even if one resource endpoint is forbidden", async () => {
+  const user = userEvent.setup();
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path === "workspaces/operations/apps")
+      return {
+        apps: [{ id: "wiki", name: "Team Wiki", recipe: { containers: [] } }],
+      };
+    if (path === "workspaces/operations/services")
+      return {
+        services: [
+          { id: "postgres", name: "Production database", status: "stopped" },
+        ],
+      };
+    if (path === "workspaces/design/services") throw new Error("Forbidden");
+    return [];
+  });
+  view({
+    workspace,
+    workspaces: [workspace, { id: "operations", name: "Operations" }],
+  });
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(screen.getByRole("combobox"), "team wiki");
+  expect(
+    await screen.findByRole("option", { name: /Team Wiki Operations \/ App/ }),
+  ).toBeVisible();
+  await user.keyboard("{Enter}");
+  expect(screen.getByLabelText("Location")).toHaveTextContent(
+    "/workspace/operations/apps/wiki",
+  );
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(screen.getByRole("combobox"), "production database");
+  expect(
+    await screen.findByRole("option", {
+      name: /Production database Operations \/ Service/,
+    }),
+  ).toBeVisible();
+  await user.keyboard("{Enter}");
+  expect(screen.getByLabelText("Location")).toHaveTextContent(
+    "/workspace/operations/services/postgres",
+  );
+});
 
 it("focuses search on Ctrl+K and uses arrows and Enter to jump to a different workspace resource", async () => {
   const user = userEvent.setup();
@@ -164,4 +247,22 @@ it("requires confirmation before deploying and then opens the queued release", a
   expect(screen.getByLabelText("Location")).toHaveTextContent(
     "/project/web/deployments?release=new-release",
   );
+});
+
+it("navigates by the exact current project name instead of selecting its deploy action", async () => {
+  const user = userEvent.setup();
+  view({ workspace, project });
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(screen.getByRole("combobox"), "Web Portal");
+  const result = await screen.findByRole("option", {
+    name: /Web Portal Design \/ Project/,
+  });
+  expect(result).toHaveAttribute("aria-selected", "true");
+  await user.keyboard("{Enter}");
+  expect(screen.getByLabelText("Location")).toHaveTextContent(
+    "/project/web/overview",
+  );
+  expect(
+    screen.queryByRole("dialog", { name: "Deploy Web Portal?" }),
+  ).not.toBeInTheDocument();
 });

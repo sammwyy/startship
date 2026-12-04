@@ -5,13 +5,14 @@ import { useNavigate } from "react-router-dom";
 import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { request } from "../services/api";
-import type { Release, Workspace } from "../services/types";
+import type { Project, Release, Workspace } from "../services/types";
 import {
   dashboardCommands,
+  contextualCommands,
   searchCommands,
   useWorkspaceCommands,
 } from "../lib/commandPalette";
-import type { CommandAction } from "../lib/commandPalette";
+import type { Command, CommandAction } from "../lib/commandPalette";
 import {
   setThemePreference,
   setThemeStyle,
@@ -31,12 +32,16 @@ function PaletteSearch({
   workspaces,
   workspacesPending,
   workspacesError,
+  workspace,
+  project,
   run,
   close,
 }: {
   workspaces: Workspace[];
   workspacesPending: boolean;
   workspacesError: boolean;
+  workspace?: Workspace;
+  project?: Project;
   run: (action: CommandAction) => void;
   close: () => void;
 }) {
@@ -46,19 +51,34 @@ function PaletteSearch({
   const index = useWorkspaceCommands(workspaces, can);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>();
-  const results = searchCommands(
-    [
-      ...dashboardCommands(
-        workspaces,
-        can,
-        !!user?.platform_admin,
-        light,
-        carbon,
-      ),
-      ...index.commands,
-    ],
-    query,
-  ).slice(0, 40);
+  const commands = [
+    ...contextualCommands(workspace, project, can),
+    ...dashboardCommands(
+      workspaces,
+      can,
+      !!user?.platform_admin,
+      light,
+      carbon,
+    ).map((command) => ({ ...command, group: "General" })),
+    ...index.commands.map((command) => ({
+      ...command,
+      group: "All workspaces",
+    })),
+  ];
+  const unique = new Map<string, Command>();
+  for (const command of commands) {
+    if (!unique.has(command.id)) unique.set(command.id, command);
+  }
+  const groups = new Map<string, Command[]>();
+  for (const command of searchCommands([...unique.values()], query).slice(
+    0,
+    60,
+  )) {
+    const group = command.group || "All workspaces";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(command);
+  }
+  const results = [...groups.values()].flat();
   const selected = Math.max(
     0,
     results.findIndex((command) => command.id === selectedId),
@@ -98,7 +118,7 @@ function PaletteSearch({
           }
           autoComplete="off"
           spellCheck={false}
-          placeholder="Search commands and resources…"
+          placeholder="Search across all workspaces…"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -121,23 +141,33 @@ function PaletteSearch({
         role="listbox"
         aria-label="Matching commands"
       >
-        {results.map((command, i) => (
-          <div
-            className="command-option"
-            key={command.id}
-            id={`command-option-${i}`}
-            role="option"
-            aria-selected={i === selected}
-            ref={i === selected ? activeOption : undefined}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => run(command.action)}
-          >
-            <Icon name={command.icon} />
-            <span className="command-copy">
-              <strong>{command.label}</strong>
-              <small>{command.context}</small>
-            </span>
-            {i === selected && <Icon name="next" />}
+        {[...groups].map(([group, commands]) => (
+          <div role="group" aria-label={group} key={group}>
+            <div className="command-group-label" aria-hidden="true">
+              {group}
+            </div>
+            {commands.map((command) => {
+              const i = results.indexOf(command);
+              return (
+                <div
+                  className="command-option"
+                  key={command.id}
+                  id={`command-option-${i}`}
+                  role="option"
+                  aria-selected={i === selected}
+                  ref={i === selected ? activeOption : undefined}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => run(command.action)}
+                >
+                  <Icon name={command.icon} />
+                  <span className="command-copy">
+                    <strong>{command.label}</strong>
+                    <small>{command.context}</small>
+                  </span>
+                  {i === selected && <Icon name="next" />}
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>
@@ -172,12 +202,16 @@ export function CommandPalette({
   workspaces,
   workspacesPending,
   workspacesError,
+  workspace,
+  project,
 }: {
   open: boolean;
   setOpen: (open: boolean) => void;
   workspaces: Workspace[];
   workspacesPending: boolean;
   workspacesError: boolean;
+  workspace?: Workspace;
+  project?: Project;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [runtime, setRuntime] =
@@ -273,7 +307,15 @@ export function CommandPalette({
       >
         {open && (
           <PaletteSearch
-            {...{ workspaces, workspacesPending, workspacesError, close, run }}
+            {...{
+              workspaces,
+              workspacesPending,
+              workspacesError,
+              workspace,
+              project,
+              close,
+              run,
+            }}
           />
         )}
       </dialog>
