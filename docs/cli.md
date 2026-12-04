@@ -78,11 +78,32 @@ For a ZIP source, create a project with `startship projects create website Team 
 
 ```sh
 startship environments website
+startship environment create website '{"name":"Staging","ref_kind":"branch","source_ref":"staging","limits":{"memory_mb":512,"cpus":1}}'
+startship --json environment inputs website Staging
+startship environment inputs website Staging '{"version":1,"build":{},"runtime":{"APP_MODE":"staging"}}'
+startship environment set-secret website Staging DATABASE_PASSWORD < ./secret-value
+startship deploy website --environment Staging --wait
+startship rollback website Staging RELEASE_ID --confirm-compatibility --wait
 startship deployments website
 startship --json deployments website --environment 'preview/my-branch'
 ```
 
-Deployment history defaults to Production. Select another environment by name or ID, and pass `--cursor` with the returned cursor to read the next page. With `--json`, these commands return the same JSON as the [read-only API](environments.md).
+Deployment history defaults to Production. Select another environment by name or ID, and pass `--cursor` with the returned cursor to read the next page. With `--json`, these commands return the same JSON as the [environment API](environments.md). Replace the example input version with the current version. Secret values are read as-is from standard input, including any trailing newline.
+
+Use `environment update` with the current version to edit target settings, `environment archive` to archive an inactive target, and `environment secrets` or `environment bindings` to inspect metadata. Use `environment bind website Staging '{"service_id":"SERVICE_ID","alias":"database","confirm_shared_credentials":true}'` to bind a workspace service.
+
+Use `startship --json environment access website Staging` to read restrictions and their current version. Pass a JSON policy, or `-` to read it from standard input, to replace the restrictions.
+
+### Docker Compose
+
+```sh
+startship --json projects strategy website
+startship compose validate website '{"config":{"profiles":["jobs"],"ingress_service":"web","ingress_port":8080}}'
+startship projects strategy website '{"version":1,"kind":"compose","config":{"profiles":["jobs"],"ingress_service":"web","ingress_port":8080}}'
+startship deploy website --environment Staging --wait
+```
+
+Replace the example strategy version with the current version. Add `environment_id` to the validation request to validate a non-Production target. See [Compose support and rollback behavior](environments.md#docker-compose).
 
 ### GitHub repositories and webhook filters
 

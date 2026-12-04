@@ -201,6 +201,7 @@ export interface GitHubRepository {
   account: string;
 }
 export interface Container {
+  environment_id?: string;
   pipeline?: Pipeline;
   id: string;
   name: string;
@@ -213,6 +214,7 @@ export interface Container {
   release_id?: string;
 }
 export interface Release {
+  environment_id?: string;
   preview_id?: string;
   branch?: string;
   id: string;
@@ -236,6 +238,7 @@ export interface Preview {
   addresses?: string[];
 }
 export interface DomainRoute {
+  environment_id?: string;
   id: string;
   host: string;
   path_prefix: string;
@@ -246,6 +249,29 @@ export interface DomainRoute {
   url?: string;
   certificate_id?: string;
   force_https?: boolean;
+}
+export interface DeploymentEnvironment {
+  id: string;
+  kind: "persistent" | "preview";
+  name: string;
+  production: boolean;
+  ref_kind: "default" | "branch" | "tag";
+  source_ref?: string;
+  auto_deploy: boolean;
+  state: "enabled" | "disabled";
+  version: number;
+  limits: { memory_mb?: number; cpus?: number };
+}
+export interface ProjectStrategy {
+  kind: "standard" | "compose";
+  version: number;
+  config: {
+    directory?: string;
+    file?: string;
+    profiles?: string[];
+    ingress_service?: string;
+    ingress_port?: number;
+  };
 }
 export interface Certificate {
   id: string;
@@ -323,6 +349,7 @@ export interface SystemVersion {
   version: string;
   commit: string;
   unavailable_engines?: Record<string, string>;
+  compose?: { available: boolean; version?: string };
 }
 export interface NetworkInterface {
   name: string;

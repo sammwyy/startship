@@ -271,6 +271,62 @@ func deploy(op string) func(*mcpCall, map[string]any) (any, error) {
 	}
 }
 
+func mcpEnvironmentPath(c *mcpCall, in map[string]any) (string, error) {
+	project, err := c.resolve("projects", in, "project")
+	if err != nil {
+		return "", err
+	}
+	base := "projects/" + url.PathEscape(project) + "/environments"
+	name := str(in, "environment")
+	rows, err := c.do("GET", base, nil)
+	if err != nil {
+		return "", err
+	}
+	var matches []string
+	items, _ := rows.([]any)
+	for _, item := range items {
+		row, _ := item.(map[string]any)
+		id, _ := row["id"].(string)
+		if id == name {
+			return base + "/" + url.PathEscape(id), nil
+		}
+		if label, _ := row["name"].(string); strings.EqualFold(label, name) {
+			matches = append(matches, id)
+		}
+	}
+	if len(matches) == 1 {
+		return base + "/" + url.PathEscape(matches[0]), nil
+	}
+	if len(matches) > 1 {
+		return "", fmt.Errorf("environment %q is ambiguous; use its ID", name)
+	}
+	return "", fmt.Errorf("environment %q not found", name)
+}
+
+func mcpEnvironmentAction(method, suffix string) func(*mcpCall, map[string]any) (any, error) {
+	return func(c *mcpCall, in map[string]any) (any, error) {
+		path, err := mcpEnvironmentPath(c, in)
+		if err != nil {
+			return nil, err
+		}
+		switch suffix {
+		case "/compose/validate":
+			projectPath, envID, _ := strings.Cut(path, "/environments/")
+			envID, _ = url.PathUnescape(envID)
+			return c.do(method, projectPath+"/strategy"+suffix, map[string]any{"config": in["config"], "environment_id": envID})
+		case "/outputs":
+			return c.do(method, path+"/deployments/"+url.PathEscape(str(in, "deployment"))+"/outputs", nil)
+		default:
+			var body any
+			if method == "POST" {
+				noCache, _ := in["no_cache"].(bool)
+				body = map[string]bool{"no_cache": noCache}
+			}
+			return c.do(method, path+suffix, body)
+		}
+	}
+}
+
 var (
 	workspaceArg = text("Workspace ID or name.")
 	projectArg   = text("Project ID or name.")
@@ -349,8 +405,20 @@ func init() {
 			object(map[string]any{"workspace": workspaceArg}), children("projects", "workspaces", "workspace", "workspace_id")),
 		tool("get_project", "Get project", "A project's source, settings, environment and status.", true, false,
 			object(map[string]any{"project": projectArg}, "project"), get("projects", "project", "")),
-		tool("list_environments", "List project environments", "Production and preview environments for one project.", true, false,
+		tool("list_environments", "List project environments", "Visible persistent and preview environments for one project.", true, false,
 			object(map[string]any{"project": projectArg}, "project"), get("projects", "project", "/environments")),
+		tool("environment_status", "Get environment status", "Deployment history and active deployment for the selected environment.", true, false,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name.")}, "project", "environment"),
+			mcpEnvironmentAction("GET", "/deployments")),
+		tool("deploy_environment", "Deploy an environment", "Queue the selected environment's configured deployment strategy.", false, true,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name."), "no_cache": map[string]any{"type": "boolean"}}, "project", "environment"),
+			mcpEnvironmentAction("POST", "/deployments")),
+		tool("validate_compose", "Validate Docker Compose", "Validate the checked-in Compose topology with the selected environment's inputs.", true, false,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name."), "config": map[string]any{"type": "object"}}, "project", "environment"),
+			mcpEnvironmentAction("POST", "/compose/validate")),
+		tool("list_compose_outputs", "List deployment outputs", "List observed services and endpoints for a deployment in the selected environment.", true, false,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name."), "deployment": text("Deployment ID.")}, "project", "environment", "deployment"),
+			mcpEnvironmentAction("GET", "/outputs")),
 		tool("create_project", "Create project", "Create a project in a workspace. Set its source with update_project.", false, false,
 			object(map[string]any{"name": text("Project name."), "workspace": workspaceArg}, "name", "workspace"),
 			func(c *mcpCall, in map[string]any) (any, error) {

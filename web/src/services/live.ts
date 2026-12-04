@@ -10,6 +10,7 @@ import type {
   Release,
   SystemVersion,
   DashboardConfig,
+  DeploymentEnvironment,
   RouterConfig,
   MigrationJob,
   UpdateInfo,
@@ -27,6 +28,7 @@ export type LiveSubscription =
   | { topic: "certificates"; workspace_id: string }
   | { topic: "firewall"; workspace_id: string }
   | { topic: "project"; project_id: string }
+  | { topic: "environments"; project_id: string }
   | { topic: "uptime"; project_id: string }
   | { topic: "cron"; project_id: string }
   | { topic: "cron_run_log"; project_id: string; run_id: string }
@@ -112,6 +114,7 @@ export class LiveConnection {
             version: message.version,
             commit: message.commit,
             unavailable_engines: message.unavailable_engines,
+            ...(message.compose ? { compose: message.compose } : {}),
           });
         for (const sub of this.subscriptions.values())
           this.send({ type: "subscribe", id: sub.id, ...sub.spec });
@@ -284,6 +287,12 @@ export function applyLiveMessage(
     const queryKey = [`workspaces/${spec.workspace_id}/${spec.topic}`];
     void client.cancelQueries({ queryKey, exact: true });
     client.setQueryData(queryKey, event.data);
+  } else if (spec.topic === "environments") {
+    if (event.type === "snapshot") {
+      const key = queries.environments(spec.project_id).queryKey;
+      void client.cancelQueries({ queryKey: key, exact: true });
+      client.setQueryData(key, event.data as DeploymentEnvironment[]);
+    }
   } else if (spec.topic === "project") {
     const key = {
       project: queries.project(spec.project_id).queryKey,

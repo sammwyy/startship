@@ -145,7 +145,7 @@ func (a *Server) workloads(e Endpoint) []workload {
 		}
 	case "project":
 		for _, d := range a.store.List("deployments", "") {
-			if d.ProjectID == e.ID && d.Status == "running" && d.Container != "" {
+			if d.ProjectID == e.ID && d.Status == "running" && d.Container != "" && d.EnvironmentID == "" && d.PreviewID == "" {
 				out = append(out, a.projectWorkload(d.ProjectID, d.AppID, d.Container, d.PreviewID != ""))
 			}
 		}
@@ -157,7 +157,7 @@ func (a *Server) projectWorkload(projectID, appID, container string, preview boo
 	w := workload{Container: container, Preview: preview}
 	apps := []Record{}
 	for _, app := range a.store.List("apps", "") {
-		if app.ProjectID == projectID {
+		if app.ProjectID == projectID && app.EnvironmentID == "" {
 			apps = append(apps, app)
 		}
 	}

@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   sleeping: false,
   preview: false,
   canDeploy: true,
+  staging: false,
   request: vi.fn(async () => ({})),
   refresh: vi.fn(),
   notify: vi.fn(),
@@ -56,6 +57,9 @@ vi.mock("../../layouts/ProjectLayout", () => ({
       { id: "older", status: "failed", created: "2026-11-16" },
     ],
     refresh: state.refresh,
+    environment: state.staging
+      ? { id: "stage", kind: "persistent", state: "enabled" }
+      : undefined,
   }),
 }));
 vi.mock("../../providers/SessionProvider", () => ({
@@ -72,9 +76,44 @@ beforeEach(() => {
   state.canDeploy = true;
   state.sleeping = false;
   state.preview = false;
+  state.staging = false;
 });
 afterEach(cleanup);
 describe("deployment history", () => {
+  it("deploys and rolls back only the selected persistent environment", async () => {
+    state.staging = true;
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      render(
+        <MemoryRouter>
+          <DeploymentsView />
+        </MemoryRouter>,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Roll back selected" }),
+      );
+      expect(state.request).not.toHaveBeenCalled();
+      confirm.mockReturnValue(true);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Roll back selected" }),
+      );
+      await waitFor(() =>
+        expect(state.request).toHaveBeenCalledWith(
+          "projects/p1/environments/stage/deployments/newest/rollback",
+          { confirm_compatibility: true },
+        ),
+      );
+      const deploy = screen.getByRole("button", { name: "Deploy" });
+      await waitFor(() => expect(deploy).toBeEnabled());
+      fireEvent.click(deploy);
+      expect(state.request).toHaveBeenCalledWith(
+        "projects/p1/environments/stage/deployments",
+        { no_cache: false },
+      );
+    } finally {
+      confirm.mockRestore();
+    }
+  });
   it("tags preview releases and hides redeploy even if the log marks it redeployable", () => {
     state.preview = true;
     render(

@@ -10,12 +10,14 @@ import type {
   DetectedPipeline,
   Pipeline,
   PipelineTemplate,
+  ProjectStrategy,
 } from "../../services/types";
 import { ProjectHeading } from "../../components/ProjectHeading";
 import { AsyncForm, ErrorMessage, Field, Loading } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { TemplateIcon } from "../../components/TemplateIcon";
 import { PipelineTemplateModal } from "../../components/PipelineTemplateModal";
+import { ServicePicker } from "../../components/ServiceUI";
 
 const emptyPipeline = (): Pipeline => ({
   build: { image: "alpine:3.23" },
@@ -114,12 +116,21 @@ const clean = (p: Pipeline): Pipeline => ({
 });
 
 export function PipelineView() {
-  const { project } = useProject();
-  const { data, error, isPending } = useQuery(queries.pipelineTemplates());
+  const { project, strategy } = useProject();
+  const { data, error, isPending } = useQuery({
+    ...queries.pipelineTemplates(),
+    enabled: strategy?.kind !== "compose",
+  });
   return (
     <>
       <ProjectHeading title="Pipeline" />
-      {isPending ? (
+      {strategy && (
+        <StrategyEditor
+          key={`${project.id}:${strategy.version}`}
+          strategy={strategy}
+        />
+      )}
+      {strategy?.kind === "compose" ? null : isPending ? (
         <Loading layout="cards" label="Loading pipeline templates…" />
       ) : error ? (
         <ErrorMessage error={error} />
@@ -127,6 +138,154 @@ export function PipelineView() {
         <PipelineEditor key={project.id} templates={data!} />
       )}
     </>
+  );
+}
+
+function StrategyEditor({ strategy }: { strategy: ProjectStrategy }) {
+  const { project, environment, refresh } = useProject();
+  const { can } = useSession();
+  const ui = useUI();
+  const { data: version } = useQuery(queries.version());
+  const composeUnavailable = version?.compose?.available === false;
+  const [kind, setKind] = useState(strategy.kind);
+  const [validating, setValidating] = useState(false);
+  const [diagnostic, setDiagnostic] = useState<unknown>();
+  const [graph, setGraph] = useState<{
+    services: string[];
+    networks: string[];
+    volumes: string[];
+  }>();
+  const path = `projects/${project.id}/strategy`;
+  const textValue = (form: FormData, name: string) =>
+    String(form.get(name) || "").trim();
+  const config = (form: FormData): ProjectStrategy["config"] => ({
+    directory: textValue(form, "directory"),
+    file: textValue(form, "file"),
+    profiles: textValue(form, "profiles")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean),
+    ingress_service: textValue(form, "ingress_service"),
+    ingress_port: Number(textValue(form, "ingress_port")),
+  });
+  return (
+    <AsyncForm
+      className="panel panel-pad project-form"
+      disabled={!can("project.settings", project)}
+      onSubmit={async (form) => {
+        await request(
+          path,
+          { version: strategy.version, kind, config: config(form) },
+          "PUT",
+        );
+        await refresh();
+        ui.notify("Deployment strategy saved");
+      }}
+    >
+      <h2>Deployment strategy</h2>
+      <ServicePicker
+        label="Strategy"
+        value={kind}
+        onChange={(value) => {
+          setKind(value as ProjectStrategy["kind"]);
+          setGraph(undefined);
+          setDiagnostic(undefined);
+        }}
+        options={[
+          { value: "standard", label: "Standard pipeline" },
+          { value: "compose", label: "Docker Compose" },
+        ]}
+      />
+      {kind === "compose" && (
+        <>
+          {composeUnavailable && (
+            <p className="note">
+              Docker Compose is unavailable. Install the Docker Compose CLI
+              plugin on the deployment host.
+            </p>
+          )}
+          <p className="small muted">
+            Compose runs the enabled services together. Named volumes are
+            preserved across in-place deployments and rollbacks. Publish HTTP
+            via a Startship domain, not Compose host ports.
+          </p>
+          <Field
+            name="directory"
+            label="Project directory"
+            defaultValue={strategy.config.directory}
+            placeholder="Repository root"
+          />
+          <Field
+            name="file"
+            label="Compose file"
+            defaultValue={strategy.config.file}
+            placeholder="Detect compose.yaml or docker-compose.yml"
+          />
+          <Field
+            name="profiles"
+            label="Profiles (comma-separated)"
+            defaultValue={strategy.config.profiles?.join(", ")}
+          />
+          <Field
+            name="ingress_service"
+            label="Ingress service"
+            defaultValue={strategy.config.ingress_service}
+            placeholder="Optional service name"
+          />
+          <Field
+            name="ingress_port"
+            label="Ingress container port"
+            type="number"
+            min="1"
+            max="65535"
+            defaultValue={strategy.config.ingress_port}
+          />
+          <ErrorMessage error={diagnostic} />
+          {graph && (
+            <div aria-live="polite">
+              <strong>Compose configuration is valid</strong>
+              <p>Services: {graph.services.join(", ") || "None"}</p>
+              <p>Networks: {graph.networks.join(", ") || "None"}</p>
+              <p>Volumes: {graph.volumes.join(", ") || "None"}</p>
+            </div>
+          )}
+        </>
+      )}
+      <div className="deployment-actions">
+        <button className="primary">Save strategy</button>
+        {kind === "compose" && (
+          <button
+            type="button"
+            disabled={
+              validating ||
+              composeUnavailable ||
+              environment?.kind === "preview"
+            }
+            onClick={async (event) => {
+              const form = event.currentTarget.form;
+              if (!form) return;
+              setValidating(true);
+              setDiagnostic(undefined);
+              setGraph(undefined);
+              try {
+                setGraph(
+                  await request(`${path}/compose/validate`, {
+                    config: config(new FormData(form)),
+                    environment_id: environment?.id,
+                  }),
+                );
+              } catch (err) {
+                setDiagnostic(err);
+              } finally {
+                setValidating(false);
+              }
+            }}
+          >
+            {validating ? "Validating…" : "Validate Compose"}
+          </button>
+        )}
+      </div>
+    </AsyncForm>
   );
 }
 function PipelineEditor({ templates }: { templates: PipelineTemplate[] }) {

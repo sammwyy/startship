@@ -1,5 +1,10 @@
 import { Outlet, useOutletContext, useParams } from "react-router-dom";
-import { useQueryClient, useSuspenseQueries } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  useSuspenseQueries,
+} from "@tanstack/react-query";
+import { useState } from "react";
 import { queries } from "../services/queries";
 import { busyRelease, sortReleases } from "../lib/project";
 import { useLiveSubscription } from "../providers/LiveProvider";
@@ -9,6 +14,8 @@ import type {
   Project,
   Preview,
   Release,
+  DeploymentEnvironment,
+  ProjectStrategy,
 } from "../services/types";
 
 interface ProjectContext {
@@ -17,6 +24,10 @@ interface ProjectContext {
   containers: Container[];
   releases: Release[];
   routes: DomainRoute[];
+  environments: DeploymentEnvironment[];
+  environment?: DeploymentEnvironment;
+  setEnvironment: (id: string) => void;
+  strategy?: ProjectStrategy;
   refresh: () => Promise<void>;
 }
 export const useProject = () => useOutletContext<ProjectContext>();
@@ -24,11 +35,21 @@ export function ProjectLayout() {
   const id = useParams().projectId!,
     client = useQueryClient();
   useLiveSubscription({ topic: "project", project_id: id });
+  useLiveSubscription({ topic: "environments", project_id: id });
+  const { data: environments = [] } = useQuery(queries.environments(id));
+  const { data: strategy } = useQuery(queries.strategy(id));
+  const [selected, setSelected] = useState<{ project: string; id: string }>();
+  const environment =
+    environments.find(
+      (env) => selected?.project === id && env.id === selected.id,
+    ) ??
+    environments.find((env) => env.production) ??
+    environments[0];
   const [
     { data: project },
     { data: allContainers },
     { data: rawReleases },
-    { data: routes },
+    { data: allRoutes },
     { data: previews },
   ] = useSuspenseQueries({
     queries: [
@@ -39,14 +60,22 @@ export function ProjectLayout() {
       queries.previews(id),
     ],
   });
-  const releases = sortReleases(rawReleases);
-  const containers = project.active_deployment
-    ? allContainers.filter(
+  const belongs = (item: { environment_id?: string; preview_id?: string }) =>
+    environment?.kind === "preview"
+      ? item.preview_id === environment.id
+      : environment && !environment.production
+        ? item.environment_id === environment.id
+        : !item.environment_id && !item.preview_id;
+  const releases = sortReleases(rawReleases.filter(belongs));
+  const targetContainers = allContainers.filter(belongs);
+  const routes = allRoutes.filter(belongs);
+  const containers = targetContainers.some((c) => c.active_deployment)
+    ? targetContainers.filter(
         (c) =>
           c.active_deployment ||
           (busyRelease(releases[0]) && c.release_id === releases[0].id),
       )
-    : allContainers;
+    : targetContainers;
   const refresh = async () => {
     await client.invalidateQueries();
   };
@@ -59,6 +88,10 @@ export function ProjectLayout() {
           containers,
           releases,
           routes,
+          environments,
+          environment,
+          setEnvironment: (env) => setSelected({ project: id, id: env }),
+          strategy,
           refresh,
         } satisfies ProjectContext
       }

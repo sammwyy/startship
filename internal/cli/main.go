@@ -346,10 +346,17 @@ const usage = `startship [--json] COMMAND
   projects source ID --zip FILE  replace the source with a ZIP archive
   projects create NAME WORKSPACE --zip FILE
   projects env get ID | projects env set ID KEY=VALUE...
-  deploy PROJECT [--wait] [--no-cache]
+  deploy PROJECT [--environment NAME|ID] [--wait] [--no-cache]
   redeploy PROJECT [RELEASE] [--wait]
   deployments list [PROJECT] | deployments get RELEASE
   environments PROJECT
+  environment create PROJECT JSON | environment update PROJECT ENVIRONMENT JSON
+  environment archive PROJECT ENVIRONMENT | environment inputs PROJECT ENVIRONMENT [JSON]
+  environment access PROJECT ENVIRONMENT [JSON]
+  environment secrets|set-secret|revoke-secret PROJECT ENVIRONMENT [NAME]
+  environment bindings|bind|unbind PROJECT ENVIRONMENT [JSON|BINDING_ID]
+  rollback PROJECT ENVIRONMENT RELEASE --confirm-compatibility [--wait]
+  projects strategy PROJECT [JSON] | compose validate PROJECT [JSON]
   deployments PROJECT [--environment NAME|ID] [--cursor CURSOR]
   logs PROJECT | logs --container CONTAINER | logs --deployment RELEASE
   containers list [PROJECT] | containers get ID
@@ -477,6 +484,9 @@ func (c *cli) run(args []string) error {
 	}
 	cmd := a[0]
 	a = a[1:]
+	if cmd == "environment" {
+		return c.runEnvironmentWrite(a)
+	}
 	if cmd == "environments" || cmd == "deployments" && len(a) > 0 && a[0] != "list" && a[0] != "get" {
 		return c.runEnvironmentReads(cmd, a)
 	}
@@ -578,6 +588,30 @@ func (c *cli) run(args []string) error {
 		return m, nil
 	}
 	switch cmd {
+	case "compose":
+		if len(a) < 2 || len(a) > 3 || a[0] != "validate" {
+			return errors.New("expected compose validate PROJECT [JSON]")
+		}
+		id, err := c.resolve("projects", a[1])
+		if err != nil {
+			return err
+		}
+		method, path, body = "POST", "projects/"+url.PathEscape(id)+"/strategy/compose/validate", map[string]any{}
+		if len(a) == 3 {
+			body, err = object(a[2])
+			if err != nil {
+				return err
+			}
+		}
+	case "rollback":
+		if len(a) != 4 || a[3] != "--confirm-compatibility" {
+			return errors.New("expected rollback PROJECT ENVIRONMENT RELEASE --confirm-compatibility")
+		}
+		env, err := c.environmentPath(a[0], a[1])
+		if err != nil {
+			return err
+		}
+		method, path, body = "POST", env+"/deployments/"+url.PathEscape(a[2])+"/rollback", map[string]bool{"confirm_compatibility": true}
 	case "previews":
 		remove := len(a) > 0 && (a[0] == "remove" || a[0] == "rm")
 		if remove {
@@ -683,7 +717,13 @@ func (c *cli) run(args []string) error {
 		if len(a) == 0 {
 			return errors.New("project or log target required")
 		}
-		if cmd == "logs" && len(a) == 2 && (a[0] == "--container" || a[0] == "--deployment") {
+		if cmd == "deploy" && len(a) == 3 && a[1] == "--environment" {
+			env, err := c.environmentPath(a[0], a[2])
+			if err != nil {
+				return err
+			}
+			method, path, body = "POST", env+"/deployments", map[string]bool{"no_cache": noCache}
+		} else if cmd == "logs" && len(a) == 2 && (a[0] == "--container" || a[0] == "--deployment") {
 			if a[0] == "--container" {
 				id, e := c.resolve("containers", a[1])
 				if e != nil {
@@ -745,6 +785,24 @@ func (c *cli) run(args []string) error {
 		}
 		method, path, body = "POST", "detect", m
 	case "workspaces", "projects", "containers", "deployments", "routes":
+		if cmd == "projects" && len(a) > 0 && a[0] == "strategy" {
+			if len(a) < 2 || len(a) > 3 {
+				return errors.New("expected projects strategy PROJECT [JSON]")
+			}
+			id, err := c.resolve("projects", a[1])
+			if err != nil {
+				return err
+			}
+			path = "projects/" + url.PathEscape(id) + "/strategy"
+			if len(a) == 3 {
+				method = "PUT"
+				body, err = object(a[2])
+				if err != nil {
+					return err
+				}
+			}
+			break
+		}
 		kind := cmd
 		if kind == "deployments" {
 			kind = "releases"
@@ -914,7 +972,7 @@ func (c *cli) run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if wait && (cmd == "deploy" || cmd == "redeploy") {
+	if wait && (cmd == "deploy" || cmd == "redeploy" || cmd == "rollback") {
 		m, _ := v.(map[string]any)
 		id := field(m, "id")
 		if id == "" {

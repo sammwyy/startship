@@ -52,6 +52,36 @@ function show() {
   };
   client.setQueryData(queries.project("p1").queryKey, project);
   client.setQueryData(queries.previews("p1").queryKey, []);
+  client.setQueryData(queries.environments("p1").queryKey, [
+    {
+      id: "prod",
+      kind: "persistent",
+      name: "Production",
+      production: true,
+      ref_kind: "default",
+      auto_deploy: false,
+      state: "enabled",
+      version: 1,
+      limits: {},
+    },
+    {
+      id: "stage",
+      kind: "persistent",
+      name: "Staging",
+      production: false,
+      ref_kind: "branch",
+      source_ref: "staging",
+      auto_deploy: false,
+      state: "enabled",
+      version: 1,
+      limits: {},
+    },
+  ]);
+  client.setQueryData(queries.strategy("p1").queryKey, {
+    kind: "standard",
+    version: 1,
+    config: {},
+  });
   client.setQueryData(queries.containers("p1").queryKey, [
     {
       id: "container",
@@ -150,4 +180,18 @@ it("reports a failed wake and keeps the sleeping controls available", async () =
     expect(state.notify).toHaveBeenCalledWith(new Error("Wake failed")),
   );
   expect(screen.getByRole("button", { name: "Wake now" })).toBeEnabled();
+});
+
+it("switches the project overview to the selected environment", async () => {
+  show();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Deployment environment" }),
+  );
+  fireEvent.click(await screen.findByText("Staging"));
+  expect(
+    screen.getByRole("button", { name: "Deployment environment" }),
+  ).toHaveTextContent("Staging");
+  expect(
+    screen.queryByText("1 container · 1 running · 1 domain route"),
+  ).toBeNull();
 });

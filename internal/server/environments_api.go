@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -14,24 +15,27 @@ import (
 )
 
 type environmentRead struct {
-	ID          string  `json:"id"`
-	ProjectID   string  `json:"project_id"`
-	WorkspaceID string  `json:"workspace_id"`
-	Name        string  `json:"name"`
-	Kind        string  `json:"kind"`
-	Production  bool    `json:"production"`
-	AutoDeploy  bool    `json:"auto_deploy"`
-	RefKind     string  `json:"ref_kind"`
-	SourceRef   *string `json:"source_ref"`
-	Version     int64   `json:"version"`
-	State       string  `json:"state"`
-	CreatedAt   int64   `json:"created_at"`
-	ExpiresAt   *int64  `json:"expires_at"`
+	ID          string                  `json:"id"`
+	ProjectID   string                  `json:"project_id"`
+	WorkspaceID string                  `json:"workspace_id"`
+	Name        string                  `json:"name"`
+	Kind        string                  `json:"kind"`
+	Production  bool                    `json:"production"`
+	AutoDeploy  bool                    `json:"auto_deploy"`
+	RefKind     string                  `json:"ref_kind"`
+	SourceRef   *string                 `json:"source_ref"`
+	Version     int64                   `json:"version"`
+	State       string                  `json:"state"`
+	CreatedAt   int64                   `json:"created_at"`
+	ExpiresAt   *int64                  `json:"expires_at"`
+	Limits      store.EnvironmentLimits `json:"limits"`
 }
 
 func readEnvironment(e store.Environment) environmentRead {
+	var limits store.EnvironmentLimits
+	_ = json.Unmarshal([]byte(e.Limits), &limits)
 	return environmentRead{e.ID, e.ProjectID, e.WorkspaceID, e.Name, e.Kind, e.Production, e.AutoDeploy,
-		e.RefKind, e.SourceRef, e.Version, e.State, e.CreatedAt, e.ExpiresAt}
+		e.RefKind, e.SourceRef, e.Version, e.State, e.CreatedAt, e.ExpiresAt, limits}
 }
 
 type outputRead struct {
@@ -125,12 +129,28 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 		forbidden(w)
 		return
 	}
-	if len(path) > 3 || len(path) >= 2 && path[1] != "deployments" {
-		fail(w, 404, "not found")
+	if len(path) == 2 && path[1] == "access" {
+		a.environmentAccessAPI(w, r, x, project, path[0])
+		return
+	}
+	if len(path) == 2 && path[1] == "inputs" {
+		a.environmentInputsAPI(w, r, x, project, path[0])
+		return
+	}
+	if len(path) >= 2 && path[1] == "secrets" {
+		a.environmentSecretsAPI(w, r, x, project, path)
+		return
+	}
+	if len(path) >= 2 && path[1] == "service-bindings" {
+		a.environmentBindingsAPI(w, r, x, project, path)
 		return
 	}
 	if r.Method != http.MethodGet {
-		fail(w, 405, "method not allowed")
+		a.mutateEnvironmentAPI(w, r, x, project, path)
+		return
+	}
+	if len(path) > 4 || len(path) >= 2 && path[1] != "deployments" || len(path) == 4 && path[3] != "outputs" {
+		fail(w, 404, "not found")
 		return
 	}
 	var result any
@@ -150,7 +170,9 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 			}
 			views := make([]environmentRead, 0, len(envs))
 			for _, e := range envs {
-				views = append(views, readEnvironment(e))
+				if x.environmentAllows(tx, project, e.ID, "project.view") {
+					views = append(views, readEnvironment(e))
+				}
 			}
 			result = views
 			return nil
@@ -158,6 +180,12 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 		env, err := tx.GetEnvironment(project.ID, path[0])
 		if err != nil {
 			return err
+		}
+		if !x.environmentAllows(tx, project, env.ID, "project.view") {
+			return sql.ErrNoRows
+		}
+		if env.State == "archived" && len(path) == 1 {
+			return sql.ErrNoRows
 		}
 		if len(path) == 1 {
 			result = readEnvironment(env)
@@ -167,7 +195,7 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if len(path) == 3 {
+		if len(path) >= 3 {
 			d, err := tx.GetDeployment(env.ID, path[2])
 			if err != nil {
 				return err
@@ -175,6 +203,10 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 			view, err := readDeployment(tx, d, active.ID)
 			if err != nil {
 				return err
+			}
+			if len(path) == 4 {
+				result = view.Outputs
+				return nil
 			}
 			s := d.Snapshot
 			detail := deploymentDetailRead{deploymentRead: view,

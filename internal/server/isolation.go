@@ -36,9 +36,16 @@ func appAlias(name string) string {
 }
 
 func appRunArgs(app Record, network string, test bool) []string {
+	memory, cpus := limitEnv("STARTSHIP_APP_MEMORY", "512m"), limitEnv("STARTSHIP_APP_CPUS", "1")
+	if app.EnvironmentLimits.MemoryMB != 0 {
+		memory = strconv.Itoa(app.EnvironmentLimits.MemoryMB) + "m"
+	}
+	if app.EnvironmentLimits.CPUs != 0 {
+		cpus = strconv.FormatFloat(app.EnvironmentLimits.CPUs, 'f', -1, 64)
+	}
 	args := []string{"run", "--network", network, "--network-alias", appAlias(app.Name),
-		"--memory", limitEnv("STARTSHIP_APP_MEMORY", "512m"),
-		"--cpus", limitEnv("STARTSHIP_APP_CPUS", "1"),
+		"--memory", memory,
+		"--cpus", cpus,
 		"--pids-limit", limitEnv("STARTSHIP_APP_PIDS", "512"),
 		"--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "SETUID",
 		"--cap-add", "SETGID", "--cap-add", "NET_BIND_SERVICE",

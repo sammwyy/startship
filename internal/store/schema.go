@@ -111,6 +111,27 @@ CREATE TABLE IF NOT EXISTS environments (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS environment_name ON environments(project_id,name) WHERE state!='archived';
 CREATE UNIQUE INDEX IF NOT EXISTS environment_production ON environments(project_id) WHERE production=1 AND state!='archived';
+CREATE TABLE IF NOT EXISTS environment_denies (
+  environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+  subject_type TEXT NOT NULL CHECK(subject_type IN ('role','user')),
+  subject_id TEXT NOT NULL, permission TEXT NOT NULL,
+  PRIMARY KEY(environment_id,subject_type,subject_id,permission)
+);
+CREATE TABLE IF NOT EXISTS environment_inputs (
+  environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('build','runtime')),
+  value TEXT NOT NULL, PRIMARY KEY(environment_id,phase,name)
+);
+CREATE TABLE IF NOT EXISTS environment_secret_versions (
+  id TEXT PRIMARY KEY, environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, version INTEGER NOT NULL, ciphertext BLOB NOT NULL, revoked INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(environment_id,name,version)
+);
+CREATE TABLE IF NOT EXISTS environment_service_bindings (
+  id TEXT PRIMARY KEY, environment_id TEXT NOT NULL, workspace_id TEXT NOT NULL, service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+  alias TEXT NOT NULL, FOREIGN KEY(environment_id,workspace_id) REFERENCES environments(id,workspace_id) ON DELETE CASCADE,
+  UNIQUE(environment_id,alias)
+);
 CREATE TABLE IF NOT EXISTS build_artifacts (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES records(id),
   strategy TEXT NOT NULL CHECK(strategy IN ('standard','compose')), source_revision TEXT NOT NULL,

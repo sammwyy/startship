@@ -280,6 +280,9 @@ func (a *Server) reconcileServices() {
 	}
 }
 func (a *Server) projectRunArgs(app Record, network string, test bool) (args []string, hasVolumes bool) {
+	if app.EnvironmentID != "" || app.PreviewID != "" {
+		return appRunArgs(app, network, test), false
+	}
 	env := a.connectionEnv(Endpoint{"project", app.ProjectID})
 	for k, v := range app.Env {
 		env[k] = v

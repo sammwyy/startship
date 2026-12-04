@@ -51,6 +51,9 @@ var permissionCatalog = []Permission{
 	{"deploy", "Deploy", "Deploy new releases and redeploy earlier ones.", "Projects", scopeProject},
 	{"project.settings", "Edit settings", "Change build settings, root directory, port and tests.", "Projects", scopeProject},
 	{"project.environment", "Manage environment", "View and edit environment variables and secrets.", "Projects", scopeProject},
+	{"environments.manage", "Manage deployment targets", "Create environments and change their branch, limits and deploy policy.", "Projects", scopeProject},
+	{"environment.access.manage", "Manage environment restrictions", "Restrict existing project access for an environment.", "Projects", scopeProject},
+	{"environment.secrets.manage", "Manage environment secrets", "Add, rotate or revoke write-only runtime secrets.", "Projects", scopeProject},
 	{"project.source", "Manage source", "Change repository, branch, access token and webhook secret.", "Projects", scopeProject},
 	{"domains.manage", "Manage domains", "Connect and disconnect domain routes.", "Projects", scopeProject},
 	{"project.delete", "Delete projects", "Remove projects and their containers.", "Projects", scopeProject},
@@ -109,10 +112,10 @@ func allPermissionKeys() []string {
 }
 
 var (
-	projectPermissions = []string{"project.view", "logs.view", "traffic.view", "deploy", "project.settings", "project.environment", "project.source", "domains.manage"}
+	projectPermissions = []string{"project.view", "logs.view", "traffic.view", "deploy", "project.settings", "project.environment", "environments.manage", "environment.secrets.manage", "project.source", "domains.manage"}
 	builtinRoles       = []Role{
 		{ID: platformAdminRole, Name: "Platform Admin", Color: "#f5a524", Icon: "crown", Permissions: allPermissionKeys(), Fixed: true},
-		{ID: "administrator", Name: "Administrator", Color: "#e5484d", Icon: "shield", Permissions: append([]string{"activity.view", "firewall.view", "firewall.manage", "services.manage", "networks.manage", "apps.manage", "workspace.manage", "workspace.domains", "projects.create", "members.manage", "project.delete", "files.read", "files.write", "containers.exec"}, projectPermissions...)},
+		{ID: "administrator", Name: "Administrator", Color: "#e5484d", Icon: "shield", Permissions: append([]string{"activity.view", "firewall.view", "firewall.manage", "services.manage", "networks.manage", "apps.manage", "workspace.manage", "workspace.domains", "projects.create", "members.manage", "project.delete", "files.read", "files.write", "containers.exec", "environment.access.manage"}, projectPermissions...)},
 		{ID: "contributor", Name: "Contributor", Color: "#3e63dd", Icon: "wrench", Permissions: append([]string{"firewall.view", "services.manage", "networks.manage", "projects.create"}, projectPermissions...)},
 		{ID: "member", Name: "Member", Color: "#30a46c", Icon: "eye", Permissions: []string{"project.view", "logs.view", "traffic.view"}},
 		{ID: "guest", Name: "Guest", Color: "#8b8d98", Icon: "user", Permissions: []string{}},
@@ -412,7 +415,16 @@ func (x *access) can(r Record, perm string) bool {
 		// Records outside any workspace predate roles: only their owner reaches them.
 		return r.Owner != "" && r.Owner == x.uid && (x.token == nil || x.token.all && x.token.admin)
 	}
-	return x.at(w, p)[perm]
+	if !x.at(w, p)[perm] {
+		return false
+	}
+	switch r.Kind {
+	case "apps", "deployments", "releases", "routes", "previews":
+		if p != "" {
+			return x.recordEnvironmentAllows(r, p, perm)
+		}
+	}
+	return true
 }
 
 func (x *access) permissionsFor(r Record) []string {
@@ -493,7 +505,7 @@ func cleanName(name string) (string, error) {
 	return name, nil
 }
 
-var projectFieldPermissions = map[string]string{"env": "project.environment", "git_url": "project.source", "git_token": "project.source", "github": "project.source", "branch": "project.source", "source_archive": "project.source", "sleep_after": "project.settings", "previews": "project.settings"}
+var projectFieldPermissions = map[string]string{"env": "project.environment", "git_url": "project.source", "git_token": "project.source", "github": "project.source", "branch": "project.source", "source_archive": "project.source", "sleep_after": "project.settings", "previews": "project.settings", "auto_deploy": "environments.manage"}
 
 // canUpdate maps the fields a PATCH touches to the permissions that guard them.
 func (x *access) canUpdate(r Record, fields map[string]json.RawMessage) bool {
@@ -510,7 +522,7 @@ func (x *access) canUpdate(r Record, fields map[string]json.RawMessage) bool {
 		if perm == "" {
 			perm = "project.settings"
 		}
-		if !x.can(r, perm) {
+		if !x.can(r, perm) || r.Kind == "projects" && !x.productionAllows(r, perm) {
 			return false
 		}
 	}
@@ -524,7 +536,10 @@ func (x *access) publicRecord(r Record) apiRecord {
 		out.URL = certificateRouteURL(r)
 	}
 	if r.Kind == "projects" {
-		if !x.can(r, "project.environment") {
+		if !x.productionAllows(r, "project.view") {
+			out.Active, out.Sleeping, out.UptimeSince = "", false, 0
+		}
+		if !x.can(r, "project.environment") || !x.productionAllows(r, "project.environment") {
 			out.Env = nil
 		}
 		if !x.can(r, "project.source") {

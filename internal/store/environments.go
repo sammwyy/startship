@@ -37,8 +37,9 @@ type BuildArtifact struct {
 }
 
 type ArtifactManifest struct {
-	Version int              `json:"version"`
-	Outputs []ArtifactOutput `json:"outputs"`
+	Version             int              `json:"version"`
+	Outputs             []ArtifactOutput `json:"outputs"`
+	ComposeConfigDigest string           `json:"compose_config_digest,omitempty"`
 }
 
 type ArtifactOutput struct {
@@ -65,6 +66,8 @@ type DeploymentSnapshot struct {
 	TestCommand     string             `json:"test_command,omitempty"`
 	NoCache         bool               `json:"no_cache,omitempty"`
 	EnvHashes       map[string]string  `json:"env_hashes,omitempty"`
+	BuildEnvHashes  map[string]string  `json:"build_env_hashes,omitempty"`
+	Limits          EnvironmentLimits  `json:"limits,omitempty"`
 }
 
 type Deployment struct {
@@ -238,12 +241,74 @@ func (tx *Tx) GetEnvironment(projectID, environmentID string) (Environment, erro
 }
 
 func (tx *Tx) EnvironmentsForProject(projectID string) ([]Environment, error) {
-	rows, err := tx.Query("SELECT "+environmentColumns+" FROM environments WHERE project_id=? ORDER BY name,id", projectID)
+	rows, err := tx.Query("SELECT "+environmentColumns+" FROM environments WHERE project_id=? AND state!='archived' ORDER BY production DESC,name,id", projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	return scanAll(rows, readEnvironment)
+}
+
+func (tx *Tx) UpdateEnvironment(e Environment) error {
+	return asConflict(requireChange(tx.Exec(`UPDATE environments
+		SET name=?,ref_kind=?,source_ref=?,auto_deploy=?,config=?,limits=?,state=?,version=version+1
+		WHERE id=? AND project_id=? AND workspace_id=? AND version=? AND kind='persistent' AND state!='archived'`,
+		e.Name, e.RefKind, e.SourceRef, e.AutoDeploy, e.Config, e.Limits, e.State, e.ID, e.ProjectID, e.WorkspaceID, e.Version)))
+}
+
+type EnvironmentLimits struct {
+	MemoryMB int     `json:"memory_mb,omitempty"`
+	CPUs     float64 `json:"cpus,omitempty"`
+}
+
+type EnvironmentBinding struct {
+	ID        string `json:"id"`
+	ServiceID string `json:"service_id"`
+	Alias     string `json:"alias"`
+}
+
+func (tx *Tx) EnvironmentBindings(id string) ([]EnvironmentBinding, error) {
+	rows, err := tx.Query("SELECT id,service_id,alias FROM environment_service_bindings WHERE environment_id=? ORDER BY alias", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanAll(rows, func(row scanner) (EnvironmentBinding, error) {
+		var b EnvironmentBinding
+		err := row.Scan(&b.ID, &b.ServiceID, &b.Alias)
+		return b, err
+	})
+}
+
+func (tx *Tx) EnvironmentInputs(id string) (map[string]map[string]string, error) {
+	rows, err := tx.Query("SELECT phase,name,value FROM environment_inputs WHERE environment_id=?", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]string{"build": {}, "runtime": {}}
+	for rows.Next() {
+		var phase, name, value string
+		if err := rows.Scan(&phase, &name, &value); err != nil {
+			return nil, err
+		}
+		out[phase][name] = value
+	}
+	return out, rows.Err()
+}
+
+func (tx *Tx) ReplaceEnvironmentInputs(id string, values map[string]map[string]string) error {
+	if _, err := tx.Exec("DELETE FROM environment_inputs WHERE environment_id=?", id); err != nil {
+		return err
+	}
+	for phase, inputs := range values {
+		for key, value := range inputs {
+			if _, err := tx.Exec("INSERT INTO environment_inputs(environment_id,name,phase,value) VALUES(?,?,?,?)", id, key, phase, value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (tx *Tx) DeleteProjectTargets(projectID string) error {

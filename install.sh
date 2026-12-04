@@ -133,6 +133,9 @@ section 'Installing Startship'
 detail 'Setting up binaries, configuration, and systemd units...'
 if ! id startship >/dev/null 2>&1; then useradd --system --home-dir "$data" --shell /usr/sbin/nologin startship; fi
 usermod -a -G docker startship
+if ! runuser -u startship -- docker compose version --short >/dev/null 2>&1; then
+    detail 'Docker Compose CLI plugin not found for the Startship service user. Compose deployments are disabled until it is installed.'
+fi
 install -d -m 0755 /usr/local/bin
 install -d -o root -g root -m 0755 /etc/startship
 install -d -o startship -g startship -m 0750 /etc/startship/config

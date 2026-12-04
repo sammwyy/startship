@@ -27,6 +27,8 @@ import type {
   Backups,
   GitHubConnection,
   GitHubRepository,
+  DeploymentEnvironment,
+  ProjectStrategy,
 } from "./types";
 
 function resource<T>(path: string) {
@@ -36,6 +38,10 @@ function resource<T>(path: string) {
   });
 }
 export const queries = {
+  environments: (id: string) =>
+    resource<DeploymentEnvironment[]>(`projects/${id}/environments`),
+  strategy: (id: string) =>
+    resource<ProjectStrategy>(`projects/${id}/strategy`),
   github: () => resource<GitHubConnection>("me/github"),
   githubRepos: () => resource<GitHubRepository[]>("me/github/repos"),
   catalog: () => resource<ServiceEngine[]>("catalog"),

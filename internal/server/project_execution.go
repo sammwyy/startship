@@ -30,22 +30,32 @@ func projectEnvironment(tx *store.Tx, j Record) (store.Environment, error) {
 	if j.PreviewID != "" {
 		return tx.PreviewEnvironment(j.ProjectID, j.PreviewID)
 	}
+	if j.EnvironmentID != "" {
+		return tx.GetEnvironment(j.ProjectID, j.EnvironmentID)
+	}
 	return tx.ProductionEnvironment(j.ProjectID)
 }
 
 func projectSnapshot(j Record) store.DeploymentSnapshot {
-	hashes := make(map[string]string, len(j.Env))
-	for key, value := range j.Env {
-		hashes[key] = fmt.Sprintf("%x", sha256.Sum256([]byte(value)))
+	hashes := func(inputs map[string]string) map[string]string {
+		out := make(map[string]string, len(inputs))
+		for key, value := range inputs {
+			out[key] = fmt.Sprintf("%x", sha256.Sum256([]byte(value)))
+		}
+		return out
+	}
+	strategy := "standard"
+	if len(j.ComposeConfig) > 0 {
+		strategy = "compose"
 	}
 	return store.DeploymentSnapshot{
-		SourceRevision: j.Commit, SourceRef: j.Branch, SourceArchiveID: j.SourceArchiveID, Strategy: "standard",
+		SourceRevision: j.Commit, SourceRef: j.Branch, SourceArchiveID: j.SourceArchiveID, Strategy: strategy,
 		RootDir: j.RootDir, BuildType: j.BuildType, Port: j.Port, Pipeline: j.Pipeline,
-		TestCommand: j.TestCommand, NoCache: j.NoCache, EnvHashes: hashes,
+		TestCommand: j.TestCommand, NoCache: j.NoCache, EnvHashes: hashes(j.Env), BuildEnvHashes: hashes(j.BuildEnv), Limits: j.EnvironmentLimits,
 	}
 }
 
-func (a *Server) persistProjectIntent(ctx context.Context, j Record, dispatch projectDispatch) error {
+func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch projectDispatch) error {
 	actor := dispatch.actor
 	if actor == "" {
 		actor = "system"
@@ -53,18 +63,82 @@ func (a *Server) persistProjectIntent(ctx context.Context, j Record, dispatch pr
 	trigger := dispatch.trigger
 	if trigger == "" {
 		trigger = "manual"
-		if j.RedeployOf != "" {
+		if job.RedeployOf != "" {
 			trigger = "redeploy"
 		}
 	}
 	var scope activityScope
 	err := a.store.Tx(func(tx *store.Tx) error {
+		j := *job
 		env, err := projectEnvironment(tx, j)
 		if err != nil {
 			return err
 		}
 		if env.State != "enabled" {
 			return store.ErrConflict
+		}
+		strategy, err := readStrategy(tx, j.ProjectID)
+		if err != nil {
+			return err
+		}
+		if strategy.Kind == "compose" {
+			if env.Kind == "preview" {
+				return fmt.Errorf("Compose deployments require a persistent environment")
+			}
+			j.ComposeConfig, err = json.Marshal(strategy.Config)
+			if err != nil {
+				return err
+			}
+		}
+		if env.Kind == "persistent" {
+			j.EnvironmentTarget = env.ID
+			if !env.Production {
+				j.Env = nil
+			} else {
+				j.EnvironmentID = ""
+			}
+			if env.SourceRef != nil && j.SourceArchiveID == "" {
+				j.Branch = *env.SourceRef
+			}
+			inputs, err := tx.EnvironmentInputs(env.ID)
+			if err != nil {
+				return err
+			}
+			if j.Env == nil {
+				j.Env = map[string]string{}
+			}
+			for key, value := range inputs["runtime"] {
+				j.Env[key] = value
+			}
+			j.BuildEnv = inputs["build"]
+			j.EnvironmentSecrets, err = snapshotEnvironmentSecrets(tx, env.ID)
+			if err != nil {
+				return err
+			}
+			j.EnvironmentBindings, err = tx.EnvironmentBindings(env.ID)
+			if err != nil {
+				return err
+			}
+			if err := json.Unmarshal([]byte(env.Limits), &j.EnvironmentLimits); err != nil {
+				return err
+			}
+			if j.RedeployOf != "" {
+				parent, err := tx.GetDeployment(env.ID, j.RedeployOf)
+				if err != nil || parent.ArtifactID == nil || parent.State != "running" && parent.State != "superseded" {
+					return errArtifactMissing
+				}
+				prior, err := tx.Get(j.RedeployOf)
+				if err != nil {
+					return err
+				}
+				if trigger == "rollback" || len(prior.ComposeConfig) > 0 {
+					j.Env, j.BuildEnv, j.EnvironmentLimits = prior.Env, prior.BuildEnv, prior.EnvironmentLimits
+					j.EnvironmentSecrets, j.EnvironmentBindings = prior.EnvironmentSecrets, prior.EnvironmentBindings
+				}
+				j.ComposeConfig, j.Branch, j.Commit = prior.ComposeConfig, prior.Branch, prior.Commit
+			}
+		} else {
+			j.Env = nil
 		}
 		d := store.Deployment{
 			ID: j.ID, ProjectID: j.ProjectID, EnvironmentID: env.ID, TargetConfigVersion: env.Version,
@@ -83,6 +157,7 @@ func (a *Server) persistProjectIntent(ctx context.Context, j Record, dispatch pr
 		if err := tx.Save(j); err != nil {
 			return err
 		}
+		*job = j
 		scope = activityScope{kind: scopeProject, id: j.ProjectID, workspace: env.WorkspaceID}
 		return writeAudit(tx, requestSession(ctx), dispatch.actor, "project."+trigger+".requested", j.ID, "system", scope,
 			map[string]string{"release_id": j.ID, "environment_id": env.ID})
@@ -344,23 +419,23 @@ type readyProjectOutput struct {
 
 type readyProjectOutputs map[string]readyProjectOutput
 
-func (outputs readyProjectOutputs) allows(d Record, project, preview string) bool {
+func (outputs readyProjectOutputs) allows(d Record, project, environment string) bool {
 	o, ok := outputs[d.ID]
 	runtimeID := d.Container
 	if d.StaticDir != "" {
 		runtimeID = d.StaticDir
 	}
-	return ok && o.release == d.ReleaseID && o.project == project && o.preview == preview &&
+	return ok && o.release == d.ReleaseID && o.project == project && o.preview == environment &&
 		runtimeID != "" && o.runtime == runtimeID
 }
 
 func (a *Server) readyProjectOutputs() (readyProjectOutputs, error) {
-	rows, err := a.store.DB.Query(`SELECT o.id,d.id,e.project_id,CASE WHEN e.kind='preview' THEN e.id ELSE '' END,o.runtime_id
+	rows, err := a.store.DB.Query(`SELECT o.id,d.id,e.project_id,CASE WHEN e.production=1 THEN '' ELSE e.id END,o.runtime_id
 		FROM active_environment_deployments a
 		JOIN environment_deployments d ON d.id=a.deployment_id AND d.state='running'
 		JOIN environments e ON e.id=a.environment_id
 		JOIN deployment_outputs o ON o.deployment_id=d.id AND o.health='ready'
-		WHERE (e.production=1 OR e.kind='preview') AND o.runtime_id IS NOT NULL`)
+		WHERE e.state!='archived' AND o.runtime_id IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
