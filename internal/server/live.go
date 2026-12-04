@@ -298,6 +298,7 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		return h, nil, r, ""
 	case "environments":
 		views := []environmentRead{}
+		traffic := x.can(r, "traffic.view")
 		err := a.store.Tx(func(tx *store.Tx) error {
 			envs, err := tx.EnvironmentsForProject(r.ID)
 			if err != nil {
@@ -305,7 +306,7 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 			}
 			for _, env := range envs {
 				if x.environmentAllows(tx, r, env.ID, "project.view") {
-					views = append(views, readEnvironment(env))
+					views = append(views, readEnvironment(env, traffic && x.environmentAllows(tx, r, env.ID, "traffic.view")))
 				}
 			}
 			return nil

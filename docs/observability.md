@@ -6,6 +6,8 @@ Environment history includes request counts by HTTP status class, latency histog
 
 Use **Traffic**, a service's **Resources** tab, or the node's **Host trends** to switch ranges. Live updates use WebSockets; selecting a historical range queries the retained data. CSV and JSON exports use the same scope and permission as the requested environment's Traffic history.
 
+Both export formats omit partial buckets, including the open bucket and buckets still within the two-minute late-sample allowance. The dashboard and metrics query API can still show these buckets as partial.
+
 ## Logs and external export
 
 Runtime log retention is off until a workspace enables it in **Workspace settings → Observability** and sets both a day limit and a byte limit. Existing Docker tails work independently. Retained logs are best-effort, scoped to the environment and deployment, and can be filtered in **Logs → Retained logs**. Very long output is truncated. Known credential values and common credential patterns are redacted, but user-authored stdout may still disclose sensitive data. Runtime logs from deployments with shared service credentials are not archived.

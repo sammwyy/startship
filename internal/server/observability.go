@@ -323,6 +323,7 @@ func (a *Server) queryMetrics(w http.ResponseWriter, r *http.Request, x *access,
 	}
 	now := time.Now().Unix()
 	q, valid := parseMetricRange(r, now)
+	q.CompleteOnly = export
 	format := r.URL.Query().Get("format")
 	if !valid || (format != "" && (format != "json" && format != "csv" || !export)) {
 		reply(w, 400, map[string]string{"error": "Invalid metric range, series, step or format", "code": "invalid_metric_query"})

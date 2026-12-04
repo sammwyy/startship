@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { useProject } from "../../layouts/ProjectLayout";
@@ -27,12 +27,15 @@ interface Stream {
 function RetainedLogs({
   project,
   environment,
+  modeControl,
 }: {
   project: string;
   environment: string;
+  modeControl: ReactNode;
 }) {
   const path = `projects/${project}/environments/${environment}`;
   const filterId = useId();
+  const streamId = useId();
   const [deployment, setDeployment] = useState("");
   const [cursor, setCursor] = useState("");
   const [page, setPage] = useState("");
@@ -85,6 +88,8 @@ function RetainedLogs({
   const selected = deployments.data?.deployments.find(
     (d) => d.id === deployment,
   );
+  const streamLabel = (s: Stream) =>
+    `${s.output} · ${s.source} · ${s.deployment_id.slice(0, 8)}`;
   function filter(id: string) {
     setDeployment(id);
     setPage("");
@@ -93,7 +98,8 @@ function RetainedLogs({
   }
   return (
     <>
-      <div className="logs-toolbar">
+      <div className="logs-toolbar logs-filters">
+        {modeControl}
         <Popover
           id={filterId}
           label="Filter by deployment"
@@ -126,43 +132,47 @@ function RetainedLogs({
             </button>
           ))}
         </Popover>
-        {selected && (
-          <span className="small muted">
-            Deployment {selected.id.slice(0, 8)} · {selected.state}
-          </span>
-        )}
+        <Popover
+          id={streamId}
+          label="Filter by stream"
+          trigger={stream ? streamLabel(stream) : "Latest entries"}
+          menuRole="listbox"
+        >
+          <button
+            role="option"
+            aria-selected={!stream}
+            popoverTarget={streamId}
+            popoverTargetAction="hide"
+            onClick={() => setStream(undefined)}
+          >
+            Latest entries
+          </button>
+          {streams.data?.streams.map((s) => (
+            <button
+              role="option"
+              key={s.id}
+              aria-selected={stream?.id === s.id}
+              popoverTarget={streamId}
+              popoverTargetAction="hide"
+              onClick={() => {
+                setStream(s);
+                setCursor("");
+              }}
+            >
+              {streamLabel(s)}
+            </button>
+          ))}
+          {streams.data?.next_cursor && (
+            <button
+              className="button"
+              onClick={() => setPage(streams.data!.next_cursor!)}
+            >
+              More streams
+            </button>
+          )}
+        </Popover>
       </div>
       <ErrorMessage error={deployments.error || streams.error} />
-      <div className="logs-toolbar" aria-label="Retained streams">
-        <button
-          className="button"
-          aria-pressed={!stream}
-          onClick={() => setStream(undefined)}
-        >
-          Latest entries
-        </button>
-        {streams.data?.streams.map((s) => (
-          <button
-            className="button"
-            key={s.id}
-            aria-pressed={stream?.id === s.id}
-            onClick={() => {
-              setStream(s);
-              setCursor("");
-            }}
-          >
-            {s.output} · {s.source} · {s.deployment_id.slice(0, 8)}
-          </button>
-        ))}
-        {streams.data?.next_cursor && (
-          <button
-            className="button"
-            onClick={() => setPage(streams.data!.next_cursor!)}
-          >
-            More streams
-          </button>
-        )}
-      </div>
       <LogPanel
         log={content}
         title={stream ? `${stream.output} · retained` : "Retained output"}
@@ -189,36 +199,30 @@ export function LogsView() {
   const [retained, setRetained] = useState(false);
   const active = containers.find((c) => c.id === containerId) ?? containers[0];
   const log = useRuntimeLog(retained ? undefined : active?.id);
+  const modeControl = environment && (
+    <div className="traffic-window" role="group" aria-label="Log view">
+      <button aria-pressed={!retained} onClick={() => setRetained(false)}>
+        Runtime tail
+      </button>
+      <button aria-pressed={retained} onClick={() => setRetained(true)}>
+        Retained logs
+      </button>
+    </div>
+  );
   return (
     <div className="logs-view">
       <ProjectHeading title="Logs" />
-      {environment && (
-        <div className="logs-toolbar" role="group" aria-label="Log view">
-          <button
-            aria-pressed={!retained}
-            className="button"
-            onClick={() => setRetained(false)}
-          >
-            Runtime tail
-          </button>
-          <button
-            aria-pressed={retained}
-            className="button"
-            onClick={() => setRetained(true)}
-          >
-            Retained logs
-          </button>
-        </div>
-      )}
       {retained && environment ? (
         <RetainedLogs
           key={environment.id}
           project={project.id}
           environment={environment.id}
+          modeControl={modeControl}
         />
       ) : active ? (
         <>
-          <div className="logs-toolbar">
+          <div className="logs-toolbar logs-filters">
+            {modeControl}
             <label className="runtime-selector">
               Container
               <select
@@ -245,9 +249,14 @@ export function LogsView() {
           />
         </>
       ) : (
-        <Empty title="No containers yet">
-          <p>Deploy the project to see its runtime logs here.</p>
-        </Empty>
+        <>
+          {modeControl && (
+            <div className="logs-toolbar logs-filters">{modeControl}</div>
+          )}
+          <Empty title="No containers yet">
+            <p>Deploy the project to see its runtime logs here.</p>
+          </Empty>
+        </>
       )}
     </div>
   );

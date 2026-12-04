@@ -172,6 +172,7 @@ it.each([
     expect(screen.getByRole("main")).toHaveClass("project-main");
     await act(async () => resolve(project));
     expect(await screen.findByText("Project ready")).toBeVisible();
+    expect(within(nav).queryByRole("link", { name: "Traffic" })).toBeNull();
     expect(within(nav).getByText("Production API")).toBeVisible();
     expect(
       within(nav).getByRole("link", { name: "All projects" }),

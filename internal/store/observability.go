@@ -286,9 +286,10 @@ func (tx *Tx) writeMetricBucket(id int64, key bucketKey, a metrics.Aggregate, st
 }
 
 type MetricRange struct {
-	From, To int64
-	Step     int
-	Series   string
+	From, To     int64
+	Step         int
+	Series       string
+	CompleteOnly bool
 }
 
 type MetricPoint struct {
@@ -312,12 +313,17 @@ func (tx *Tx) Metrics(scope metrics.Scope, q MetricRange, now int64) ([]MetricPo
 	if days == 0 {
 		return result, nil
 	}
+	completeBefore := metrics.Align(now-allowedMetricSkew, q.Step)
+	end := q.To
+	if q.CompleteOnly {
+		end = min(end, completeBefore)
+	}
 	rows, err := tx.Query(`SELECT r.start_at,s.metric,s.labels,r.n,r.sum,r.min,r.max,r.histogram
 		FROM metric_series s JOIN metric_rollups r ON r.series_id=s.id
 		WHERE s.scope_kind=? AND s.scope_id=? AND s.workspace_id IS NULLIF(?,'') AND r.resolution_s=?
 		AND r.start_at>=? AND r.start_at<? AND (?='' OR s.metric=?)
 		ORDER BY r.start_at,s.metric,s.labels_key LIMIT 15000`,
-		scope.Kind, scope.ID, scope.Workspace, q.Step, max(q.From, metrics.Align(now-int64(days)*86400, q.Step)+int64(q.Step)), q.To, q.Series, q.Series)
+		scope.Kind, scope.ID, scope.Workspace, q.Step, max(q.From, metrics.Align(now-int64(days)*86400, q.Step)+int64(q.Step)), end, q.Series, q.Series)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +335,7 @@ func (tx *Tx) Metrics(scope metrics.Scope, q MetricRange, now int64) ([]MetricPo
 		if err := rows.Scan(&point.At, &point.Metric, &labels, &point.N, &point.Sum, &point.Min, &point.Max, &histogram); err != nil {
 			return nil, err
 		}
-		point.Partial = point.At >= metrics.Align(now-allowedMetricSkew, q.Step)
+		point.Partial = point.At >= completeBefore
 		point.Labels = json.RawMessage(labels)
 		if len(histogram) > 0 {
 			if err := json.Unmarshal(histogram, &point.Histogram); err != nil {

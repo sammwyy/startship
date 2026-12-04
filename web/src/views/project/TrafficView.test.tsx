@@ -3,7 +3,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { Traffic } from "../../services/types";
 import { ObservabilityHistory } from "../../components/ObservabilityHistory";
-import { TrafficContent } from "./TrafficView";
+import { TrafficContent, TrafficView } from "./TrafficView";
+import { useProject } from "../../layouts/ProjectLayout";
+
+vi.mock("../../layouts/ProjectLayout", () => ({ useProject: vi.fn() }));
+vi.mock("../../components/ProjectHeading", () => ({
+  ProjectHeading: () => <h1>Traffic</h1>,
+}));
 function fixture(): Traffic {
   return {
     total: {
@@ -44,6 +50,33 @@ function fixture(): Traffic {
   };
 }
 describe("traffic dashboard", () => {
+  it("shows a no-access state without a metrics query, range selector or export", () => {
+    vi.mocked(useProject).mockReturnValue({
+      project: { id: "p", permissions: ["traffic.view"] },
+      environment: { id: "e", traffic_view: false },
+    } as ReturnType<typeof useProject>);
+    const fetch = vi.spyOn(window, "fetch");
+    try {
+      render(<TrafficView />);
+      expect(screen.getByText("No access to traffic")).toBeVisible();
+      expect(screen.queryByRole("group", { name: /time range/i })).toBeNull();
+      expect(screen.queryByText(/Export|Disconnected/)).toBeNull();
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it("keeps older successes visible when the most recent six requests failed", () => {
+    const data = fixture();
+    data.recent = [
+      ...Array.from({ length: 6 }, () => ({ ...data.recent[0], status: 404 })),
+      { ...data.recent[0], status: 200 },
+    ];
+    render(<TrafficContent data={data} />);
+    expect(screen.getAllByText("404")).toHaveLength(6);
+    expect(screen.getByText("200")).toBeVisible();
+  });
   it("renders real Docker byte fields and safely displays route text", () => {
     const { container } = render(<TrafficContent data={fixture()} />);
     expect(screen.getByText("48.0 MiB / 512.0 MiB")).toBeInTheDocument();
@@ -110,10 +143,25 @@ describe("traffic dashboard", () => {
       expect(fetch.mock.calls[0][0]).toMatch(
         /\/api\/projects\/p\/environments\/e\/metrics\?.*step=3600/,
       );
-      expect(screen.getByRole("link", { name: "Export CSV" })).toHaveAttribute(
-        "href",
-        expect.stringContaining("step=3600&format=csv"),
+      expect(screen.getByText("Latest bucket")).toBeVisible();
+      expect(
+        screen
+          .getByRole("img", { name: "Requests trend" })
+          .querySelector(".observability-sample"),
+      ).toBeVisible();
+      fetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "Export forbidden" }), {
+          status: 403,
+        }),
       );
+      fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Export forbidden",
+      );
+      expect(fetch.mock.calls[1][0]).toMatch(
+        /metrics\/export\?.*step=3600&format=csv/,
+      );
+      expect(screen.getByRole("img", { name: "Requests trend" })).toBeVisible();
     } finally {
       fetch.mockRestore();
     }

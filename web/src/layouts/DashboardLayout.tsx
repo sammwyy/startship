@@ -67,6 +67,10 @@ export function DashboardLayout() {
     ...queries.project(projectId || ""),
     enabled: !!projectId,
   });
+  const { data: environments } = useQuery({
+    ...queries.environments(projectId || ""),
+    enabled: !!projectId && !!project && can("traffic.view", project),
+  });
   useLiveSubscription(
     projectId ? { topic: "project", project_id: projectId } : null,
   );
@@ -298,7 +302,13 @@ export function DashboardLayout() {
                   {section === "domains" && (
                     <div className="sidebar-caption">Configuration</div>
                   )}
-                  {navLink(`/project/${projectId}/${section}`, label, icon)}
+                  {(section !== "traffic" ||
+                    (project &&
+                      can("traffic.view", project) &&
+                      environments?.some(
+                        (environment) => environment.traffic_view,
+                      ))) &&
+                    navLink(`/project/${projectId}/${section}`, label, icon)}
                 </Fragment>
               ))}
             </>

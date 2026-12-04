@@ -39,8 +39,9 @@ func (tx *Tx) LogTail(workspace, env, deployment string, now time.Time) ([]TailE
 	if p.LogDays == 0 || p.LogBytes == 0 {
 		return []TailEntry{}, nil
 	}
-	rows, err := tx.Query(`SELECT c.stream_id,s.deployment_id,s.logical_key,c.sequence,c.last_at_ms,c.payload,c.truncated
+	rows, err := tx.Query(`SELECT c.stream_id,s.deployment_id,COALESCE(NULLIF(s.logical_key,'.'),NULLIF(json_extract(o.body,'$.name'),''),'Container'),c.sequence,c.last_at_ms,c.payload,c.truncated
 		FROM log_chunks c JOIN log_streams s ON s.id=c.stream_id
+		LEFT JOIN records o ON o.id=s.id AND o.kind='deployments'
 		WHERE s.workspace_id=? AND s.environment_id=? AND (?='' OR s.deployment_id=?) AND c.last_at_ms>=?
 		ORDER BY c.last_at_ms DESC,c.stream_id DESC LIMIT 8`, workspace, env, deployment, deployment,
 		now.Add(-time.Duration(p.LogDays)*24*time.Hour).UnixMilli())
@@ -145,8 +146,9 @@ func (tx *Tx) LogStreams(workspace, env, deployment, after string, now time.Time
 		return nil, err
 	}
 	rows, err := tx.Query(`SELECT * FROM (
-		SELECT s.id,s.environment_id,s.deployment_id,s.source,s.logical_key,s.created_at
-		FROM log_streams s WHERE s.workspace_id=? AND s.environment_id=? AND s.id>? AND (?='' OR s.deployment_id=?)
+		SELECT s.id,s.environment_id,s.deployment_id,s.source,COALESCE(NULLIF(s.logical_key,'.'),NULLIF(json_extract(o.body,'$.name'),''),'Container'),s.created_at
+		FROM log_streams s LEFT JOIN records o ON o.id=s.id AND o.kind='deployments'
+		WHERE s.workspace_id=? AND s.environment_id=? AND s.id>? AND (?='' OR s.deployment_id=?)
 		AND ?>0 AND ?>0
 		AND EXISTS (SELECT 1 FROM log_chunks c WHERE c.stream_id=s.id AND c.last_at_ms>=?)
 		UNION ALL

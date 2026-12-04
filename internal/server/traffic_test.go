@@ -100,6 +100,11 @@ func TestTrafficProxyAndOwnership(t *testing.T) {
 		if data.Total.Requests != 4 || data.Total.Errors != 2 || data.Total.ClientErrors != 1 || len(data.Buckets) != 60 || len(data.Recent) != 4 {
 			t.Fatalf("wrong aggregation: %s", w.Body.String())
 		}
+		for i, status := range []int{502, 404, 503, 200} {
+			if data.Recent[i].Status != status {
+				t.Fatalf("recent request %d: got %d, want %d", i, data.Recent[i].Status, status)
+			}
+		}
 		if strings.Contains(w.Body.String(), "never-store-this") || strings.Contains(w.Body.String(), "/unavailable") {
 			t.Fatal("raw request URL leaked")
 		}

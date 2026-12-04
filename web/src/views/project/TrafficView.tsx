@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   useLiveStatus,
   useLiveSubscription,
@@ -10,7 +9,7 @@ import { request } from "../../services/api";
 import type { Traffic } from "../../services/types";
 import { ProjectHeading } from "../../components/ProjectHeading";
 import { Icon } from "../../components/Icon";
-import { ErrorMessage, Loading } from "../../components/ui";
+import { Empty, ErrorMessage, Loading } from "../../components/ui";
 import { ObservabilityHistory } from "../../components/ObservabilityHistory";
 import {
   TrafficBars,
@@ -61,17 +60,17 @@ export function TrafficContent({ data }: { data: Traffic }) {
   const resourceNote =
     notes[data.resource_status] ||
     `Sampled ${trafficTime(data.sampled_at)} · CPU: 100% = one core`;
-  const latest = data.recent.slice(0, 6);
+  const latest = data.recent;
   return (
     <>
       <div className="traffic-summary">
-        <Metric label="Requests" value={trafficNumber(count)}>
+        <Metric label="Requests in this window" value={trafficNumber(count)}>
           {count
             ? "Through your project’s router"
             : "Waiting for the first request"}
         </Metric>
         <Metric
-          label="Server errors"
+          label="Server errors in this window"
           value={trafficNumber(total.errors)}
           unit={
             <span className="traffic-rate">
@@ -83,14 +82,14 @@ export function TrafficContent({ data }: { data: Traffic }) {
           HTTP 5xx · {trafficNumber(total.client_errors)} client errors (4xx)
         </Metric>
         <Metric
-          label="Avg. response time"
+          label="Window avg. response time"
           value={count ? trafficMS(total.average_ms) : "—"}
           unit={count ? "ms" : ""}
         >
           Router → complete response
         </Metric>
         <Metric
-          label="Container memory"
+          label="Latest container memory"
           value={resourceOK ? trafficMemory(memory).split(" ")[0] : "—"}
           unit={resourceOK ? trafficMemory(memory).split(" ")[1] : ""}
         >
@@ -222,7 +221,7 @@ export function TrafficContent({ data }: { data: Traffic }) {
               <h2>Recent requests</h2>
               <span>Matched route only · no query strings or client data</span>
             </div>
-            <span className="traffic-unit">LATEST {latest.length}</span>
+            <span className="traffic-unit">{latest.length} shown</span>
           </div>
           <div className="traffic-table-wrap">
             <table>
@@ -273,37 +272,63 @@ export function TrafficContent({ data }: { data: Traffic }) {
     </>
   );
 }
-export function TrafficView() {
-  const { project, environment } = useProject(),
-    [windowSeconds, setWindow] = useState(300);
-  const production = !environment || environment.production;
-  const liveError = useLiveSubscription(
-    production
-      ? {
-          topic: "traffic",
-          project_id: project.id,
-          window: windowSeconds,
-        }
-      : null,
-  );
+function LiveTraffic({
+  projectId,
+  windowSeconds,
+}: {
+  projectId: string;
+  windowSeconds: number;
+}) {
+  const liveError = useLiveSubscription({
+    topic: "traffic",
+    project_id: projectId,
+    window: windowSeconds,
+  });
   const liveStatus = useLiveStatus();
   const query = useQuery({
-    queryKey: ["traffic", project.id, windowSeconds],
+    queryKey: ["traffic", projectId, windowSeconds],
     queryFn: ({ signal }) =>
       request<Traffic>(
-        `projects/${project.id}/traffic?window=${windowSeconds}`,
+        `projects/${projectId}/traffic?window=${windowSeconds}`,
         undefined,
         "GET",
         signal,
       ),
-    enabled: production,
   });
-  const offline = query.isError || liveError || liveStatus !== "connected";
+  return (
+    <section className="traffic-page">
+      {query.data && !liveError && liveStatus !== "connected" && (
+        <p className="small muted" role="status">
+          Showing the last received sample. Reconnecting…
+        </p>
+      )}
+      <ErrorMessage error={query.error || liveError} />
+      {query.data ? (
+        <TrafficContent data={query.data} />
+      ) : query.isPending ? (
+        <Loading layout="stats" label="Loading traffic…" />
+      ) : null}
+      <div className="traffic-footnote">
+        <span>
+          <Icon name="lock" />
+          No agents. No SDKs. Nothing to configure.
+        </span>
+        <span>Last hour · in memory · resets on restart</span>
+      </div>
+    </section>
+  );
+}
+
+export function TrafficView() {
+  const { project, environment, environmentsPending } = useProject();
   return (
     <>
       <ProjectHeading title="Traffic" />
-      {environment && (
+      {environmentsPending ? (
+        <Loading label="Loading traffic access…" />
+      ) : environment?.traffic_view ? (
         <ObservabilityHistory
+          key={environment.id}
           kind="traffic"
           path={`projects/${project.id}/environments/${environment.id}/metrics`}
           subscription={{
@@ -311,52 +336,20 @@ export function TrafficView() {
             project_id: project.id,
             environment_id: environment.id,
           }}
+          renderLive={
+            environment.production
+              ? (seconds) => (
+                  <LiveTraffic projectId={project.id} windowSeconds={seconds} />
+                )
+              : undefined
+          }
         />
-      )}
-      {production && (
-        <section className="traffic-page">
-          <div className="traffic-toolbar">
-            <div>
-              {(offline || query.isFetching) && (
-                <span className={`traffic-live${offline ? " offline" : ""}`}>
-                  {query.isError || liveError
-                    ? "Disconnected"
-                    : query.isFetching
-                      ? "Updating…"
-                      : "Reconnecting…"}
-                </span>
-              )}
-            </div>
-            <div className="traffic-window" aria-label="Traffic time range">
-              {[
-                [300, "5 minutes"],
-                [900, "15 minutes"],
-                [3600, "1 hour"],
-              ].map(([value, label]) => (
-                <button
-                  key={value}
-                  aria-pressed={windowSeconds === value}
-                  onClick={() => setWindow(Number(value))}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <ErrorMessage error={query.error} />
-          {query.data ? (
-            <TrafficContent data={query.data} />
-          ) : query.isPending ? (
-            <Loading layout="stats" label="Loading traffic…" />
-          ) : null}
-          <div className="traffic-footnote">
-            <span>
-              <Icon name="lock" />
-              No agents. No SDKs. Nothing to configure.
-            </span>
-            <span>Last hour · in memory · resets on restart</span>
-          </div>
-        </section>
+      ) : (
+        <Empty title="No access to traffic">
+          <p>
+            You do not have permission to view traffic for this environment.
+          </p>
+        </Empty>
       )}
     </>
   );

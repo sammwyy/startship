@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLiveFeed } from "../providers/LiveProvider";
-import { request } from "../services/api";
+import { download, request } from "../services/api";
 import type { LiveSubscription } from "../services/live";
 import { ErrorMessage, Loading } from "./ui";
 import { trafficMemory, trafficMS, trafficNumber } from "./TrafficCharts";
@@ -33,6 +33,11 @@ const ranges = [
   { label: "24 hours", seconds: 86400, step: 60 },
   { label: "7 days", seconds: 604800, step: 3600 },
   { label: "30 days", seconds: 2592000, step: 3600 },
+];
+const liveWindows = [
+  { label: "Live · 5m", seconds: 300, step: 60 },
+  { label: "Live · 15m", seconds: 900, step: 60 },
+  { label: "Live · 1h", seconds: 3600, step: 60 },
 ];
 
 const requestCharts = [
@@ -82,64 +87,82 @@ function MetricPlot({
         ] as const,
     )
     .sort((a, b) => a[0] - b[0]);
-  const high = Math.max(1, ...values.map(([, n]) => n));
+  const high = Math.max(
+    title.metric === "http.requests" ? 2 : 1,
+    ...values.map(([, n]) => n),
+  );
   const x = (at: number) =>
-    ((at - history.from) / (history.to - history.from)) * 100;
-  const y = (n: number) => 37 - (n / high) * 32;
+    Math.min(
+      98,
+      Math.max(2, ((at - history.from) / (history.to - history.from)) * 100),
+    );
+  const y = (n: number) => 90 - (n / high) * 80;
   const line = values
     .map(
       ([at, n], i) =>
         `${i && at - values[i - 1][0] === history.step ? "L" : "M"}${x(at)} ${y(n)}`,
     )
     .join(" ");
-  const last = values.at(-1)?.[1];
+  const latest = values.at(-1);
+  const partial = latest && buckets.get(latest[0])?.partial;
   return (
     <div className="observability-plot">
       <div className="observability-plot-head">
         <h3>{title.label}</h3>
-        <strong>{last === undefined ? "—" : title.format(last)}</strong>
+        {latest && (
+          <span className="observability-latest">
+            Latest bucket{partial ? " (partial)" : ""}{" "}
+            <strong>{title.format(latest[1])}</strong>
+          </span>
+        )}
       </div>
       {values.length ? (
-        <svg
+        <div
+          className="observability-chart"
           role="img"
           aria-label={`${title.label} trend`}
-          viewBox="0 0 100 40"
-          preserveAspectRatio="none"
         >
-          <path
-            className="observability-gridline"
-            d="M0 5 H100 M0 21 H100 M0 37 H100"
-          />
-          <path className="observability-line" d={line} />
-          {values.map(([at, n]) => (
-            <line
-              key={at}
-              className={
-                buckets.get(at)?.partial
-                  ? "observability-partial"
-                  : "observability-sample"
-              }
-              x1={x(at)}
-              x2={x(at)}
-              y1={y(n)}
-              y2={y(n) + 0.5}
-            />
-          ))}
-          {history.deployments?.map((d) => (
-            <line
-              key={d.deployment_id}
-              className={`observability-marker ${d.state === "failed" ? "failed" : ""}`}
-              x1={x(d.at)}
-              x2={x(d.at)}
-              y1="4"
-              y2="37"
+          <div className="observability-scale" aria-hidden="true">
+            {[high, high / 2, 0].map((n) => (
+              <span key={n}>{title.format(n)}</span>
+            ))}
+          </div>
+          <div className="observability-series">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
             >
-              <title>
-                {d.state} · {new Date(d.at * 1000).toLocaleString()}
-              </title>
-            </line>
-          ))}
-        </svg>
+              <path
+                className="observability-gridline"
+                d="M0 10 H100 M0 50 H100 M0 90 H100"
+              />
+              <path className="observability-line" d={line} />
+              {history.deployments?.map((d) => (
+                <line
+                  key={d.deployment_id}
+                  className={`observability-marker ${d.state === "failed" ? "failed" : ""}`}
+                  x1={x(d.at)}
+                  x2={x(d.at)}
+                  y1="10"
+                  y2="90"
+                >
+                  <title>
+                    {d.state} · {new Date(d.at * 1000).toLocaleString()}
+                  </title>
+                </line>
+              ))}
+            </svg>
+            {values.map(([at, n]) => (
+              <span
+                key={at}
+                className={`observability-sample${buckets.get(at)?.partial ? " partial" : ""}`}
+                style={{ left: `${x(at)}%`, top: `${y(n)}%` }}
+                title={`${new Date(at * 1000).toLocaleString()} · ${title.format(n)}${buckets.get(at)?.partial ? " (partial)" : ""}`}
+              />
+            ))}
+          </div>
+        </div>
       ) : (
         <p className="observability-no-samples">No samples in this range</p>
       )}
@@ -151,29 +174,52 @@ export function ObservabilityHistory({
   path,
   subscription,
   kind,
+  renderLive,
 }: {
   path: string;
   subscription: Extract<LiveSubscription, { topic: "metrics" }>;
   kind: "traffic" | "service" | "node";
+  renderLive?: (seconds: number) => ReactNode;
 }) {
   const [range, selectRange] = useState({ index: 0, to: 0 });
-  const selected = ranges[range.index];
+  const [exportError, setExportError] = useState<unknown>(null);
+  const [exporting, setExporting] = useState(false);
+  const options = renderLive ? [...liveWindows, ...ranges.slice(1)] : ranges;
+  const selected = options[range.index];
+  const isLive = range.index < (renderLive ? liveWindows.length : 1);
+  const showRollups = !isLive || !renderLive;
   const to = range.to || Math.ceil(Date.now() / 1000 / 60) * 60;
   const params = new URLSearchParams({
     from: String(to - (selected.seconds || 600)),
     to: String(to),
     step: String(selected.step),
   });
-  const live = useLiveFeed<History>(subscription);
+  const live = useLiveFeed<History>(
+    showRollups && isLive ? subscription : null,
+  );
   const query = useQuery({
     queryKey: ["observability", path, range],
     queryFn: ({ signal }) =>
       request<History>(`${path}?${params}`, undefined, "GET", signal),
-    enabled: range.index !== 0,
+    enabled: !isLive,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const history = range.index === 0 ? live.data : query.data;
+  const history = isLive ? live.data : query.data;
+  async function exportHistory(format: "csv" | "json") {
+    setExportError(null);
+    setExporting(true);
+    try {
+      await download(
+        `${path}/export?${params}&format=${format}`,
+        `metrics.${format}`,
+      );
+    } catch (error) {
+      setExportError(error);
+    } finally {
+      setExporting(false);
+    }
+  }
   const charts =
     kind === "traffic"
       ? requestCharts
@@ -199,8 +245,9 @@ export function ObservabilityHistory({
                 : "Resource usage"}
           </h2>
           <p>
-            Stored rollups · {selected.step === 60 ? "minute" : "hourly"}{" "}
-            buckets{range.index === 0 ? " · last 10 minutes" : ""}
+            {showRollups
+              ? `Stored rollups · ${selected.step === 60 ? "minute" : "hourly"} buckets${isLive ? " · last 10 minutes" : ""}`
+              : "Live totals for the selected window"}
           </p>
         </div>
         <div
@@ -208,7 +255,7 @@ export function ObservabilityHistory({
           role="group"
           aria-label="History time range"
         >
-          {ranges.map((option, index) => (
+          {options.map((option, index) => (
             <button
               key={option.label}
               aria-pressed={range.index === index}
@@ -224,13 +271,14 @@ export function ObservabilityHistory({
           ))}
         </div>
       </div>
-      <ErrorMessage error={range.index === 0 ? live.error : query.error} />
-      {range.index === 0 && history && live.status !== "connected" && (
+      {!showRollups && renderLive?.(selected.seconds)}
+      <ErrorMessage error={isLive ? live.error : query.error} />
+      {isLive && history && live.status !== "connected" && (
         <p className="small muted" role="status">
           Showing the last received sample. Reconnecting…
         </p>
       )}
-      {range.index !== 0 && query.isPending ? (
+      {!isLive && query.isPending ? (
         <Loading label="Loading metrics history…" />
       ) : null}
       {history ? (
@@ -270,24 +318,26 @@ export function ObservabilityHistory({
             </p>
           )}
         </>
-      ) : range.index === 0 && !live.error ? (
+      ) : showRollups && isLive && !live.error ? (
         <p className="observability-no-samples">Waiting for metric history.</p>
       ) : null}
       {kind === "traffic" && (
-        <div className="observability-exports">
-          <a
-            className="button"
-            href={`/api/${path}/export?${params}&format=csv`}
-          >
-            Export CSV
-          </a>
-          <a
-            className="button"
-            href={`/api/${path}/export?${params}&format=json`}
-          >
-            Export JSON
-          </a>
-        </div>
+        <>
+          <div className="observability-exports">
+            {(["csv", "json"] as const).map((format) => (
+              <button
+                key={format}
+                className="button"
+                disabled={exporting}
+                onClick={() => void exportHistory(format)}
+              >
+                Export {format.toUpperCase()}
+              </button>
+            ))}
+            <span className="small muted">Completed buckets only</span>
+          </div>
+          <ErrorMessage error={exportError} />
+        </>
       )}
     </section>
   );

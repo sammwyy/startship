@@ -287,6 +287,7 @@ export interface DeploymentEnvironment {
   kind: "persistent" | "preview";
   name: string;
   production: boolean;
+  traffic_view: boolean;
   ref_kind: "default" | "branch" | "tag";
   source_ref?: string;
   auto_deploy: boolean;

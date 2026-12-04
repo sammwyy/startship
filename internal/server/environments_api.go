@@ -29,13 +29,14 @@ type environmentRead struct {
 	CreatedAt   int64                   `json:"created_at"`
 	ExpiresAt   *int64                  `json:"expires_at"`
 	Limits      store.EnvironmentLimits `json:"limits"`
+	TrafficView bool                    `json:"traffic_view"`
 }
 
-func readEnvironment(e store.Environment) environmentRead {
+func readEnvironment(e store.Environment, trafficView bool) environmentRead {
 	var limits store.EnvironmentLimits
 	_ = json.Unmarshal([]byte(e.Limits), &limits)
 	return environmentRead{e.ID, e.ProjectID, e.WorkspaceID, e.Name, e.Kind, e.Production, e.AutoDeploy,
-		e.RefKind, e.SourceRef, e.Version, e.State, e.CreatedAt, e.ExpiresAt, limits}
+		e.RefKind, e.SourceRef, e.Version, e.State, e.CreatedAt, e.ExpiresAt, limits, trafficView}
 }
 
 type outputRead struct {
@@ -155,6 +156,7 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 	}
 	var result any
 	var badRequest error
+	traffic := x.can(project, "traffic.view")
 	err := a.store.Tx(func(tx *store.Tx) error {
 		current, err := tx.Get(project.ID)
 		if err != nil {
@@ -171,7 +173,7 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 			views := make([]environmentRead, 0, len(envs))
 			for _, e := range envs {
 				if x.environmentAllows(tx, project, e.ID, "project.view") {
-					views = append(views, readEnvironment(e))
+					views = append(views, readEnvironment(e, traffic && x.environmentAllows(tx, project, e.ID, "traffic.view")))
 				}
 			}
 			result = views
@@ -188,7 +190,7 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 			return sql.ErrNoRows
 		}
 		if len(path) == 1 {
-			result = readEnvironment(env)
+			result = readEnvironment(env, traffic && x.environmentAllows(tx, project, env.ID, "traffic.view"))
 			return nil
 		}
 		active, err := tx.ActiveDeployment(env.ID)
