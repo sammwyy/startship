@@ -163,7 +163,7 @@ export interface Project extends Workspace {
   git_url?: string;
   source_archive?: string;
   github?: {
-    installation_id: number;
+    integration_id: string;
     repository_id: number;
     repository: string;
   };
@@ -185,20 +185,51 @@ export interface Project extends Workspace {
   env?: Record<string, string>;
   active_deployment?: string;
 }
-export interface GitHubConnection {
-  connected: boolean;
-  accounts?: string[];
-  slug?: string;
-  install_url?: string;
+export interface GitHubIntegration {
+  id: string;
+  workspace_id: string;
+  installation_id: number;
+  account_id: number;
+  account_login: string;
+  account_type: string;
+  status: "active" | "suspended" | "revoked" | "permissions" | "disconnected";
+  verified_at?: number;
+  connected_at: number;
+  connected_actor: string;
+  repository_selection?: string;
+  repositories: number;
+  unavailable_repositories: number;
+  projects: number;
   manage_url?: string;
+  remediation?: string;
+}
+export interface GitHubIntegrations {
+  integrations: GitHubIntegration[];
+  can_manage: boolean;
+  configured: boolean;
 }
 export interface GitHubRepository {
-  id: number;
+  integration_id: string;
+  repository_id: number;
   full_name: string;
   default_branch: string;
   private: boolean;
-  installation_id: number;
-  account: string;
+  available: boolean;
+  verified_at?: number;
+}
+export interface GitHubAppSettings {
+  configured: boolean;
+  app_id?: number;
+  slug?: string;
+  client_id?: string;
+  has_client_secret: boolean;
+  updated_at?: number;
+  integrations: number;
+  webhook_url: string;
+  callback_url: string;
+  settings_url?: string;
+  permissions: string[];
+  events: string[];
 }
 export interface Container {
   pipeline?: Pipeline;

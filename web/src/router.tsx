@@ -76,6 +76,13 @@ export const router = createHashRouter([
                 }),
               },
               {
+                path: "github",
+                lazy: async () => ({
+                  Component: (await import("./views/GitHubAppView"))
+                    .GitHubAppView,
+                }),
+              },
+              {
                 path: "migrations",
                 lazy: async () => ({
                   Component: (await import("./views/MigrationsView"))
@@ -115,6 +122,13 @@ export const router = createHashRouter([
             lazy: async () => ({
               Component: (await import("./views/workspace/WorkspaceMapView"))
                 .WorkspaceMapView,
+            }),
+          },
+          {
+            path: "workspace/:workspaceId/integrations",
+            lazy: async () => ({
+              Component: (await import("./views/WorkspaceIntegrationsView"))
+                .WorkspaceIntegrationsView,
             }),
           },
           {

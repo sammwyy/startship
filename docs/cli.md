@@ -86,22 +86,43 @@ Deployment history defaults to Production. Select another environment by name or
 
 ### GitHub repositories and webhook filters
 
-Use an HTTP login session (`startship login https://deploy.example.com`), not the
-admin socket or a personal access token, to connect your GitHub account.
+GitHub access belongs to a workspace, not to the person who connected it. A
+Platform Admin registers one GitHub App for the whole instance; each workspace
+then connects its own App installations. Connected installations, project
+sources and webhook deploys keep working after the person who connected them
+leaves the workspace or is deleted.
 
 ```sh
-startship github connect                  # Open the printed setup link
-startship github connect --org my-org     # Optional: register the App with an organization
-startship github list                     # Show the connected App and install URL
-startship github install                  # Print the install URL again
-startship github repos                    # Find authorized repository and installation IDs
-startship projects source website '{"github":{"installation_id":12,"repository_id":34,"repository":"my-org/website"},"branch":"main"}'
+# Platform Admin: register the instance GitHub App (secrets are read from files)
+startship github app                      # Show registration, webhook and callback URLs
+startship github app set '{"app_id":123,"slug":"my-startship","client_id":"Iv1.abc"}' \
+  --private-key-file app.pem --webhook-secret-file webhook.txt --client-secret-file client.txt
+startship github app test                 # Verify the App credentials against GitHub
+
+# Workspace managers (integrations.manage)
+startship integrations github connect acme   # Open the printed link and wait for the installation
+startship integrations github list acme      # Status, account and repository access
+startship integrations github refresh acme INTEGRATION
+startship integrations github disconnect acme INTEGRATION --yes
+
+# Project source (project.source)
+startship projects source repos website      # Repositories available to the project's workspace
+startship projects source website '{"github":{"integration_id":"INTEGRATION","repository_id":34,"repository":"my-org/website"},"branch":"main"}'
 startship projects update website '{"webhook_filters":{"branches":["main","feature/**"],"include_paths":["src/**"],"exclude_paths":["src/docs/**"],"skip_markers":["[skip ci]","[ci skip]"]}}'
 ```
 
-Switch back to a manual source with `projects source ID` and a JSON object
-containing `"github":null` and a `git_url`. `startship github disconnect` removes
-the Startship connection; it doesn't uninstall the App on GitHub.
+GitHub sends every event to the single `/api/webhooks/github/app` endpoint.
+Startship verifies the signature, records the delivery once, and deploys only
+projects whose source references an active integration in the same workspace,
+at the exact pushed commit. Each clone uses a short-lived token scoped to one
+repository with read-only contents access.
+
+Disconnecting an integration stops its webhooks and future source fetches; it
+doesn't uninstall the App on GitHub. Projects whose repository is no longer
+reachable fail new deploys with `source_unavailable` and keep their release
+history, so existing artifacts can still be rolled back or promoted. Switch to a
+manual source with `projects source ID` and a JSON object containing
+`"github":null` and a `git_url`.
 
 ## Common operations
 

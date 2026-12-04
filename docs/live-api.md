@@ -97,6 +97,11 @@ after the project's idle timeout, or five minutes when that timeout is disabled.
 - Policy/list mutations send replacement snapshots promptly; events **and observations of allowed requests** are coalesced to at most one snapshot per second. No configuration polling occurs while idle. Access is checked for each snapshot and on the normal session timer; lost visibility/`firewall.view` yields `error` and drops the subscription. Administrator can edit; Contributor can view; Member cannot subscribe by default.
 - See [firewall.md](firewall.md) for the complete rule language, event/stat semantics, storage and router contract. Events and stats are memory-only and reset on restart; policies/lists/bans persist.
 
+## Integrations
+- Subscribe with `{"type":"subscribe","id":"gh","topic":"integrations","workspace_id":"..."}`.
+- Snapshots match `GET /api/workspaces/{id}/integrations`: `{configured, can_manage, integrations}`. Each integration has its status (`active`, `suspended`, `revoked`, `disconnected`), GitHub account, repository counts, project count, last validation time and remediation text; tokens and secrets are never included.
+- A new snapshot is sent when an integration is connected, refreshed or disconnected, or when a webhook changes installation or repository access. Access is rechecked on every snapshot and reconnect; losing `integrations.view` yields `error` and drops the subscription.
+
 ## Services and volumes
 - Topics `services` and `volumes` take `workspace_id` and require workspace visibility.
 - Snapshots are `{services: Service[]}` and `{volumes: Volume[]}`, matching the workspace REST list routes. Every mutation/status change sends a replacement `snapshot`; access is rechecked.

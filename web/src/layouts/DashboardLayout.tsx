@@ -324,6 +324,8 @@ export function DashboardLayout() {
                     "shield-check",
                   )}
                   <div className="sidebar-caption">Manage</div>
+                  {can("integrations.view", workspace) &&
+                    navLink(`${url}/integrations`, "Integrations", "github")}
                   {navLink(`${url}/members`, "Members", "users")}
                   {navLink(`${url}/settings`, "Workspace settings", "settings")}
                 </>

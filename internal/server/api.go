@@ -30,6 +30,12 @@ import (
 
 type Server struct {
 	githubAPIBase        string
+	githubWebBase        string
+	githubWake           chan struct{}
+	secretKeyOnce        sync.Once
+	secretKeyValue       []byte
+	secretKeyID          string
+	secretKeyErr         error
 	sleep                sleepRuntime
 	dockerService        func(...string) (string, error)
 	dockerStream         func(io.Writer, ...string) error
@@ -232,16 +238,16 @@ func (a *Server) api() http.Handler {
 			fail(w, 404, "Startship JSON API")
 			return
 		}
+		if len(p) == 4 && p[1] == "webhooks" && p[2] == "github" && p[3] == "app" {
+			a.githubAppWebhook(w, r)
+			return
+		}
 		if len(p) == 4 && p[1] == "webhooks" && p[2] == "github" {
 			a.webhook(w, r, p[3])
 			return
 		}
-		if len(p) == 5 && p[1] == "webhooks" && p[2] == "github" && p[3] == "apps" {
-			a.githubAppWebhook(w, r, p[4])
-			return
-		}
-		if len(p) == 5 && p[1] == "github" && p[2] == "setup" {
-			a.githubSetupPage(w, r, p[3], p[4])
+		if len(p) == 4 && p[1] == "integrations" && p[2] == "github" && p[3] == "callback" {
+			a.githubCallback(w, r)
 			return
 		}
 		if p[1] == "setup" {
@@ -365,10 +371,6 @@ func (a *Server) api() http.Handler {
 			fail(w, 403, "change your password to complete setup before continuing")
 			return
 		}
-		if len(p) >= 3 && p[1] == "me" && p[2] == "github" {
-			a.githubAccount(w, r, p[3:], s)
-			return
-		}
 		if p[1] == "live" && len(p) == 2 {
 			a.liveHandler(w, r, uid)
 			return
@@ -412,7 +414,7 @@ func (a *Server) api() http.Handler {
 			a.detectAPI(w, r, x)
 			return
 		}
-		if a.activityAPI(w, r, p, x) || a.accessAPI(w, r, p, uid, x) || a.migrateAPI(w, r, p, uid, x) || a.systemAPI(w, r, p, uid, x) {
+		if a.activityAPI(w, r, p, x) || a.accessAPI(w, r, p, uid, x) || a.migrateAPI(w, r, p, uid, x) || a.githubSystemAPI(w, r, p, uid, x) || a.systemAPI(w, r, p, uid, x) || a.projectSourceAPI(w, r, p, uid, x) {
 			return
 		}
 		kind := p[1]
@@ -677,6 +679,17 @@ func (a *Server) api() http.Handler {
 			}
 			workspace, project := x.scope(old)
 			deleteRecord := a.store.Delete
+			if old.Kind == "workspaces" {
+				deleteRecord = func(ws Record) error {
+					if _, err := a.store.DB.Exec("DELETE FROM github_connect_attempts WHERE workspace_id=?", ws.ID); err != nil {
+						return err
+					}
+					if _, err := a.store.DB.Exec("DELETE FROM github_integrations WHERE workspace_id=?", ws.ID); err != nil {
+						return err
+					}
+					return a.store.Delete(ws)
+				}
+			}
 			if old.Kind == "projects" {
 				deleteRecord = func(p Record) error { return a.deleteProject(r.Context(), uid, p) }
 			}
@@ -796,7 +809,7 @@ func (a *Server) api() http.Handler {
 				v.SourceArchiveID, v.SourceArchive = "", ""
 			}
 			if _, changed := fields["github"]; changed && v.GitHub != nil {
-				if e := a.selectGitHubSource(r.Context(), &v, s); e != nil {
+				if e := a.selectGitHubSource(r.Context(), &v, x); e != nil {
 					fail(w, 400, e.Error())
 					return
 				}
@@ -1022,11 +1035,11 @@ func (a *Server) webhook(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	kind := r.Header.Get("X-GitHub-Event")
-	status, result := a.handleGitHubEvent(r, project, kind, event)
+	status, result := a.handleGitHubEvent(r.Context(), project, kind, event, r.Header.Get("X-GitHub-Delivery"))
 	reply(w, status, result)
 }
 
-func (a *Server) handleGitHubEvent(r *http.Request, project Record, kind string, event githubWebhookEvent) (int, any) {
+func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind string, event githubWebhookEvent, delivery string) (int, any) {
 	branch := strings.TrimPrefix(event.Ref, "refs/heads/")
 	if kind == "push" && !event.Deleted && strings.HasPrefix(event.Ref, "refs/heads/") && !webhookPushAllowed(project.WebhookFilters, branch, event) {
 		return 200, map[string]bool{"ignored": true}
@@ -1045,7 +1058,7 @@ func (a *Server) handleGitHubEvent(r *http.Request, project Record, kind string,
 					if err := a.removePreview(preview); err != nil {
 						return 500, map[string]string{"error": err.Error()}
 					}
-					a.audit(r.Context(), "", "preview.delete", preview.Name, scopeProject, project.ID, nil)
+					a.audit(ctx, "", "preview.delete", preview.Name, scopeProject, project.ID, nil)
 				}
 			}
 			return 200, map[string]bool{"deleted": true}
@@ -1056,8 +1069,8 @@ func (a *Server) handleGitHubEvent(r *http.Request, project Record, kind string,
 				return 500, map[string]string{"error": err.Error()}
 			}
 			project.Branch = branch
-			d, err := a.enqueueProjectWith(r.Context(), project, Record{PreviewID: preview.ID},
-				projectDispatch{trigger: "preview", delivery: r.Header.Get("X-GitHub-Delivery")})
+			d, err := a.enqueueProjectWith(ctx, project, Record{PreviewID: preview.ID, Commit: event.After},
+				projectDispatch{trigger: "preview", delivery: delivery})
 			if err != nil {
 				return 409, map[string]string{"error": err.Error()}
 			}
@@ -1067,8 +1080,8 @@ func (a *Server) handleGitHubEvent(r *http.Request, project Record, kind string,
 	if kind != "push" || event.Deleted || event.Ref != "refs/heads/"+project.Branch || !project.AutoDeploy {
 		return 200, map[string]bool{"ignored": true}
 	}
-	d, err := a.enqueueProjectWith(r.Context(), project, Record{},
-		projectDispatch{trigger: "webhook", delivery: r.Header.Get("X-GitHub-Delivery")})
+	d, err := a.enqueueProjectWith(ctx, project, Record{Commit: event.After},
+		projectDispatch{trigger: "webhook", delivery: delivery})
 	if err != nil {
 		return 409, map[string]string{"error": err.Error()}
 	}
