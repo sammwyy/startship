@@ -1,9 +1,13 @@
 package store
 
+// Bump when the schema changes incompatibly.
+const schemaVersion = "1"
+
 // schema is the complete database layout. Startship has no released installs
 // to carry forward, so tables are created in their final shape.
 const schema = `
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS record_parent_key ON records(id,parent);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, must_change_password INTEGER NOT NULL DEFAULT 0, display_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS github_apps(user_id TEXT PRIMARY KEY, hook_id TEXT NOT NULL UNIQUE, app_id INTEGER NOT NULL UNIQUE, slug TEXT NOT NULL, private_key TEXT NOT NULL, webhook_secret TEXT NOT NULL, client_id TEXT NOT NULL, client_secret TEXT NOT NULL);
@@ -87,4 +91,61 @@ CREATE TRIGGER IF NOT EXISTS cron_runs_prune AFTER INSERT ON cron_runs BEGIN
         SELECT rowid FROM cron_runs WHERE job_id=NEW.job_id ORDER BY rowid DESC LIMIT 1 OFFSET 49
     );
 END;
+CREATE TABLE IF NOT EXISTS project_deploy_strategies (
+  project_id TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('standard','compose')),
+  config TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS environments (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+  name TEXT COLLATE NOCASE NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('persistent','preview')),
+  production INTEGER NOT NULL DEFAULT 0 CHECK(production IN (0,1)),
+  ref_kind TEXT NOT NULL CHECK(ref_kind IN ('default','branch','tag','revision','archive')),
+  source_ref TEXT, auto_deploy INTEGER NOT NULL DEFAULT 0, config TEXT NOT NULL DEFAULT '{}',
+  limits TEXT NOT NULL DEFAULT '{}', version INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL
+    CHECK(state IN ('enabled','disabled','deleting','archived')),
+  created_at INTEGER NOT NULL, expires_at INTEGER,
+  FOREIGN KEY(project_id,workspace_id) REFERENCES records(id,parent) ON UPDATE CASCADE,
+  UNIQUE(id,project_id), UNIQUE(id,workspace_id),
+  CHECK(production=0 OR kind='persistent'), CHECK(kind!='preview' OR expires_at IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS environment_name ON environments(project_id,name) WHERE state!='archived';
+CREATE UNIQUE INDEX IF NOT EXISTS environment_production ON environments(project_id) WHERE production=1 AND state!='archived';
+CREATE TABLE IF NOT EXISTS build_artifacts (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES records(id),
+  strategy TEXT NOT NULL CHECK(strategy IN ('standard','compose')), source_revision TEXT NOT NULL,
+  platform TEXT NOT NULL, build_hash TEXT NOT NULL, manifest TEXT NOT NULL, created_at INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('available','expired','missing')),
+  UNIQUE(id,project_id)
+);
+CREATE TABLE IF NOT EXISTS environment_deployments (
+  id TEXT PRIMARY KEY, environment_id TEXT NOT NULL, project_id TEXT NOT NULL,
+  artifact_id TEXT, parent_id TEXT, dispatch_key TEXT UNIQUE,
+  state TEXT NOT NULL CHECK(state IN ('queued','building','testing','pre_deploy','release','starting','activating','running','superseded','failed','unknown','cancelled')),
+  phase TEXT, snapshot TEXT NOT NULL, target_config_version INTEGER NOT NULL,
+  actor TEXT NOT NULL, trigger TEXT NOT NULL, error_code TEXT,
+  created_at INTEGER NOT NULL, finished_at INTEGER, lease_until INTEGER, generation INTEGER NOT NULL,
+  FOREIGN KEY(environment_id,project_id) REFERENCES environments(id,project_id),
+  FOREIGN KEY(artifact_id,project_id) REFERENCES build_artifacts(id,project_id),
+  FOREIGN KEY(parent_id,project_id) REFERENCES environment_deployments(id,project_id),
+  UNIQUE(id,project_id), UNIQUE(id,environment_id), UNIQUE(environment_id,generation)
+);
+CREATE INDEX IF NOT EXISTS deployment_target_history ON environment_deployments(environment_id,created_at DESC,id);
+CREATE UNIQUE INDEX IF NOT EXISTS deployment_target_busy ON environment_deployments(environment_id)
+  WHERE state IN ('building','testing','pre_deploy','release','starting','activating','unknown');
+CREATE TABLE IF NOT EXISTS active_environment_deployments (
+  environment_id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL,
+  FOREIGN KEY(deployment_id,environment_id) REFERENCES environment_deployments(id,environment_id)
+);
+CREATE TABLE IF NOT EXISTS deployment_outputs (
+  id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL REFERENCES environment_deployments(id) ON DELETE CASCADE,
+  logical_key TEXT NOT NULL, replica INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL CHECK(kind IN ('container','static')),
+  runtime_id TEXT, image_digest TEXT, health TEXT NOT NULL, endpoints TEXT NOT NULL DEFAULT '[]',
+  UNIQUE(deployment_id,logical_key,replica)
+);
+CREATE TABLE IF NOT EXISTS execution_locks (
+  resource_kind TEXT NOT NULL CHECK(resource_kind IN ('environment','service','volume')),
+  resource_id TEXT NOT NULL, operation_id TEXT NOT NULL, fencing_generation INTEGER NOT NULL,
+  acquired_at INTEGER NOT NULL, lease_until INTEGER NOT NULL, PRIMARY KEY(resource_kind,resource_id)
+);
 `

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sammwyy/startship/internal/store"
 )
 
 type transferRef struct {
@@ -507,7 +509,7 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 			}
 		}
 	}
-	if err := a.writeTransfer(ctx, records, source, sourceStatus.Projects, removeStatus); err != nil {
+	if err := a.writeTransfer(ctx, records, source, sourceStatus.Projects, removeStatus, move); err != nil {
 		return nil, nil, err
 	}
 	committed = true
@@ -546,7 +548,7 @@ func (a *Server) splitTransferLinks(x *access, graph []transferNode, ids map[tra
 		}
 		for _, kind := range []string{"apps", "releases", "deployments"} {
 			for _, r := range a.store.List(kind, p.Owner) {
-				if r.ProjectID == p.ID && (r.Active != "" || slices.Contains([]string{"queued", "building", "testing", "starting", "running"}, r.Status)) {
+				if r.ProjectID == p.ID && (r.Active != "" || slices.Contains([]string{"queued", "building", "testing", "starting", "activating", "running"}, r.Status)) {
 					return false, transferConflict("include connected workloads in the move while they have deployments")
 				}
 			}
@@ -658,7 +660,7 @@ func (a *Server) transferProjectChildren(x *access, p Record, source string) ([]
 func (a *Server) projectTransferBusy(id string) bool {
 	for _, kind := range []string{"releases", "deployments"} {
 		for _, child := range a.store.List(kind, "") {
-			if child.ProjectID == id && (slices.Contains([]string{"queued", "building", "testing", "starting"}, child.Status) ||
+			if child.ProjectID == id && (slices.Contains([]string{"queued", "building", "testing", "starting", "activating"}, child.Status) ||
 				kind == "releases" && child.Status == "ready") {
 				return true
 			}
@@ -667,7 +669,7 @@ func (a *Server) projectTransferBusy(id string) bool {
 	return false
 }
 
-func (a *Server) writeTransfer(ctx context.Context, records []transferWrite, source string, statusProjects []string, removeStatus bool) error {
+func (a *Server) writeTransfer(ctx context.Context, records []transferWrite, source string, statusProjects []string, removeStatus, move bool) error {
 	tx, err := a.store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -688,6 +690,11 @@ func (a *Server) writeTransfer(ctx context.Context, records []transferWrite, sou
 		}
 		if err != nil {
 			return fmt.Errorf("save %s: %w", row.table, err)
+		}
+		if !move && row.table == "records" && r.Kind == "projects" {
+			if err := store.CreateProductionEnvironment(tx, r); err != nil {
+				return err
+			}
 		}
 	}
 	if removeStatus {

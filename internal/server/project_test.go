@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/sammwyy/startship/internal/pipeline"
+	"github.com/sammwyy/startship/internal/store"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -142,6 +143,7 @@ func TestProjectDeploymentSwitchesContainersTogether(t *testing.T) {
 	commitProjectFixture(t, repo)
 	p := Record{ID: randomID(), Kind: "projects", Owner: "owner", GitURL: "file://" + repo, Branch: "main", RootDir: ".", BuildType: "auto", Env: map[string]string{"MODE": "shared"}}
 	a.store.Save(p)
+	seedProduction(t, a, p.ID)
 	a.queues["project:"+p.ID] = make(chan string, 10)
 	t.Cleanup(func() { command("", nil, "docker", "network", "rm", "startship-"+p.ID) })
 	deploy := func(options Record) Record {
@@ -221,11 +223,54 @@ func TestProjectDeploymentSwitchesContainersTogether(t *testing.T) {
 			t.Fatal(c, d)
 		}
 	}
+	var artifact store.BuildArtifact
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		env, err := tx.ProductionEnvironment(p.ID)
+		if err != nil {
+			return err
+		}
+		active, err := tx.ActiveDeployment(env.ID)
+		if err != nil || active.ArtifactID == nil || *active.ArtifactID != first.ID || active.ID != rollback.ID {
+			t.Fatalf("rollback did not reuse the first artifact: %+v, %v", active, err)
+		}
+		artifact, err = tx.GetArtifact(p.ID, first.ID)
+		if err != nil || len(artifact.Manifest.Outputs) != 2 {
+			t.Fatalf("sealed monorepo artifact: %+v, %v", artifact, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	original, _ := a.store.Get(first.ContainerReleases[1])
+	if err := os.WriteFile(filepath.Join(original.StaticDir, "index.html"), []byte("modified static artifact"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	missing := deploy(Record{RedeployOf: first.ID})
+	if missing.Status != "failed" || response() != "old a-web" {
+		t.Fatalf("missing static artifact replaced the active release: %q", missing.Log)
+	}
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		env, err := tx.ProductionEnvironment(p.ID)
+		if err != nil {
+			return err
+		}
+		d, err := tx.GetDeployment(env.ID, missing.ID)
+		if err != nil || d.ErrorCode == nil || *d.ErrorCode != "artifact_missing" {
+			t.Fatalf("rollback intent: %+v, %v", d, err)
+		}
+		artifact, err := tx.GetArtifact(p.ID, first.ID)
+		if err != nil || artifact.State != "missing" {
+			t.Fatalf("rollback artifact: %+v, %v", artifact, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestProjectDeploymentReadinessLog(t *testing.T) {
 	dir := t.TempDir()
-	script := "#!/bin/sh\nif [ \"$1\" = inspect ]; then echo 127.0.0.1; fi\n"
+	script := "#!/bin/sh\nif [ \"$1\" = inspect ]; then echo 127.0.0.1; fi\nif [ \"$1 $2\" = 'image inspect' ]; then echo sha256:fixture; fi\n"
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -275,6 +320,8 @@ func TestProjectDeploymentReadinessLog(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			seedProduction(t, a, p.ID)
+			seedProjectOutput(t, a, p.ID, "", "old", "artifact", "sha256:fixture", true)
 			next, err := a.enqueueProject(p, Record{RedeployOf: "old"})
 			if err != nil {
 				t.Fatal(err)
@@ -300,6 +347,7 @@ func TestProjectDeploymentAPI(t *testing.T) {
 	uid, _ := a.createUser("project-owner", "password123")
 	p := Record{ID: "project", Kind: "projects", Owner: uid, WorkspaceID: a.store.List("workspaces", uid)[0].ID, Name: "Project", GitURL: "file:///repo", GitToken: "private-token", Branch: "main", Env: map[string]string{"MODE": "snapshot"}}
 	a.store.Save(p)
+	seedProduction(t, a, p.ID)
 	a.queues["project:"+p.ID] = make(chan string, 10)
 	a.store.Save(Record{ID: "container", Kind: "apps", Owner: uid, ProjectID: p.ID, ReleaseID: "release", Name: "web"})
 	a.store.Save(Record{ID: "foreign", Kind: "projects", Owner: "other", Name: "Other"})

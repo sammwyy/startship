@@ -1,0 +1,485 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/sammwyy/startship/internal/store"
+)
+
+var errArtifactMissing = errors.New("project artifact is missing or no longer matches its manifest")
+var errUnhealthy = errors.New("container did not become healthy")
+
+type projectDispatch struct {
+	actor, trigger, delivery string
+}
+
+func projectEnvironment(tx *store.Tx, j Record) (store.Environment, error) {
+	if j.PreviewID != "" {
+		return tx.PreviewEnvironment(j.ProjectID, j.PreviewID)
+	}
+	return tx.ProductionEnvironment(j.ProjectID)
+}
+
+func projectSnapshot(j Record) store.DeploymentSnapshot {
+	hashes := make(map[string]string, len(j.Env))
+	for key, value := range j.Env {
+		hashes[key] = fmt.Sprintf("%x", sha256.Sum256([]byte(value)))
+	}
+	return store.DeploymentSnapshot{
+		SourceRevision: j.Commit, SourceRef: j.Branch, SourceArchiveID: j.SourceArchiveID, Strategy: "standard",
+		RootDir: j.RootDir, BuildType: j.BuildType, Port: j.Port, Pipeline: j.Pipeline,
+		TestCommand: j.TestCommand, NoCache: j.NoCache, EnvHashes: hashes,
+	}
+}
+
+func (a *Server) persistProjectIntent(ctx context.Context, j Record, dispatch projectDispatch) error {
+	actor := dispatch.actor
+	if actor == "" {
+		actor = "system"
+	}
+	trigger := dispatch.trigger
+	if trigger == "" {
+		trigger = "manual"
+		if j.RedeployOf != "" {
+			trigger = "redeploy"
+		}
+	}
+	var scope activityScope
+	err := a.store.Tx(func(tx *store.Tx) error {
+		env, err := projectEnvironment(tx, j)
+		if err != nil {
+			return err
+		}
+		if env.State != "enabled" {
+			return store.ErrConflict
+		}
+		d := store.Deployment{
+			ID: j.ID, ProjectID: j.ProjectID, EnvironmentID: env.ID, TargetConfigVersion: env.Version,
+			Snapshot: projectSnapshot(j), Actor: actor, Trigger: trigger,
+		}
+		if j.RedeployOf != "" {
+			d.ParentID = &j.RedeployOf
+		}
+		if dispatch.delivery != "" {
+			key := "github:" + env.ID + ":" + dispatch.delivery
+			d.DispatchKey = &key
+		}
+		if _, err := tx.InsertDeployment(d); err != nil {
+			return err
+		}
+		if err := tx.Save(j); err != nil {
+			return err
+		}
+		scope = activityScope{kind: scopeProject, id: j.ProjectID, workspace: env.WorkspaceID}
+		return writeAudit(tx, requestSession(ctx), dispatch.actor, "project."+trigger+".requested", j.ID, "system", scope,
+			map[string]string{"release_id": j.ID, "environment_id": env.ID})
+	})
+	if err == nil {
+		a.publishActivity(dispatch.actor, scope)
+	}
+	return err
+}
+
+func (a *Server) startProjectIntent(j Record) (store.Deployment, error) {
+	var intent store.Deployment
+	err := a.store.Tx(func(tx *store.Tx) error {
+		env, err := projectEnvironment(tx, j)
+		if err != nil {
+			return err
+		}
+		intent, err = tx.GetDeployment(env.ID, j.ID)
+		if err != nil {
+			return err
+		}
+		if err := tx.AcquireLock(store.ExecutionLock{
+			EnvironmentID: env.ID, OperationID: j.ID, FencingGeneration: intent.Generation,
+			LeaseUntil: time.Now().Add(30 * time.Minute).Unix(),
+		}); err != nil {
+			return err
+		}
+		return setProjectIntent(tx, j.ID, []string{"queued"}, "building", "")
+	})
+	return intent, err
+}
+
+func setProjectIntent(tx *store.Tx, id string, from []string, to, code string) error {
+	if err := tx.SetDeploymentState(id, from, to, code); err != nil {
+		return err
+	}
+	r, err := tx.Get(id)
+	if err != nil {
+		return err
+	}
+	r.Status = to
+	if to == "failed" || to == "cancelled" {
+		now := time.Now().UTC()
+		r.Finished = &now
+	}
+	return tx.Save(r)
+}
+
+func activateProjectIntent(tx *store.Tx, job Record) error {
+	env, err := projectEnvironment(tx, job)
+	if err != nil {
+		return err
+	}
+	if err := tx.Activate(env.ID, job.ID); err != nil {
+		return err
+	}
+	scope := activityScope{kind: scopeProject, id: job.ProjectID, workspace: env.WorkspaceID}
+	return writeAudit(tx, sessionIdentity{}, "", "project.deployment.completed", job.ID, "system", scope,
+		map[string]string{"release_id": job.ID, "environment_id": env.ID})
+}
+
+func (a *Server) failProjectIntent(j Record, code string) error {
+	var scope activityScope
+	err := a.store.Tx(func(tx *store.Tx) error {
+		env, err := projectEnvironment(tx, j)
+		if err != nil {
+			return err
+		}
+		if err := setProjectIntent(tx, j.ID, []string{"queued", "building", "testing", "starting", "activating"}, "failed", code); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE deployment_outputs SET health='failed' WHERE deployment_id=?", j.ID); err != nil {
+			return err
+		}
+		scope = activityScope{kind: scopeProject, id: j.ProjectID, workspace: env.WorkspaceID}
+		return writeAudit(tx, sessionIdentity{}, "", "project.deployment.failed", j.ID, "system", scope,
+			map[string]string{"release_id": j.ID, "environment_id": env.ID, "error_code": code})
+	})
+	if err == nil {
+		a.publishActivity("", scope)
+	}
+	return err
+}
+
+func (a *Server) releaseProjectLock(intent store.Deployment) {
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		return tx.ReleaseLock(intent.EnvironmentID, intent.ID, intent.Generation)
+	}); err != nil && !errors.Is(err, store.ErrConflict) {
+		fmt.Fprintln(os.Stderr, "Release deployment lock:", err)
+	}
+}
+
+func logicalOutputKey(root string) string {
+	return filepath.ToSlash(filepath.Clean(root))
+}
+
+func staticDigest(root string) (string, error) {
+	h := sha256.New()
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			fmt.Fprintf(h, "dir %q\n", filepath.ToSlash(rel))
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("unsupported static artifact entry %q", rel)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		fmt.Fprintf(h, "file %q %d\n", filepath.ToSlash(rel), info.Size())
+		_, err = io.Copy(h, f)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("sha256:%x", h.Sum(nil)), nil
+}
+
+func localImageID(image string) (string, error) {
+	out, err := exec.Command("docker", "image", "inspect", "--format", "{{.Id}}", image).Output()
+	id := strings.TrimSpace(string(out))
+	if err != nil || id == "" {
+		return "", errArtifactMissing
+	}
+	return id, nil
+}
+
+func (a *Server) observeOutput(d Record, health string, sealed *store.ArtifactOutput) error {
+	return a.store.Tx(func(tx *store.Tx) error { return writeOutput(tx, d, health, sealed) })
+}
+
+func writeOutput(tx *store.Tx, d Record, health string, sealed *store.ArtifactOutput) error {
+	o := store.DeploymentOutput{ID: d.ID, DeploymentID: d.ReleaseID, LogicalKey: logicalOutputKey(d.RootDir), Kind: "container", Health: health}
+	if d.StaticDir != "" || d.Pipeline != nil && d.Pipeline.Deploy.Static {
+		o.Kind = "static"
+		if d.StaticDir != "" {
+			o.RuntimeID = &d.StaticDir
+		}
+	} else {
+		if d.Container != "" {
+			o.RuntimeID = &d.Container
+		}
+		if sealed != nil {
+			o.ImageDigest = &sealed.ImageID
+		}
+		if d.IP != "" {
+			o.Endpoints = []store.OutputEndpoint{{IP: d.IP, Port: d.Port}}
+		}
+	}
+	return tx.UpsertOutput(o)
+}
+
+func (a *Server) sealProjectArtifact(j Record, commit string, inputs []pipelineCandidate, outputs []store.ArtifactOutput) error {
+	hash, err := json.Marshal(struct {
+		Snapshot store.DeploymentSnapshot
+		Inputs   []pipelineCandidate
+	}{projectSnapshot(j), inputs})
+	if err != nil {
+		return err
+	}
+	return a.store.Tx(func(tx *store.Tx) error {
+		if err := tx.InsertArtifact(store.BuildArtifact{
+			ID: j.ID, ProjectID: j.ProjectID, Strategy: "standard", SourceRevision: commit,
+			Platform: runtime.GOOS + "/" + runtime.GOARCH, BuildHash: fmt.Sprintf("sha256:%x", sha256.Sum256(hash)),
+			Manifest: store.ArtifactManifest{Version: 1, Outputs: outputs},
+		}); err != nil {
+			return err
+		}
+		return tx.LinkArtifact(j.ID, j.ID)
+	})
+}
+
+func (a *Server) rollbackArtifact(intent store.Deployment, source Record) (store.BuildArtifact, []Record, error) {
+	var artifact store.BuildArtifact
+	err := a.store.Tx(func(tx *store.Tx) error {
+		parent, err := tx.GetDeployment(intent.EnvironmentID, source.ID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return errArtifactMissing
+			}
+			return err
+		}
+		if parent.ArtifactID == nil {
+			return errArtifactMissing
+		}
+		artifact, err = tx.GetArtifact(intent.ProjectID, *parent.ArtifactID)
+		return err
+	})
+	if err != nil {
+		return artifact, nil, err
+	}
+	if artifact.State != "available" {
+		return artifact, nil, errArtifactMissing
+	}
+	sources := make(map[string]Record)
+	for _, id := range source.ContainerReleases {
+		d, err := a.store.Get(id)
+		if err == nil && d.ReleaseID == source.ID && d.ProjectID == source.ProjectID && d.Owner == source.Owner {
+			sources[logicalOutputKey(d.RootDir)] = d
+		}
+	}
+	records := make([]Record, 0, len(artifact.Manifest.Outputs))
+	for _, o := range artifact.Manifest.Outputs {
+		d := sources[o.LogicalKey]
+		valid := d.ID != ""
+		if valid && o.Kind == "static" {
+			digest, err := staticDigest(d.StaticDir)
+			valid = err == nil && digest == o.StaticDigest
+		} else if valid {
+			id, err := localImageID(o.ImageID)
+			valid = err == nil && id == o.ImageID
+			d.Image = o.ImageID
+		}
+		if !valid {
+			err := a.store.Tx(func(tx *store.Tx) error {
+				_, err := tx.Exec("UPDATE build_artifacts SET state='missing' WHERE id=? AND project_id=?", artifact.ID, artifact.ProjectID)
+				return err
+			})
+			return artifact, nil, errors.Join(errArtifactMissing, err)
+		}
+		d.RootDir, d.BuildType, d.Port = o.RootDir, o.BuildType, o.Port
+		records = append(records, d)
+	}
+	err = a.store.Tx(func(tx *store.Tx) error { return tx.LinkArtifact(intent.ID, artifact.ID) })
+	return artifact, records, err
+}
+
+func (a *Server) projectReleaseAvailable(release Record) error {
+	var available bool
+	err := a.store.DB.QueryRow(`SELECT EXISTS (
+		SELECT 1 FROM environment_deployments d JOIN build_artifacts a ON a.id=d.artifact_id AND a.project_id=d.project_id
+		WHERE d.id=? AND d.project_id=? AND a.state='available')`, release.ID, release.ProjectID).Scan(&available)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return errArtifactMissing
+	}
+	return nil
+}
+
+type readyProjectOutput struct {
+	release, project, preview, runtime string
+}
+
+type readyProjectOutputs map[string]readyProjectOutput
+
+func (outputs readyProjectOutputs) allows(d Record, project, preview string) bool {
+	o, ok := outputs[d.ID]
+	runtimeID := d.Container
+	if d.StaticDir != "" {
+		runtimeID = d.StaticDir
+	}
+	return ok && o.release == d.ReleaseID && o.project == project && o.preview == preview &&
+		runtimeID != "" && o.runtime == runtimeID
+}
+
+func (a *Server) readyProjectOutputs() (readyProjectOutputs, error) {
+	rows, err := a.store.DB.Query(`SELECT o.id,d.id,e.project_id,CASE WHEN e.kind='preview' THEN e.id ELSE '' END,o.runtime_id
+		FROM active_environment_deployments a
+		JOIN environment_deployments d ON d.id=a.deployment_id AND d.state='running'
+		JOIN environments e ON e.id=a.environment_id
+		JOIN deployment_outputs o ON o.deployment_id=d.id AND o.health='ready'
+		WHERE (e.production=1 OR e.kind='preview') AND o.runtime_id IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	active := make(readyProjectOutputs)
+	for rows.Next() {
+		var id string
+		var output readyProjectOutput
+		if err := rows.Scan(&id, &output.release, &output.project, &output.preview, &output.runtime); err != nil {
+			return nil, err
+		}
+		active[id] = output
+	}
+	return active, rows.Err()
+}
+
+func (a *Server) restoreProjectIntents() error {
+	return a.store.Tx(func(tx *store.Tx) error {
+		// The pointer and state normally commit together. Preserve a ready active intent.
+		if _, err := tx.Exec(`UPDATE environment_deployments AS d SET state='running',finished_at=coalesce(finished_at,unixepoch())
+			WHERE state='activating' AND EXISTS (SELECT 1 FROM active_environment_deployments WHERE deployment_id=d.id)
+			AND EXISTS (SELECT 1 FROM deployment_outputs WHERE deployment_id=d.id)
+			AND NOT EXISTS (SELECT 1 FROM deployment_outputs WHERE deployment_id=d.id AND health!='ready')`); err != nil {
+			return err
+		}
+		rows, err := tx.Query(`SELECT d.id,d.state,d.project_id,d.environment_id,e.workspace_id
+			FROM environment_deployments d JOIN environments e ON e.id=d.environment_id
+			WHERE d.state IN ('queued','building','testing','pre_deploy','release','starting','activating','unknown')
+			  OR (d.state='running' AND EXISTS (
+				SELECT 1 FROM records r WHERE r.id=d.id AND json_extract(r.body,'$.status')='activating'))`)
+		if err != nil {
+			return err
+		}
+		type interruptedIntent struct{ id, state, project, env, workspace string }
+		var intents []interruptedIntent
+		for rows.Next() {
+			var item interruptedIntent
+			if err := rows.Scan(&item.id, &item.state, &item.project, &item.env, &item.workspace); err != nil {
+				rows.Close()
+				return err
+			}
+			intents = append(intents, item)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, item := range intents {
+			release, err := tx.Get(item.id)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if item.state == "running" {
+				if release.ID != "" && release.Status == "activating" {
+					release.Status = "running"
+					if err := tx.Save(release); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			if err := tx.SetDeploymentState(item.id, []string{item.state}, "failed", "interrupted"); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("DELETE FROM active_environment_deployments WHERE deployment_id=?", item.id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("UPDATE deployment_outputs SET health='failed' WHERE deployment_id=?", item.id); err != nil {
+				return err
+			}
+			if release.ID != "" {
+				now := time.Now().UTC()
+				release.Status, release.Finished = "failed", &now
+				release.Log += "\nProject deployment interrupted by restart or a missing container\n"
+				if err := tx.Save(release); err != nil {
+					return err
+				}
+			}
+			scope := activityScope{kind: scopeProject, id: item.project, workspace: item.workspace}
+			if err := writeAudit(tx, sessionIdentity{}, "", "project.deployment.failed", item.id, "system", scope,
+				map[string]string{"release_id": item.id, "environment_id": item.env, "error_code": "interrupted"}); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec("DELETE FROM execution_locks WHERE resource_kind='environment'")
+		return err
+	})
+}
+
+func (a *Server) updateProjectRuntime(id, ip, health string) error {
+	return a.store.Tx(func(tx *store.Tx) error {
+		d, err := tx.Get(id)
+		if err != nil {
+			return err
+		}
+		if health == "missing" {
+			d.Status = "failed"
+			d.Log += "container unavailable after restart\n"
+		} else {
+			d.IP = ip
+		}
+		if err := tx.Save(d); err != nil {
+			return err
+		}
+		if d.ReleaseID == "" {
+			return nil
+		}
+		var endpoints []store.OutputEndpoint
+		if ip != "" {
+			endpoints = []store.OutputEndpoint{{IP: ip, Port: d.Port}}
+		} else {
+			endpoints = []store.OutputEndpoint{}
+		}
+		value, err := json.Marshal(endpoints)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec("UPDATE deployment_outputs SET health=?,endpoints=? WHERE id=? AND deployment_id=?",
+			health, string(value), d.ID, d.ReleaseID)
+		return err
+	})
+}

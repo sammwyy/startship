@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sammwyy/startship/internal/recipes"
+	"github.com/sammwyy/startship/internal/store"
 )
 
 func TestWorkspaceTransferGraphCopyAndMove(t *testing.T) {
@@ -107,6 +108,23 @@ func TestWorkspaceTransferGraphCopyAndMove(t *testing.T) {
 		}
 	}
 	moved, _ := f.a.store.Get(f.project.ID)
+	if err := f.a.store.Tx(func(tx *store.Tx) error {
+		from, err := tx.ProductionEnvironment(moved.ID)
+		if err != nil {
+			return err
+		}
+		copy, err := tx.ProductionEnvironment(cp.ID)
+		if err != nil || from.WorkspaceID != in.Destination || copy.WorkspaceID != dst.ID || from.ID == copy.ID {
+			t.Fatalf("transferred Production targets: moved=%+v copied=%+v err=%v", from, copy, err)
+		}
+		history, err := tx.ListDeployments(copy.ID, 10, nil)
+		if err != nil || len(history) != 0 {
+			t.Fatalf("copied Production history: %+v, %v", history, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	movedChild, _ := f.a.store.Get(child.ID)
 	movedService, _ := getResource[Service](f.a, "services", s.ID)
 	movedVolume, _ := getResource[Volume](f.a, "volumes", v.ID)

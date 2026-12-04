@@ -349,6 +349,8 @@ func init() {
 			object(map[string]any{"workspace": workspaceArg}), children("projects", "workspaces", "workspace", "workspace_id")),
 		tool("get_project", "Get project", "A project's source, settings, environment and status.", true, false,
 			object(map[string]any{"project": projectArg}, "project"), get("projects", "project", "")),
+		tool("list_environments", "List project environments", "Production and preview environments for one project.", true, false,
+			object(map[string]any{"project": projectArg}, "project"), get("projects", "project", "/environments")),
 		tool("create_project", "Create project", "Create a project in a workspace. Set its source with update_project.", false, false,
 			object(map[string]any{"name": text("Project name."), "workspace": workspaceArg}, "name", "workspace"),
 			func(c *mcpCall, in map[string]any) (any, error) {

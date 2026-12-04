@@ -3,10 +3,11 @@ package server
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/sammwyy/startship/internal/store"
 )
 
 func previewSlug(branch string) string {
@@ -63,32 +64,71 @@ func (a *Server) previewSleepAfter(p Record) int {
 }
 
 func (a *Server) previewForBranch(project Record, branch string) (Record, error) {
-	a.store.Lock()
-	defer a.store.Unlock()
-	used := map[string]bool{}
-	for _, p := range a.previews(project.ID) {
-		if p.Branch == branch {
-			return p, nil
+	var preview Record
+	err := a.store.Tx(func(tx *store.Tx) error {
+		records, err := tx.List("previews", "")
+		if err != nil {
+			return err
 		}
-		used[p.HostSlug] = true
-	}
-	slug := previewSlug(branch)
-	if used[slug] {
-		base := slug
-		slug = base + "-" + shortHash(branch)
-		for n := 1; used[slug]; n++ {
-			slug = base + "-" + shortHash(fmt.Sprintf("%s:%d", branch, n))
+		used := map[string]bool{}
+		for _, p := range records {
+			if p.ProjectID != project.ID {
+				continue
+			}
+			if p.Branch == branch {
+				preview = p
+				return nil
+			}
+			used[p.HostSlug] = true
 		}
-	}
-	p := Record{ID: randomID(), Kind: "previews", Owner: project.Owner, Parent: project.ID, ProjectID: project.ID, Name: project.Name + ":" + branch, Branch: branch, HostSlug: slug, Status: "queued", Created: time.Now().UTC()}
-	return p, a.store.Save(p)
+		slug := previewSlug(branch)
+		if used[slug] {
+			base := slug
+			slug = base + "-" + shortHash(branch)
+			for n := 1; used[slug]; n++ {
+				slug = base + "-" + shortHash(fmt.Sprintf("%s:%d", branch, n))
+			}
+		}
+		now := time.Now().UTC()
+		preview = Record{ID: randomID(), Kind: "previews", Owner: project.Owner, Parent: project.ID, ProjectID: project.ID, Name: project.Name + ":" + branch, Branch: branch, HostSlug: slug, Status: "queued", Created: now}
+		if err := tx.Save(preview); err != nil {
+			return err
+		}
+		expires := now.Add(30 * 24 * time.Hour).Unix()
+		return tx.CreateEnvironment(store.Environment{
+			ID: preview.ID, ProjectID: project.ID, WorkspaceID: project.Parent, Name: "preview/" + slug,
+			Kind: "preview", RefKind: "branch", SourceRef: &branch, AutoDeploy: project.AutoDeploy,
+			State: "enabled", CreatedAt: now.Unix(), ExpiresAt: &expires,
+		})
+	})
+	return preview, err
 }
 
 func (a *Server) removePreview(p Record) error {
 	state := a.projectSleepState(p.ID)
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	if err := a.store.Delete(p); err != nil {
+	var retired []Record
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		if err := tx.DeletePreviewTarget(p.ProjectID, p.ID); err != nil {
+			return err
+		}
+		for _, kind := range []string{"deployments", "releases"} {
+			records, err := tx.List(kind, "")
+			if err != nil {
+				return err
+			}
+			for _, d := range records {
+				if d.PreviewID == p.ID {
+					if err := tx.Delete(d); err != nil {
+						return err
+					}
+					retired = append(retired, d)
+				}
+			}
+		}
+		return tx.Delete(p)
+	}); err != nil {
 		return err
 	}
 	a.certMu.Lock()
@@ -107,17 +147,9 @@ func (a *Server) removePreview(p Record) error {
 		}
 	}
 	a.certMu.Unlock()
-	for _, kind := range []string{"deployments", "releases"} {
-		for _, d := range a.store.List(kind, "") {
-			if d.PreviewID != p.ID {
-				continue
-			}
-			if d.Container != "" {
-				command("", nil, "docker", "rm", "-f", d.Container)
-			}
-			if err := a.store.Delete(d); err != nil {
-				return err
-			}
+	for _, d := range retired {
+		if d.Container != "" {
+			command("", nil, "docker", "rm", "-f", d.Container)
 		}
 	}
 	a.refresh()
@@ -128,59 +160,57 @@ func (a *Server) activatePreview(job Record, revisions []string) error {
 	state := a.projectSleepState(job.PreviewID)
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	a.store.Lock()
-	defer a.store.Unlock()
-	p, err := a.store.Get(job.PreviewID)
-	if err != nil {
-		return fmt.Errorf("preview no longer exists")
-	}
-	previous, _ := a.store.Get(p.Active)
-	changes := []Record{}
-	now := time.Now().UTC()
-	for _, id := range revisions {
-		d, e := a.store.Get(id)
-		if e != nil || d.Status != "ready" {
-			return fmt.Errorf("preview container is not ready")
+	var retired []Record
+	err := a.store.Tx(func(tx *store.Tx) error {
+		p, err := tx.Get(job.PreviewID)
+		if err != nil {
+			return fmt.Errorf("preview no longer exists")
 		}
-		d.Status, d.Finished = "running", &now
-		changes = append(changes, d)
-	}
-	p.Active, p.Sleeping, p.Status = job.ID, false, "running"
-	current, _ := a.store.Get(job.ID)
-	p.Commit = current.Commit
-	p.Addresses = nil
-	current.Status, current.Finished = "running", &now
-	changes = append(changes, p, current)
-	retired := []Record{}
-	if previous.ID != "" {
-		previous.Status = "superseded"
-		changes = append(changes, previous)
-		for _, id := range previous.ContainerReleases {
-			d, _ := a.store.Get(id)
-			d.Status = "superseded"
+		previous, _ := tx.Get(p.Active)
+		changes := []Record{}
+		now := time.Now().UTC()
+		for _, id := range revisions {
+			d, e := tx.Get(id)
+			if e != nil || d.Status != "ready" || d.ReleaseID != job.ID || d.PreviewID != p.ID {
+				return fmt.Errorf("preview container is not ready")
+			}
+			d.Status, d.Finished = "running", &now
 			changes = append(changes, d)
-			retired = append(retired, d)
 		}
-	}
-	tx, err := a.store.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, r := range changes {
-		body, e := json.Marshal(r)
-		if e != nil {
-			return e
-		}
-		if _, err = tx.Exec("UPDATE records SET body=? WHERE id=?", string(body), r.ID); err != nil {
+		p.Active, p.Sleeping, p.Status = job.ID, false, "running"
+		current, err := tx.Get(job.ID)
+		if err != nil {
 			return err
 		}
-	}
-	if err = tx.Commit(); err != nil {
+		p.Commit = current.Commit
+		p.Addresses = nil
+		current.Status, current.Finished = "running", &now
+		changes = append(changes, p, current)
+		if previous.ID != "" {
+			previous.Status = "superseded"
+			changes = append(changes, previous)
+			for _, id := range previous.ContainerReleases {
+				d, err := tx.Get(id)
+				if err != nil {
+					continue
+				}
+				d.Status = "superseded"
+				changes = append(changes, d)
+				retired = append(retired, d)
+			}
+		}
+		for _, r := range changes {
+			if err = tx.Save(r); err != nil {
+				return err
+			}
+		}
+		return activateProjectIntent(tx, current)
+	})
+	if err != nil {
 		return err
 	}
-	a.store.Notify(changes...)
-	a.projectActivity(p.ID)
+	a.publishActivity("", a.auditScope(scopeProject, job.ProjectID))
+	a.projectActivity(job.PreviewID)
 	a.refresh()
 	for _, d := range retired {
 		if d.Container != "" {

@@ -441,6 +441,10 @@ func (a *Server) api() http.Handler {
 				return
 			}
 		}
+		if kind == "projects" && len(p) >= 4 && p[3] == "environments" {
+			a.projectEnvironmentsAPI(w, r, x, old, p[4:])
+			return
+		}
 		if kind == "projects" && len(p) >= 4 && p[3] == "previews" {
 			if r.Method == "GET" && len(p) == 4 {
 				if !x.can(old, "project.view") {
@@ -672,11 +676,17 @@ func (a *Server) api() http.Handler {
 				return
 			}
 			workspace, project := x.scope(old)
-			if err := a.store.Delete(old); err != nil {
+			deleteRecord := a.store.Delete
+			if old.Kind == "projects" {
+				deleteRecord = func(p Record) error { return a.deleteProject(r.Context(), uid, p) }
+			}
+			if err := deleteRecord(old); err != nil {
 				fail(w, 500, "delete failed")
 				return
 			}
-			a.auditRecord(r.Context(), uid, "delete", old, workspace, project)
+			if old.Kind != "projects" {
+				a.auditRecord(r.Context(), uid, "delete", old, workspace, project)
+			}
 			if old.Kind == "workspaces" || old.Kind == "projects" {
 				a.removeScopeAccess(strings.TrimSuffix(old.Kind, "s"), old.ID)
 			}
@@ -937,9 +947,12 @@ func (a *Server) api() http.Handler {
 			}
 		}
 		save := a.store.Save
-		if kind == "projects" && old.ID != "" && old.UptimeMonitoring != v.UptimeMonitoring {
-			v.UptimeSince = time.Now().UnixMilli()
-			save = a.saveUptimeSettings
+		if kind == "projects" {
+			updateUptime := old.ID != "" && old.UptimeMonitoring != v.UptimeMonitoring
+			if updateUptime {
+				v.UptimeSince = time.Now().UnixMilli()
+			}
+			save = func(p Record) error { return a.saveProject(r.Context(), uid, p, old.ID == "", updateUptime) }
 		}
 		if e := save(v); e != nil {
 			if archive != nil {
@@ -967,7 +980,9 @@ func (a *Server) api() http.Handler {
 			verb = "create"
 		}
 		workspace, project := x.scope(v)
-		a.auditRecord(r.Context(), uid, verb, v, workspace, project)
+		if kind != "projects" {
+			a.auditRecord(r.Context(), uid, verb, v, workspace, project)
+		}
 		a.refresh()
 		reply(w, 200, a.accessFor(requestSession(r.Context())).publicRecord(v))
 	})
@@ -1041,22 +1056,22 @@ func (a *Server) handleGitHubEvent(r *http.Request, project Record, kind string,
 				return 500, map[string]string{"error": err.Error()}
 			}
 			project.Branch = branch
-			d, err := a.enqueueProject(project, Record{PreviewID: preview.ID})
+			d, err := a.enqueueProjectWith(r.Context(), project, Record{PreviewID: preview.ID},
+				projectDispatch{trigger: "preview", delivery: r.Header.Get("X-GitHub-Delivery")})
 			if err != nil {
 				return 409, map[string]string{"error": err.Error()}
 			}
-			a.audit(r.Context(), "", "preview.autodeploy", preview.Name, scopeProject, project.ID, map[string]string{"release_id": d.ID})
 			return 202, publicRecord(d)
 		}
 	}
 	if kind != "push" || event.Deleted || event.Ref != "refs/heads/"+project.Branch || !project.AutoDeploy {
 		return 200, map[string]bool{"ignored": true}
 	}
-	d, err := a.enqueueProject(project, Record{})
+	d, err := a.enqueueProjectWith(r.Context(), project, Record{},
+		projectDispatch{trigger: "webhook", delivery: r.Header.Get("X-GitHub-Delivery")})
 	if err != nil {
 		return 409, map[string]string{"error": err.Error()}
 	}
-	a.audit(r.Context(), "", "project.autodeploy", project.Name, scopeProject, project.ID, map[string]string{"release_id": d.ID})
 	return 202, publicRecord(d)
 }
 func safeRoot(root string) bool {

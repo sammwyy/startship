@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -212,34 +211,11 @@ func (a *Server) recordUptimeSince(project string, since int64, at time.Time, la
 	return event, nil
 }
 
-func closeUptimeIncident(tx *sql.Tx, project string, at int64) error {
+func closeUptimeIncident(tx interface {
+	Exec(string, ...any) (sql.Result, error)
+}, project string, at int64) error {
 	_, err := tx.Exec("UPDATE uptime_incidents SET ended=max(started,?) WHERE project_id=? AND ended IS NULL", at, project)
 	return err
-}
-
-func (a *Server) saveUptimeSettings(p Record) error {
-	a.store.Lock()
-	defer a.store.Unlock()
-	b, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	tx, err := a.store.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec("UPDATE records SET body=? WHERE id=?", string(b), p.ID); err != nil {
-		return err
-	}
-	if err := closeUptimeIncident(tx, p.ID, p.UptimeSince); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	a.store.Notify(p)
-	return nil
 }
 
 func uptimePercent(up, total int) *float64 {

@@ -74,6 +74,16 @@ startship containers list website
 
 For a ZIP source, create a project with `startship projects create website Team --zip ./site.zip` or replace its source with `startship projects source website --zip ./site.zip`. Uploading does not deploy the project; run `startship deploy website --wait`. ZIP sources do not receive Git webhooks.
 
+### Environments and deployment history
+
+```sh
+startship environments website
+startship deployments website
+startship --json deployments website --environment 'preview/my-branch'
+```
+
+Deployment history defaults to Production. Select another environment by name or ID, and pass `--cursor` with the returned cursor to read the next page. With `--json`, these commands return the same JSON as the [read-only API](environments.md).
+
 ### GitHub repositories and webhook filters
 
 Use an HTTP login session (`startship login https://deploy.example.com`), not the

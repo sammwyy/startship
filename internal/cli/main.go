@@ -349,6 +349,8 @@ const usage = `startship [--json] COMMAND
   deploy PROJECT [--wait] [--no-cache]
   redeploy PROJECT [RELEASE] [--wait]
   deployments list [PROJECT] | deployments get RELEASE
+  environments PROJECT
+  deployments PROJECT [--environment NAME|ID] [--cursor CURSOR]
   logs PROJECT | logs --container CONTAINER | logs --deployment RELEASE
   containers list [PROJECT] | containers get ID
   routes list [PROJECT] | routes add PROJECT CONTAINER HOST [PATH] | routes rm ID
@@ -475,6 +477,9 @@ func (c *cli) run(args []string) error {
 	}
 	cmd := a[0]
 	a = a[1:]
+	if cmd == "environments" || cmd == "deployments" && len(a) > 0 && a[0] != "list" && a[0] != "get" {
+		return c.runEnvironmentReads(cmd, a)
+	}
 	if cmd == "transfer" {
 		return c.runTransfer(a)
 	}

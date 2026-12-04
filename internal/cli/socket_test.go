@@ -2,13 +2,83 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestEnvironmentReadsSocketParity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const environments = `[{"id":"prod","name":"Production","production":true},{"id":"preview","name":"preview/branch","production":false}]`
+	const production = `{"deployments":[{"id":"run","state":"running","active":true}],"next_cursor":"next"}`
+	const preview = `{"deployments":[]}`
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/projects":
+			w.Write([]byte(`[{"id":"project-id","name":"site"}]`))
+		case "/api/projects/project-id/environments":
+			w.Write([]byte(environments))
+		case "/api/projects/project-id/environments/prod/deployments":
+			w.Write([]byte(production))
+		case "/api/projects/project-id/environments/preview/deployments":
+			if cursor := r.URL.Query().Get("cursor"); cursor != "" && cursor != "next/page" {
+				http.Error(w, "invalid cursor", http.StatusBadRequest)
+				return
+			}
+			w.Write([]byte(preview))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	tcp := httptest.NewServer(handler)
+	defer tcp.Close()
+	unix := &http.Server{Handler: handler}
+	go unix.Serve(l)
+	defer unix.Close()
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"environments", "site"}, environments},
+		{[]string{"deployments", "site"}, production},
+		{[]string{"deployments", "site", "--environment", "preview/branch"}, preview},
+		{[]string{"deployments", "project-id", "--environment", "preview", "--cursor", "next/page"}, preview},
+		{[]string{"deployments", "site", "--environment", "missing"}, ""},
+	} {
+		for _, endpoint := range []string{tcp.URL, "unix://" + path} {
+			var out bytes.Buffer
+			c := &cli{config: config{Server: endpoint}, out: &out, client: http.DefaultClient}
+			err := c.run(append([]string{"--json"}, tc.args...))
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "not found") {
+					t.Fatalf("%s: expected missing environment error, got %v", endpoint, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("%s %v: %v", endpoint, tc.args, err)
+			}
+			var got, want any
+			if json.Unmarshal(out.Bytes(), &got) != nil || json.Unmarshal([]byte(tc.want), &want) != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s %v: got %s, want %s", endpoint, tc.args, out.String(), tc.want)
+			}
+		}
+	}
+}
 
 func TestSocketTransport(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.sock")
