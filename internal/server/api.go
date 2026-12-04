@@ -54,6 +54,7 @@ type Server struct {
 	firewall             firewallRuntime
 	network              networkRuntime
 	traffic              trafficMetrics
+	cron                 cronRuntime
 	// https preserves the legacy dashboard HTTP redirect when autocert is enabled.
 	dashboardDomain     string
 	https               bool
@@ -476,6 +477,10 @@ func (a *Server) api() http.Handler {
 		}
 		if len(p) == 4 && kind == "projects" && p[3] == "uptime" {
 			a.projectUptime(w, r, old)
+			return
+		}
+		if kind == "projects" && len(p) >= 4 && p[3] == "cron" {
+			a.projectCronAPI(w, r, old, x, uid, p[4:])
 			return
 		}
 		if len(p) == 4 && kind == "workspaces" && p[3] == "status-page" {
