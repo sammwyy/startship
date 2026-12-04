@@ -55,6 +55,7 @@ export function ProjectSettingsForm() {
               root_dir: text(form, "root_dir"),
               auto_deploy: form.has("auto_deploy"),
               previews: form.has("previews"),
+              preview_namespace: text(form, "preview_namespace"),
               ...(!project.source_archive &&
               JSON.stringify(updatedFilters) !== JSON.stringify(currentFilters)
                 ? { webhook_filters: updatedFilters }
@@ -164,9 +165,16 @@ export function ProjectSettingsForm() {
                 Branch previews
               </label>
               <p className="small muted" id="branch-previews-help">
-                Pushes to other branches deploy at &lt;branch&gt;--&lt;host&gt;;
-                removed when deleted or merged, and sleep when idle.
+                Previews are removed when deleted or merged, and sleep when
+                idle. Public preview routes need a namespace and permission for
+                the preview environment.
               </p>
+              <Field
+                label="Preview namespace"
+                name="preview_namespace"
+                placeholder="previews.example.com"
+                defaultValue={project.preview_namespace}
+              />
             </div>
           </>
         )}

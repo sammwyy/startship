@@ -29,6 +29,7 @@ type WebhookFilters struct {
 
 type Record struct {
 	Previews            bool                 `json:"previews"`
+	PreviewNamespace    string               `json:"preview_namespace,omitempty"`
 	PreviewID           string               `json:"preview_id,omitempty"`
 	EnvironmentID       string               `json:"environment_id,omitempty"`
 	BuildEnv            map[string]string    `json:"build_env,omitempty"`

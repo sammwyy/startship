@@ -160,6 +160,8 @@ fn main() {
             time.sleep(0.2)
     request("login", {"username": "admin", "password": "test-password"})
     ws = request("workspaces")[0]
+    for host in ("test.local", "grouped.local", "nixpacks.local", "buildpacks.local"):
+        request(f'workspaces/{ws["id"]}/domains', {"name": host, "policies": {"apex": "all"}})
     project = request("projects", {"workspace_id": ws["id"], "name": "e2e", "git_url": repo.as_uri(), "branch": "main"})
     project_ids.append(project["id"])
     detected = request("detect", {"project_id": project["id"]})

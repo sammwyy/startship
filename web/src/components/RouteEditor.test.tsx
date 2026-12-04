@@ -148,7 +148,9 @@ describe("domain routing editor", () => {
     const { user, onSave } = setup({
       route: { ...route, container_id: "web", host: "legacy.test", port: 0 },
     });
-    expect(screen.getByLabelText("Domain")).toHaveValue("legacy.test");
+    expect(screen.getByRole("button", { name: "Domain" })).toHaveTextContent(
+      "legacy.test (existing route)",
+    );
     expect(
       screen.getByText(/outside the workspace’s registered domains/),
     ).toBeInTheDocument();
@@ -160,7 +162,8 @@ describe("domain routing editor", () => {
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ host: "legacy.test", path_prefix: "/status" }),
     );
-    await user.selectOptions(screen.getByLabelText("Domain"), "example.com");
+    await user.click(screen.getByRole("button", { name: "Domain" }));
+    await user.click(screen.getByRole("option", { name: "example.com" }));
     expect(
       screen.queryByText(/outside the workspace’s registered domains/),
     ).not.toBeInTheDocument();
@@ -170,7 +173,9 @@ describe("domain routing editor", () => {
       domains: [],
       route: { ...route, container_id: "web", host: "legacy.test" },
     });
-    expect(screen.getByLabelText("Domain")).toHaveValue("legacy.test");
+    expect(screen.getByRole("button", { name: "Domain" })).toHaveTextContent(
+      "legacy.test (existing route)",
+    );
     await user.click(screen.getByRole("button", { name: "Save route" }));
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ host: "legacy.test" }),
@@ -182,7 +187,9 @@ describe("domain routing editor", () => {
       screen.queryByRole("combobox", { name: "Container" }),
     ).not.toBeInTheDocument();
     expect(screen.getByLabelText("Container port")).toHaveValue(3000);
-    expect(screen.getByLabelText("Domain")).toHaveValue("example.com");
+    expect(screen.getByRole("button", { name: "Domain" })).toHaveTextContent(
+      "example.com",
+    );
     await user.click(screen.getByRole("button", { name: "Connect domain" }));
     expect(onSave).toHaveBeenCalledWith({
       host: "example.com",
@@ -200,7 +207,8 @@ describe("domain routing editor", () => {
     expect(screen.getByLabelText("Container port")).toHaveValue(8080);
     await user.clear(screen.getByLabelText("Container port"));
     await user.type(screen.getByLabelText("Container port"), "9000");
-    await user.selectOptions(screen.getByLabelText("Domain"), "*.example.com");
+    await user.click(screen.getByRole("button", { name: "Domain" }));
+    await user.click(screen.getByRole("option", { name: "*.example.com" }));
     await user.type(screen.getByLabelText("Subdomain"), "service");
     await user.clear(screen.getByLabelText("Path"));
     await user.type(screen.getByLabelText("Path"), "api");

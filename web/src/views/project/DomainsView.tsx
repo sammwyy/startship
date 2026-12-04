@@ -5,7 +5,11 @@ import { useProject } from "../../layouts/ProjectLayout";
 import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
 import { remove, request } from "../../services/api";
-import type { DomainRoute, WorkspaceDomain } from "../../services/types";
+import type {
+  DomainRoute,
+  EligibleDomain,
+  WorkspaceDomain,
+} from "../../services/types";
 import { ProjectHeading } from "../../components/ProjectHeading";
 import { RouteEditor } from "../../components/RouteEditor";
 import { Icon } from "../../components/Icon";
@@ -13,14 +17,41 @@ import { useDashboard } from "../../layouts/DashboardLayout";
 import { useCertificates } from "../../services/certificates";
 import { ErrorMessage } from "../../components/ui";
 
+function eligibleOptions(entries: EligibleDomain[]): WorkspaceDomain[] {
+  const result = new Map<string, WorkspaceDomain>();
+  function add(name: string, wildcard: boolean) {
+    const previous = result.get(name);
+    result.set(name, {
+      id: name,
+      name,
+      routes: 0,
+      apex: !wildcard || !!previous?.apex,
+      subdomains: wildcard || !!previous?.subdomains,
+    });
+  }
+  for (const entry of entries) {
+    if (entry.policy !== "restricted") {
+      add(entry.name, entry.coverage === "descendants");
+    } else {
+      for (const grant of entry.grants ?? []) {
+        add(grant.pattern.replace(/^\*\./, ""), grant.pattern_kind !== "host");
+      }
+    }
+  }
+  return [...result.values()];
+}
+
 export function DomainsView() {
-  const { project, containers, routes, refresh } = useProject(),
+  const { project, environment, containers, routes, refresh } = useProject(),
     { user, can } = useSession(),
     ui = useUI();
-  const [editor, setEditor] = useState<{
+  const [editState, setEditor] = useState<{
     route?: DomainRoute;
     domains: WorkspaceDomain[];
+    environmentId?: string;
   }>();
+  const editor =
+    editState?.environmentId === environment?.id ? editState : undefined;
   const [loading, setLoading] = useState(false);
   const { workspace } = useDashboard();
   const certificateAccess =
@@ -35,13 +66,21 @@ export function DomainsView() {
       });
   }, [certificates.data, client, project.id]);
   const editable = can("domains.manage", project);
+  const targetPath = environment
+    ? `projects/${project.id}/environments/${environment.id}`
+    : `projects/${project.id}`;
+  const routesPath = environment ? `${targetPath}/routes` : "routes";
   async function edit(route?: DomainRoute) {
     setLoading(true);
     try {
-      const { domains } = await request<{ domains: WorkspaceDomain[] }>(
-        `workspaces/${project.workspace_id}/domains`,
+      const entries = await request<EligibleDomain[]>(
+        `${targetPath}/eligible-domains`,
       );
-      setEditor({ route, domains });
+      setEditor({
+        route,
+        domains: eligibleOptions(entries),
+        environmentId: environment?.id,
+      });
     } finally {
       setLoading(false);
     }
@@ -53,7 +92,13 @@ export function DomainsView() {
         actions={
           <button
             className="primary"
-            disabled={!editable || !containers.length || loading || !!editor}
+            disabled={
+              !editable ||
+              environment?.kind === "preview" ||
+              !containers.length ||
+              loading ||
+              !!editor
+            }
             onClick={() => ui.run(() => edit())}
           >
             <Icon name="plus" />
@@ -64,13 +109,14 @@ export function DomainsView() {
       <ErrorMessage error={certificates.error || certificates.liveError} />
       {editor && (
         <>
-          {!editor.domains.length && !user?.platform_admin && (
+          {!editor.domains.length && (
             <p className="note">
-              Register a domain in{" "}
-              <Link to={`/workspace/${project.workspace_id}/settings`}>
-                Workspace settings
-              </Link>{" "}
-              first, or ask a workspace administrator.
+              No hostname is delegated to this project. Ask a workspace domain
+              manager for access in{" "}
+              <Link to={`/workspace/${project.workspace_id}/domains`}>
+                Workspace Domains
+              </Link>
+              .
             </p>
           )}
           <RouteEditor
@@ -78,7 +124,6 @@ export function DomainsView() {
             containers={containers}
             domains={editor.domains}
             route={editor.route}
-            admin={user?.platform_admin}
             certificates={certificates.data?.certificates}
             workspaceId={project.workspace_id}
             certificatesAvailable={
@@ -87,7 +132,7 @@ export function DomainsView() {
             onCancel={() => setEditor(undefined)}
             onSave={async (data) => {
               await request(
-                `routes${editor.route ? `/${editor.route.id}` : ""}`,
+                `${routesPath}${editor.route ? `/${editor.route.id}` : ""}`,
                 { ...data, project_id: project.id },
                 editor.route ? "PATCH" : "POST",
               );
@@ -167,7 +212,7 @@ export function DomainsView() {
                         description: `Disconnect ${route.host}${route.path_prefix}? The container will keep running.`,
                         submit: "Disconnect",
                         onSubmit: async () => {
-                          await remove(`routes/${route.id}`);
+                          await remove(`${routesPath}/${route.id}`);
                           if (editor?.route?.id === route.id)
                             setEditor(undefined);
                           await refresh();

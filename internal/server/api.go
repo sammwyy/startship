@@ -399,6 +399,7 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		x := a.accessFor(s)
+		var routeEnvironment, routeProject string
 		if len(p) >= 3 && p[1] == "me" && p[2] == "tokens" {
 			a.tokensAPI(w, r, p, uid, x)
 			return
@@ -424,6 +425,37 @@ func (a *Server) api() http.Handler {
 		if a.activityAPI(w, r, p, x) || a.accessAPI(w, r, p, uid, x) || a.migrateAPI(w, r, p, uid, x) || a.githubSystemAPI(w, r, p, uid, x) || a.systemAPI(w, r, p, uid, x) || a.projectSourceAPI(w, r, p, uid, x) {
 			return
 		}
+		if len(p) >= 4 && p[1] == "projects" {
+			eligible := len(p) == 4 && p[3] == "eligible-domains"
+			scoped := len(p) >= 6 && p[3] == "environments" && (p[5] == "routes" || p[5] == "eligible-domains")
+			if eligible || scoped {
+				project, err := a.store.Get(p[2])
+				if err != nil || project.Kind != "projects" || !x.visible(project) {
+					fail(w, 404, "not found")
+					return
+				}
+				if scoped {
+					routeEnvironment = p[4]
+				}
+				if eligible || p[5] == "eligible-domains" {
+					if !x.can(project, "domains.manage") || !x.environmentAllows(a.store.DB, project, routeEnvironment, "domains.manage") {
+						forbidden(w)
+					} else if r.Method != "GET" || scoped && len(p) != 6 {
+						fail(w, 405, "method not allowed")
+					} else {
+						a.eligibleDomainsAPI(w, project, routeEnvironment)
+					}
+					return
+				}
+				var envProject string
+				if a.store.DB.QueryRow("SELECT project_id FROM environments WHERE id=?", routeEnvironment).Scan(&envProject) != nil || envProject != project.ID || len(p) > 7 {
+					fail(w, 404, "environment not found")
+					return
+				}
+				routeProject = project.ID
+				p = append([]string{p[0], "routes"}, p[6:]...)
+			}
+		}
 		kind := p[1]
 		if r.Method != "GET" && (kind == "projects" || kind == "workspaces" || kind == "apps" || kind == "routes") {
 			a.transferMu.Lock()
@@ -448,6 +480,13 @@ func (a *Server) api() http.Handler {
 			if e != nil || old.Kind != kind || !x.visible(old) {
 				fail(w, 404, "not found")
 				return
+			}
+			if routeEnvironment != "" {
+				var environment string
+				if a.store.DB.QueryRow("SELECT environment_id FROM environment_routes WHERE id=?", old.ID).Scan(&environment) != nil || environment != routeEnvironment {
+					fail(w, 404, "route not found")
+					return
+				}
 			}
 		}
 		if kind == "projects" && len(p) >= 4 && p[3] == "environments" {
@@ -642,6 +681,12 @@ func (a *Server) api() http.Handler {
 				if !x.visible(v) {
 					continue
 				}
+				if routeEnvironment != "" {
+					var environment string
+					if v.ProjectID != routeProject || a.store.DB.QueryRow("SELECT environment_id FROM environment_routes WHERE id=?", v.ID).Scan(&environment) != nil || environment != routeEnvironment {
+						continue
+					}
+				}
 				if parent := r.URL.Query().Get("project_id"); parent != "" && v.ProjectID != parent {
 					continue
 				}
@@ -672,11 +717,13 @@ func (a *Server) api() http.Handler {
 				forbidden(w)
 				return
 			}
-			for _, k := range []string{"projects", "apps", "routes"} {
-				for _, v := range a.store.List(k, old.Owner) {
-					if v.Parent == old.ID || (k == "routes" && v.AppID == old.ID) {
-						fail(w, 409, "delete children first")
-						return
+			if old.Kind != "projects" {
+				for _, k := range []string{"projects", "apps", "routes"} {
+					for _, v := range a.store.List(k, old.Owner) {
+						if v.Parent == old.ID || (k == "routes" && v.AppID == old.ID) {
+							fail(w, 409, "delete children first")
+							return
+						}
 					}
 				}
 			}
@@ -718,12 +765,29 @@ func (a *Server) api() http.Handler {
 			if old.Kind == "projects" {
 				deleteRecord = func(p Record) error { return a.deleteProject(r.Context(), uid, p) }
 			}
+			if old.Kind == "routes" {
+				deleteRecord = func(route Record) error {
+					return a.store.Tx(func(tx *store.Tx) error {
+						if err := tx.Delete(route); err != nil {
+							return err
+						}
+						return auditRouteRelease(r.Context(), tx, uid, route.Host, activityScope{kind: scopeProject, id: project, workspace: workspace})
+					})
+				}
+			}
 			if err := deleteRecord(old); err != nil {
-				fail(w, 500, "delete failed")
+				if errors.Is(err, errProjectDeploying) {
+					fail(w, 409, err.Error())
+				} else {
+					fail(w, 500, "delete failed")
+				}
 				return
 			}
 			if old.Kind != "projects" {
 				a.auditRecord(r.Context(), uid, "delete", old, workspace, project)
+			}
+			if old.Kind == "projects" || old.Kind == "routes" {
+				a.publishDomains(workspace)
 			}
 			if old.Kind == "workspaces" || old.Kind == "projects" {
 				a.removeScopeAccess(strings.TrimSuffix(old.Kind, "s"), old.ID)
@@ -785,6 +849,13 @@ func (a *Server) api() http.Handler {
 			fail(w, 400, "invalid JSON")
 			return
 		}
+		if routeProject != "" && old.ID == "" {
+			if v.ProjectID != "" && v.ProjectID != routeProject {
+				fail(w, 400, "route project does not match the environment")
+				return
+			}
+			v.ProjectID = routeProject
+		}
 		if archive != nil {
 			fields["source_archive"] = nil
 		}
@@ -823,6 +894,14 @@ func (a *Server) api() http.Handler {
 		}
 		switch kind {
 		case "projects":
+			if v.PreviewNamespace != "" {
+				var valid bool
+				v.PreviewNamespace, valid = canonicalHostname(v.PreviewNamespace)
+				if !valid || len(v.PreviewNamespace) > 235 {
+					fail(w, 400, "enter a valid preview namespace like previews.example.com")
+					return
+				}
+			}
 			if e := validateWebhookFilters(v.WebhookFilters); e != nil {
 				fail(w, 400, e.Error())
 				return
@@ -934,7 +1013,12 @@ func (a *Server) api() http.Handler {
 				v.AppID = v.ContainerID
 			}
 			v.ContainerID = ""
-			v.Host = routing.NormalizeHost(v.Host)
+			var valid bool
+			v.Host, valid = canonicalHostname(v.Host)
+			if !valid {
+				fail(w, 400, "enter a hostname like app.example.com")
+				return
+			}
 			if v.CertificateID != "" {
 				c, err := a.certificate(v.CertificateID)
 				if err != nil || c.WorkspaceID != projectWorkspace(x.project(v.ProjectID)) || !c.covers(v.Host) {
@@ -953,23 +1037,13 @@ func (a *Server) api() http.Handler {
 				return
 			}
 			v.EnvironmentID = app.EnvironmentID
+			if old.ID != "" && old.EnvironmentID != v.EnvironmentID {
+				fail(w, 400, "a route cannot move between environments")
+				return
+			}
 			if !x.recordEnvironmentAllows(app, v.ProjectID, "domains.manage") {
 				forbidden(w)
 				return
-			}
-			if (app.BuildType == "compose" || app.EnvironmentID != "") && !a.routeAllowed(projectWorkspace(x.project(v.ProjectID)), v.Host) {
-				fail(w, 403, "environment routes require a workspace domain")
-				return
-			}
-			if old, e := a.store.Get(v.ID); (e != nil || old.Host != v.Host) && !x.admin && !a.routeAllowed(projectWorkspace(x.project(v.ProjectID)), v.Host) {
-				fail(w, 403, v.Host+" is not one of this workspace's domains")
-				return
-			}
-			for _, other := range a.publicRouteRecords() {
-				if other.ID != v.ID && other.Host == v.Host && other.PathPrefix == v.PathPrefix {
-					fail(w, 409, "route already exists")
-					return
-				}
 			}
 		}
 		if kind != "workspaces" {
@@ -1002,6 +1076,17 @@ func (a *Server) api() http.Handler {
 			}
 		}
 		save := a.store.Save
+		if kind == "routes" {
+			save = func(route Record) error {
+				return a.store.Tx(func(tx *store.Tx) error {
+					environment := routeEnvironment
+					if environment == "" {
+						environment = route.EnvironmentID
+					}
+					return a.saveEnvironmentRoute(r.Context(), tx, uid, route, environment)
+				})
+			}
+		}
 		if kind == "projects" {
 			updateUptime := old.ID != "" && old.UptimeMonitoring != v.UptimeMonitoring
 			if updateUptime {
@@ -1013,7 +1098,7 @@ func (a *Server) api() http.Handler {
 			if archive != nil {
 				os.Remove(a.sourceArchivePath(v.SourceArchiveID))
 			}
-			fail(w, 500, "save failed")
+			reportDomainError(w, e, "save failed")
 			return
 		}
 		if kind == "projects" && !v.Previews {
@@ -1037,6 +1122,9 @@ func (a *Server) api() http.Handler {
 		workspace, project := x.scope(v)
 		if kind != "projects" {
 			a.auditRecord(r.Context(), uid, verb, v, workspace, project)
+		}
+		if kind == "routes" {
+			a.publishDomains(workspace)
 		}
 		a.refresh()
 		reply(w, 200, a.accessFor(requestSession(r.Context())).publicRecord(v))

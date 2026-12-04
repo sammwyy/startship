@@ -155,6 +155,7 @@ export interface Workspace extends Scoped {
 }
 export interface Project extends Workspace {
   previews?: boolean;
+  preview_namespace?: string;
   sleep_after?: number;
   sleeping?: boolean;
   uptime_monitoring?: boolean;
@@ -327,6 +328,24 @@ export interface WorkspaceDomain {
   apex: boolean;
   subdomains: boolean;
   routes: number;
+  policies?: Partial<Record<DomainCoverage, DomainPolicy>>;
+}
+export type DomainCoverage = "apex" | "descendants";
+export type DomainPolicy = "all" | "selected" | "restricted";
+export type DomainPattern = "zone" | "host" | "wildcard" | "namespace";
+export interface DomainGrant {
+  id: string;
+  coverage: DomainCoverage;
+  project_id: string;
+  environment_id?: string;
+  pattern_kind: DomainPattern;
+  pattern: string;
+}
+export interface EligibleDomain {
+  name: string;
+  coverage: DomainCoverage;
+  policy: DomainPolicy;
+  grants?: DomainGrant[];
 }
 export interface User extends Scoped {
   id: string;

@@ -122,7 +122,7 @@ function TransferDialog({
       {data && (
         <AsyncForm
           className="service-form"
-          onSubmit={async () => {
+          onSubmit={async (form) => {
             const result = await request<Result>(
               `transfers/${operation}`,
               {
@@ -130,6 +130,9 @@ function TransferDialog({
                 destination_workspace_id: destination,
                 plan_id: data.plan_id,
                 include: chosen.map(({ kind, id }) => ({ kind, id })),
+                ...(operation === "move" && form.has("detach_routes")
+                  ? { detach_routes: true }
+                  : {}),
               },
               "POST",
             );
@@ -166,6 +169,13 @@ function TransferDialog({
             }))}
             onChange={setDestination}
           />
+          {operation === "move" && (
+            <label className="inline-check">
+              <input type="checkbox" name="detach_routes" />
+              Detach public routes before moving. Domain ownership and
+              assignments stay in the source workspace.
+            </label>
+          )}
           {linked.length > 0 && (
             <fieldset className="transfer-links">
               <legend>Linked resources</legend>

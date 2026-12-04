@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"errors"
 
 	"github.com/sammwyy/startship/internal/store"
 )
+
+var errProjectDeploying = errors.New("wait for deployments to finish")
 
 func (a *Server) saveProject(ctx context.Context, uid string, p Record, create, updateUptime bool) error {
 	scope := activityScope{kind: scopeProject, id: p.ID, workspace: p.Parent}
@@ -50,7 +53,56 @@ func (a *Server) saveProject(ctx context.Context, uid string, p Record, create, 
 
 func (a *Server) deleteProject(ctx context.Context, uid string, p Record) error {
 	scope := activityScope{kind: scopeProject, id: p.ID, workspace: p.Parent}
+	var retired []Record
 	err := a.store.Tx(func(tx *store.Tx) error {
+		routes, err := tx.List("routes", "")
+		if err != nil {
+			return err
+		}
+		for _, route := range routes {
+			if route.ProjectID != p.ID {
+				continue
+			}
+			if err := tx.Delete(route); err != nil {
+				return err
+			}
+			if err := auditRouteRelease(ctx, tx, uid, route.Host, scope); err != nil {
+				return err
+			}
+		}
+		apps, err := tx.List("apps", "")
+		if err != nil {
+			return err
+		}
+		appIDs := make(map[string]bool)
+		for _, app := range apps {
+			if app.Parent != p.ID && app.ProjectID != p.ID {
+				continue
+			}
+			appIDs[app.ID] = true
+			if err := tx.Delete(app); err != nil {
+				return err
+			}
+		}
+		for _, kind := range []string{"deployments", "releases"} {
+			records, err := tx.List(kind, "")
+			if err != nil {
+				return err
+			}
+			for _, record := range records {
+				if record.PreviewID != "" || (record.ProjectID != p.ID && !appIDs[record.AppID] && !appIDs[record.Parent]) {
+					continue
+				}
+				switch record.Status {
+				case "queued", "building", "testing", "starting", "activating":
+					return errProjectDeploying
+				}
+				if err := tx.Delete(record); err != nil {
+					return err
+				}
+				retired = append(retired, record)
+			}
+		}
 		if err := tx.DeleteProjectTargets(p.ID); err != nil {
 			return err
 		}
@@ -60,6 +112,11 @@ func (a *Server) deleteProject(ctx context.Context, uid string, p Record) error 
 		return writeAudit(tx, requestSession(ctx), uid, "project.delete", p.Name, "system", scope, map[string]string{"id": p.ID})
 	})
 	if err == nil {
+		for _, record := range retired {
+			if record.Container != "" {
+				command("", nil, "docker", "rm", "-f", record.Container)
+			}
+		}
 		a.publishActivity(uid, scope)
 	}
 	return err

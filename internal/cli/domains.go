@@ -5,11 +5,17 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"golang.org/x/net/idna"
 )
 
 func (c *cli) runDomains(args []string) error {
+	if len(args) > 0 && args[0] == "grants" {
+		return c.runDomainGrants(args[1:])
+	}
 	var positional []string
 	subdomains, hasSubdomains := false, false
+	detach := false
 	for _, arg := range args {
 		switch arg {
 		case "--subdomains", "--subdomains=true", "--subdomains=false":
@@ -17,6 +23,11 @@ func (c *cli) runDomains(args []string) error {
 				return errors.New("--subdomains may only be supplied once")
 			}
 			hasSubdomains, subdomains = true, arg != "--subdomains=false"
+		case "--detach":
+			if detach {
+				return errors.New("--detach may only be supplied once")
+			}
+			detach = true
 		default:
 			if strings.HasPrefix(arg, "--") {
 				return fmt.Errorf("unknown domain option %s", arg)
@@ -32,15 +43,20 @@ func (c *cli) runDomains(args []string) error {
 	switch op {
 	case "list":
 		expected = 2
+	case "policy":
+		expected = 5
 	case "add", "rm", "delete", "remove":
 	default:
-		return fmt.Errorf("unknown domains action %q; supported: list, add, rm", op)
+		return fmt.Errorf("unknown domains action %q; supported: list, add, policy, grants, rm", op)
 	}
 	if len(positional) != expected {
 		return errors.New("invalid domains arguments; run startship help")
 	}
 	if hasSubdomains && op != "add" {
 		return errors.New("--subdomains is only valid with domains add")
+	}
+	if detach && op == "list" {
+		return errors.New("--detach requires a mutation")
 	}
 	workspaceID, err := c.resolve("workspaces", positional[1])
 	if err != nil {
@@ -52,34 +68,24 @@ func (c *cli) runDomains(args []string) error {
 	if op == "add" {
 		method, body = "POST", map[string]any{"name": positional[2], "subdomains": subdomains}
 	} else if op != "list" {
-		v, err := c.request("GET", path, nil)
+		path, err = c.domainPath(path, positional[2])
 		if err != nil {
 			return err
 		}
-		rows, err := domainList(v)
-		if err != nil {
-			return err
-		}
-		id := ""
-		name := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(positional[2])), "*.")
-		name = strings.TrimSuffix(name, ".")
-		for _, row := range rows {
-			domain, _ := row.(map[string]any)
-			if field(domain, "id") == positional[2] {
-				id = positional[2]
-				break
+		method = "DELETE"
+		if op == "policy" {
+			coverage, policy := positional[3], positional[4]
+			if coverage != "apex" && coverage != "descendants" || policy != "all" && policy != "selected" && policy != "restricted" && policy != "off" {
+				return errors.New("use domains policy WORKSPACE DOMAIN apex|descendants all|selected|restricted|off")
 			}
-			if field(domain, "name") == name {
-				if id != "" {
-					return errors.New("ambiguous domain name; use an ID")
-				}
-				id = field(domain, "id")
+			if policy == "off" {
+				policy = ""
 			}
+			method, body = "PATCH", map[string]any{"policies": map[string]string{coverage: policy}}
 		}
-		if id == "" {
-			return fmt.Errorf("workspace domain %q not found", positional[2])
-		}
-		method, path = "DELETE", path+"/"+url.PathEscape(id)
+	}
+	if detach {
+		path += "?detach=true"
 	}
 	v, err := c.request(method, path, body)
 	if err != nil {
@@ -94,7 +100,123 @@ func (c *cli) runDomains(args []string) error {
 	}
 	m := v.(map[string]any)
 	fmt.Fprintf(c.out, "Can manage: %v\n", m["can_manage"])
-	return c.printAccess(rows, "id", "name", "apex", "subdomains", "routes")
+	return c.printAccess(rows, "id", "name", "apex", "subdomains", "policies", "routes")
+}
+
+func (c *cli) domainPath(path, target string) (string, error) {
+	v, err := c.request("GET", path, nil)
+	if err != nil {
+		return "", err
+	}
+	rows, err := domainList(v)
+	if err != nil {
+		return "", err
+	}
+	name, _ := idna.Lookup.ToASCII(strings.TrimPrefix(strings.TrimSpace(target), "*."))
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	for _, row := range rows {
+		domain, _ := row.(map[string]any)
+		if id := field(domain, "id"); id == target || field(domain, "name") == name {
+			return path + "/" + url.PathEscape(id), nil
+		}
+	}
+	return "", fmt.Errorf("workspace domain %q not found", target)
+}
+
+func (c *cli) runDomainGrants(args []string) error {
+	const usage = "use domains grants list WORKSPACE DOMAIN, add WORKSPACE DOMAIN COVERAGE PROJECT KIND [PATTERN] [--environment ID], or remove WORKSPACE DOMAIN GRANT [--detach]"
+	var positional []string
+	environment := ""
+	detach := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--environment":
+			if environment != "" || i+1 == len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "--") {
+				return errors.New(usage)
+			}
+			i++
+			environment = args[i]
+		case "--detach":
+			if detach {
+				return errors.New(usage)
+			}
+			detach = true
+		default:
+			if strings.HasPrefix(args[i], "--") {
+				return errors.New(usage)
+			}
+			positional = append(positional, args[i])
+		}
+	}
+	if len(positional) < 3 {
+		return errors.New(usage)
+	}
+	op := positional[0]
+	switch op {
+	case "list":
+		if len(positional) != 3 || environment != "" || detach {
+			return errors.New(usage)
+		}
+	case "add":
+		if len(positional) != 6 && len(positional) != 7 || detach {
+			return errors.New(usage)
+		}
+		switch positional[5] {
+		case "zone":
+			if len(positional) != 6 {
+				return errors.New(usage)
+			}
+		case "host", "wildcard", "namespace":
+			if len(positional) != 7 {
+				return errors.New(usage)
+			}
+		default:
+			return errors.New(usage)
+		}
+	case "remove", "rm":
+		if len(positional) != 4 || environment != "" {
+			return errors.New(usage)
+		}
+	default:
+		return errors.New(usage)
+	}
+	workspace, err := c.resolve("workspaces", positional[1])
+	if err != nil {
+		return err
+	}
+	base, err := c.domainPath("workspaces/"+url.PathEscape(workspace)+"/domains", positional[2])
+	if err != nil {
+		return err
+	}
+	path, method := base+"/grants", "GET"
+	var body any
+	if op == "add" {
+		where, err := c.resolve("projects", positional[4])
+		if err != nil {
+			return err
+		}
+		grant := map[string]string{"coverage": positional[3], "project_id": where, "pattern_kind": positional[5], "pattern": ""}
+		if len(positional) == 7 {
+			grant["pattern"] = positional[6]
+		}
+		if environment != "" {
+			grant["environment_id"] = environment
+		}
+		method, body = "POST", grant
+	} else if op != "list" {
+		path, method = path+"/"+url.PathEscape(positional[3]), "DELETE"
+		if detach {
+			path += "?detach=true"
+		}
+	}
+	v, err := c.request(method, path, body)
+	if err != nil {
+		return err
+	}
+	if op == "list" {
+		return c.printAccess(v, "id", "coverage", "project_id", "environment_id", "pattern_kind", "pattern")
+	}
+	return c.print(v)
 }
 
 func domainList(v any) ([]any, error) {

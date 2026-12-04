@@ -431,6 +431,9 @@ func (a *Server) recipeAppTargets() []Target {
 	var targets []Target
 	for _, app := range listResources[recipeApp](a, "recipe_apps", "") {
 		for _, d := range app.Domains {
+			if !a.committedRecipeRoute(app, d.Host) {
+				continue
+			}
 			for _, e := range app.Recipe.HTTP {
 				if e.ID != d.Endpoint {
 					continue

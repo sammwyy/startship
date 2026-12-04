@@ -39,11 +39,13 @@ func firewallRoute(t *testing.T, a *Server, ws, project string) {
 	t.Cleanup(up.Close)
 	u, _ := url.Parse(up.URL)
 	port, _ := strconv.Atoi(u.Port())
-	for _, r := range []Record{{ID: "fw-app", Kind: "apps", ProjectID: project, Active: "fw-deployment", Port: port}, {ID: "fw-deployment", Kind: "deployments", IP: u.Hostname(), Status: "running"}, {ID: "fw-route", Kind: "routes", ProjectID: project, AppID: "fw-app", Host: "firewall.test", PathPrefix: "/"}} {
+	for _, r := range []Record{{ID: "fw-app", Kind: "apps", ProjectID: project, Active: "fw-deployment", Port: port}, {ID: "fw-deployment", Kind: "deployments", IP: u.Hostname(), Status: "running"}} {
 		if err := a.store.Save(r); err != nil {
 			t.Fatal(err)
 		}
 	}
+	seedCoverage(t, a, ws, "firewall.test", false)
+	seedClaimedRoute(t, a, Record{ID: "fw-route", Kind: "routes", ProjectID: project, AppID: "fw-app", Host: "firewall.test", PathPrefix: "/"})
 	a.refresh()
 }
 func firewallProxy(a *Server, path string) *httptest.ResponseRecorder {
@@ -284,10 +286,11 @@ func TestFirewallPersistenceAndSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.CloseIdleConnections()
-	project := Record{ID: "persistent-project", Kind: "projects", WorkspaceID: ws.ID}
+	project := Record{ID: "persistent-project", Kind: "projects", Parent: ws.ID, WorkspaceID: ws.ID}
 	if err = s.Save(project); err != nil {
 		t.Fatal(err)
 	}
+	seedProduction(t, a, project.ID)
 	firewallRoute(t, a, ws.ID, project.ID)
 	if err = s.DB.Close(); err != nil {
 		t.Fatal(err)

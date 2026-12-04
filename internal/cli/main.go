@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -331,7 +332,7 @@ const usage = `startship [--json] COMMAND
   account token revoke TOKEN_ID
   activity workspace|project TARGET [--follow]
   workspaces list|get ID|create NAME|rename ID NAME|delete ID
-  transfer plan KIND ID | transfer copy|move KIND ID DESTINATION [--only | --include KIND:ID ...]
+  transfer plan KIND ID | transfer copy|move KIND ID DESTINATION [--only | --include KIND:ID ...] [--detach-routes]
                                  kind: projects, apps, services, volumes
                                  includes all linked resources by default
   projects list [WORKSPACE] | projects get ID|create NAME WORKSPACE|delete ID
@@ -370,6 +371,9 @@ const usage = `startship [--json] COMMAND
   containers list [PROJECT] | containers get ID
   routes list [PROJECT] | routes add PROJECT CONTAINER HOST [PATH] | routes rm ID
   routes update ID JSON          edit an existing route
+  routes eligible PROJECT [--environment ID]
+  routes list|add PROJECT ... [--environment ID]
+  routes get|update|rm PROJECT ID ... --environment ID
   catalog [refresh [WORKSPACE]]   service engines, versions and ports
   apps recipes [list|show RECIPE|refresh [WORKSPACE]]
   apps ls WORKSPACE | apps show WORKSPACE APP
@@ -404,7 +408,11 @@ const usage = `startship [--json] COMMAND
   backups delete ID | backups download ID [--output FILE]
   domains list WORKSPACE
   domains add WORKSPACE DOMAIN [--subdomains]
-  domains rm WORKSPACE DOMAIN     domain ID or name; delete/remove also accepted
+  domains policy WORKSPACE DOMAIN apex|descendants all|selected|restricted|off [--detach]
+  domains grants list WORKSPACE DOMAIN
+  domains grants add WORKSPACE DOMAIN COVERAGE PROJECT zone|host|wildcard|namespace [PATTERN] [--environment ID]
+  domains grants remove WORKSPACE DOMAIN GRANT [--detach]
+  domains rm WORKSPACE DOMAIN [--detach]
   firewall show WS | firewall export WS | firewall apply WS FILE.json
   firewall mode WS off|monitor|enforce
   firewall managed WS RULE on|off [--action block|allow|log|ban]
@@ -513,6 +521,9 @@ func (c *cli) run(args []string) error {
 	if cmd == "domains" {
 		return c.runDomains(a)
 	}
+	if cmd == "routes" && (len(a) > 0 && a[0] == "eligible" || slices.Contains(a, "--environment")) {
+		return c.runScopedRoutes(a)
+	}
 	if cmd == "firewall" {
 		return c.runFirewall(a)
 	}
@@ -588,23 +599,7 @@ func (c *cli) run(args []string) error {
 		}
 		return nil
 	}
-	object := func(s string) (map[string]any, error) {
-		var m map[string]any
-		if s == "-" {
-			b, e := io.ReadAll(c.in)
-			if e != nil {
-				return nil, e
-			}
-			s = string(b)
-		}
-		if e := json.Unmarshal([]byte(s), &m); e != nil {
-			return nil, e
-		}
-		if m == nil {
-			return nil, errors.New("expected JSON object")
-		}
-		return m, nil
-	}
+	object := c.jsonObject
 	switch cmd {
 	case "compose":
 		if len(a) < 2 || len(a) > 3 || a[0] != "validate" {

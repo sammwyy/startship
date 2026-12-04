@@ -98,6 +98,8 @@ func (s *liveSub) relevant(r Record) bool {
 		return r.ID == s.ProjectID
 	case "status_page", "notifications":
 		return r.ID == s.WorkspaceID
+	case "domain_grants":
+		return r.Kind == "projects" && r.WorkspaceID == s.WorkspaceID
 	case "firewall":
 		return r.ID == s.WorkspaceID
 	case "project":
@@ -160,7 +162,7 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 				return x, Record{}, "invalid subscription"
 			}
 		}
-	case "workspace", "certificates", "services", "volumes", "firewall", "backups", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks", "integrations":
+	case "workspace", "domain_grants", "certificates", "services", "volumes", "firewall", "backups", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks", "integrations":
 		id, kind = s.WorkspaceID, "workspaces"
 		if s.Topic == "integrations" && !x.at(s.WorkspaceID, "")["integrations.view"] {
 			return x, Record{}, "forbidden"
@@ -250,6 +252,12 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 			return nil, nil, r, "environments unavailable"
 		}
 		return views, nil, r, ""
+	case "domain_grants":
+		data, err := a.workspaceDomains(r, x, true)
+		if err != nil {
+			return nil, nil, r, "workspace domains unavailable"
+		}
+		return data, nil, r, ""
 	case "system_telemetry":
 		return a.telemetry.snapshot(), nil, r, ""
 	case "recipes_catalog", "services_catalog":
@@ -663,7 +671,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = "cron:" + s.ProjectID
 				case "cron_run_log":
 					key = "cron_run:" + s.RunID
-				case "status_page", "notifications", "integrations":
+				case "status_page", "notifications", "integrations", "domain_grants":
 					key = s.Topic + ":" + s.WorkspaceID
 				}
 				_, relevant := pending[key]

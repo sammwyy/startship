@@ -151,6 +151,11 @@ manual source with `projects source ID` and a JSON object containing
 | --- | --- |
 | Inspect project routes | `startship routes list website` |
 | Inspect allowed workspace domains | `startship domains list Team` |
+| Set independent apex or descendant access | `startship domains policy Team example.com descendants restricted` |
+| List assignments | `startship domains grants list Team example.com` |
+| Delegate one hostname to a project | `startship domains grants add Team example.com descendants website host www.example.com` |
+| Inspect an environment’s eligible hostnames | `startship routes eligible website --environment ENV_ID` |
+| Bind an environment route | `startship routes add website CONTAINER www.example.com / --environment ENV_ID` |
 | Browse the service catalog | `startship catalog` |
 | List services, volumes, and backups | `startship services list Team`, `startship volumes list Team`, `startship backups list Team` |
 | View project connections | `startship services connections website` |
@@ -159,3 +164,15 @@ manual source with `projects source ID` and a JSON object containing
 | Check release versions | `startship update check` |
 
 See the [installation guide](../INSTALL.md#upgrade) for updates, and [Firewall and WAF](firewall.md#cli) for firewall commands.
+
+New coverage is restricted. An `all` policy allows every project in the workspace;
+`selected` requires a `zone` assignment; `restricted` requires a `host`,
+`wildcard`, or `namespace` assignment. A wildcard such as `*.apps.example.com`
+matches one label, while a namespace matches strict descendants at any depth.
+The closest covering zone decides, with no fallback to a broader zone.
+Use `--environment ENV_ID` when adding an assignment to limit it to one environment.
+An environment that claims a hostname owns all paths on that hostname until
+its last route is detached. Use `domains grants remove Team example.com GRANT_ID`
+to revoke an assignment, adding `--detach` only to accept the affected routes
+being removed. A project copy does not copy claims or assignments; use
+`--detach-routes` to explicitly detach public routes when moving a project.

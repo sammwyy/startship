@@ -7,7 +7,7 @@ import (
 )
 
 func (c *cli) runTransfer(args []string) error {
-	usage := "transfer plan KIND ID | transfer copy|move KIND ID DESTINATION [--only | --include KIND:ID ...]"
+	usage := "transfer plan KIND ID | transfer copy|move KIND ID DESTINATION [--only | --include KIND:ID ...] [--detach-routes]"
 	kinds := []string{"projects", "apps", "services", "volumes"}
 	if len(args) < 3 || !slices.Contains(kinds, args[1]) {
 		return fmt.Errorf("usage: %s", usage)
@@ -18,7 +18,18 @@ func (c *cli) runTransfer(args []string) error {
 	case method == "plan" && len(args) == 3:
 	case (method == "copy" || method == "move") && len(args) >= 4:
 		include := []map[string]string{}
-		flags := args[4:]
+		var flags []string
+		for _, flag := range args[4:] {
+			if flag == "--detach-routes" {
+				if method != "move" || body["detach_routes"] != nil {
+					return fmt.Errorf("usage: %s", usage)
+				}
+				body["detach_routes"] = true
+			} else {
+				flags = append(flags, flag)
+			}
+		}
+		hasSelection := len(flags) > 0
 		if len(flags) != 1 || flags[0] != "--only" {
 			for len(flags) > 0 {
 				if len(flags) < 2 || flags[0] != "--include" {
@@ -37,7 +48,7 @@ func (c *cli) runTransfer(args []string) error {
 			return err
 		}
 		body["destination_workspace_id"] = ws
-		if len(args) > 4 {
+		if hasSelection {
 			body["include"] = include
 		}
 	default:

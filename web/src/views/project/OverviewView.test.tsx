@@ -99,6 +99,7 @@ describe("project overview", () => {
           name: "New storefront",
           auto_deploy: true,
           previews: false,
+          preview_namespace: "",
           root_dir: ".",
           sleep_after: 0,
         },
@@ -145,11 +146,17 @@ describe("project overview", () => {
   it("saves branch previews using the settings checkbox", async () => {
     show();
     fireEvent.click(screen.getByRole("checkbox", { name: "Branch previews" }));
+    fireEvent.change(screen.getByLabelText("Preview namespace"), {
+      target: { value: "preview.example.com" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
       expect(state.request).toHaveBeenCalledWith(
         "projects/p1",
-        expect.objectContaining({ previews: true }),
+        expect.objectContaining({
+          previews: true,
+          preview_namespace: "preview.example.com",
+        }),
         "PATCH",
       ),
     );

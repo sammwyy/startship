@@ -103,6 +103,8 @@ input.switch:focus-visible { outline: 2px solid var(--accent-ink); outline-offse
 .host-picker { margin-bottom: 14px; }
 .host-composer { display: flex; align-items: center; gap: 6px; }
 .host-composer > * { flex: 1; }
+.host-composer .service-picker { min-width: 0; }
+.host-composer .service-field-label { display: none; }
 .host-dot { flex: 0; color: var(--muted); }
 .host-composer:not([data-mode=sub]) :is([name=sub], .host-dot), .host-composer:not([data-mode=custom]) [name=host] { display: none; }
 @media (max-width: 900px) { .domain-form { grid-template-columns: minmax(0, 1fr); } }

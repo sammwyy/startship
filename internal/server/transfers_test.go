@@ -136,6 +136,52 @@ func TestWorkspaceTransferGraphCopyAndMove(t *testing.T) {
 	}
 }
 
+func TestProjectDomainOwnershipOnCopyMoveAndDelete(t *testing.T) {
+	f := newRBACFixture(t)
+	dst := f.a.store.List("workspaces", f.rootID)[0]
+	f.a.dockerService = func(...string) (string, error) { return "", nil }
+	base := "workspaces/" + f.workspace.ID + "/domains"
+	domain := decodeBody[WorkspaceDomain](t, accountRequest(t, f.h, "POST", base, `{"name":"move.example"}`, f.alice, 201).Body.Bytes())
+	accountRequest(t, f.h, "POST", base+"/"+domain.ID+"/grants",
+		fmt.Sprintf(`{"project_id":%q,"coverage":"apex","pattern_kind":"host","pattern":"move.example"}`, f.project.ID), f.alice, 201)
+	if err := f.a.store.Save(Record{ID: "web", Kind: "apps", ProjectID: f.project.ID}); err != nil {
+		t.Fatal(err)
+	}
+	route := Record{ID: "public-route", Kind: "routes", ProjectID: f.project.ID, AppID: "web", Host: "move.example", PathPrefix: "/"}
+	seedClaimedRoute(t, f.a, route)
+	count := func(table string, want int) {
+		t.Helper()
+		var n int
+		if err := f.a.store.DB.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != want {
+			t.Fatalf("%s: got %d, want %d, error %v", table, n, want, err)
+		}
+	}
+	input := transferInput{Resource: transferRef{"projects", f.project.ID}, Destination: dst.ID}
+	run := func(op string, status int) {
+		t.Helper()
+		body, _ := json.Marshal(input)
+		accountRequest(t, f.h, "POST", "transfers/"+op, string(body), f.root, status)
+	}
+	run("copy", 200)
+	count("domain_grants", 1)
+	count("environment_routes", 1)
+	run("move", 409)
+	count("host_claims", 1)
+	input.Destination = f.a.store.List("workspaces", f.bobID)[0].ID
+	input.DetachRoutes = true
+	run("move", 200)
+	count("domain_grants", 0)
+	count("environment_routes", 0)
+	count("host_claims", 0)
+	domain = seedCoverage(t, f.a, input.Destination, "delete.example", false)
+	route.ID, route.Host = "delete-route", domain.Name
+	seedClaimedRoute(t, f.a, route)
+	accountRequest(t, f.h, "DELETE", "projects/"+f.project.ID, "", f.root, 200)
+	count("host_claims", 0)
+	count("environment_routes", 0)
+	count("workspace_domains", 2)
+}
+
 func TestWorkspaceTransferPermissions(t *testing.T) {
 	f := newRBACFixture(t)
 	dst := f.a.store.List("workspaces", f.bobID)[0]

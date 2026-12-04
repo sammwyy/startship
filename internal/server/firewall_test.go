@@ -65,11 +65,14 @@ func TestFirewallRefreshAndBanHook(t *testing.T) {
 	defer upstream.Close()
 	u, _ := url.Parse(upstream.URL)
 	port, _ := strconv.Atoi(u.Port())
-	for _, r := range []Record{{ID: "ws", Kind: "workspaces"}, {ID: "project", Kind: "projects", WorkspaceID: "ws"}, {ID: "app", Kind: "apps", ProjectID: "project", Active: "deployment", Port: port}, {ID: "deployment", Kind: "deployments", Status: "running", IP: u.Hostname()}, {ID: "route", Kind: "routes", AppID: "app", ProjectID: "project", Host: "app.test", PathPrefix: "/"}} {
+	for _, r := range []Record{{ID: "ws", Kind: "workspaces"}, {ID: "project", Kind: "projects", Parent: "ws", WorkspaceID: "ws"}, {ID: "app", Kind: "apps", ProjectID: "project", Active: "deployment", Port: port}, {ID: "deployment", Kind: "deployments", Status: "running", IP: u.Hostname()}} {
 		if err := a.store.Save(r); err != nil {
 			t.Fatal(err)
 		}
 	}
+	seedProduction(t, a, "project")
+	seedCoverage(t, a, "ws", "app.test", false)
+	seedClaimedRoute(t, a, Record{ID: "route", Kind: "routes", AppID: "app", ProjectID: "project", Host: "app.test", PathPrefix: "/"})
 	a.refresh()
 	state := a.firewall.states["ws"]
 	if state == nil {

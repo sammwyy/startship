@@ -501,6 +501,12 @@ func init() {
 			object(map[string]any{"container": text("Container ID or name.")}, "container"), get("containers", "container", "/logs")),
 		tool("list_routes", "List routes", "Domain routes of a project.", true, false,
 			object(map[string]any{"project": projectArg}, "project"), children("routes", "projects", "project", "project_id")),
+		tool("list_eligible_domains", "List eligible domains", "Hostname coverage delegated to a project environment.", true, false,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID.")}, "project", "environment"), scopedDomainTool("GET")),
+		tool("create_environment_route", "Create an environment route", "Claim a delegated hostname and bind a path to a container.", false, false,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID."), "container": text("Container ID."), "host": text("Hostname."), "path_prefix": text("Route path prefix.")}, "project", "environment", "container", "host"), scopedDomainTool("POST")),
+		tool("detach_environment_route", "Detach an environment route", "Remove a public route and release its hostname if unused.", false, true,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID."), "route": text("Route ID.")}, "project", "environment", "route"), scopedDomainTool("DELETE")),
 		tool("project_activity", "Project activity log", "Recent activity on a project.", true, false,
 			object(map[string]any{"project": projectArg}, "project"), get("projects", "project", "/activity")),
 		tool("api_request", "Startship API request", "Call any Startship API path (without /api/) as this token, for actions no other tool covers. See docs/api.md.", false, true,
@@ -520,5 +526,33 @@ func init() {
 				}
 				return c.do(strings.ToUpper(str(in, "method")), path, body)
 			}),
+	}
+}
+
+func scopedDomainTool(method string) func(*mcpCall, map[string]any) (any, error) {
+	return func(c *mcpCall, in map[string]any) (any, error) {
+		project, err := c.resolve("projects", in, "project")
+		if err != nil {
+			return nil, err
+		}
+		env := str(in, "environment")
+		if env == "" {
+			return nil, errors.New("environment is required")
+		}
+		path := "projects/" + url.PathEscape(project) + "/environments/" + url.PathEscape(env)
+		switch method {
+		case "GET":
+			return c.do(method, path+"/eligible-domains", nil)
+		case "POST":
+			return c.do(method, path+"/routes", map[string]string{
+				"container_id": str(in, "container"), "host": str(in, "host"), "path_prefix": str(in, "path_prefix"),
+			})
+		default:
+			id := str(in, "route")
+			if id == "" {
+				return nil, errors.New("route is required")
+			}
+			return c.do(method, path+"/routes/"+url.PathEscape(id), nil)
+		}
 	}
 }
