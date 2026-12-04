@@ -1,7 +1,7 @@
 package store
 
 // Bump when the schema changes incompatibly.
-const schemaVersion = "2"
+const schemaVersion = "3"
 
 // schema is the complete database layout. Startship has no released installs
 // to carry forward, so tables are created in their final shape.
