@@ -33,10 +33,75 @@ export interface Command {
   context: string;
   icon: string;
   keywords?: string;
+  group?: string;
   action: CommandAction;
 }
 
 type Can = (permission: string, scope?: Scoped) => boolean;
+
+export function contextualCommands(
+  workspace: Workspace | undefined,
+  project: Project | undefined,
+  can: Can,
+): Command[] {
+  const commands: Command[] = [];
+  if (project) {
+    const base = `/project/${project.id}`;
+    const group = `Project · ${project.name}`;
+    commands.push(
+      ...projectSections
+        .filter(([section]) =>
+          section === "logs"
+            ? can("logs.view", project)
+            : section === "traffic"
+              ? can("traffic.view", project)
+              : true,
+        )
+        .map(([section, label, icon]) => ({
+          ...page(`${base}/${section}`, label, project.name, icon),
+          group,
+          keywords: "project configuration settings",
+        })),
+    );
+    if (can("project.settings", project)) {
+      commands.unshift({
+        ...page(
+          `${base}/overview`,
+          "Project settings",
+          project.name,
+          "settings",
+        ),
+        id: `project-settings:${project.id}`,
+        group,
+        keywords: "project configuration general health resources limits",
+      });
+    }
+  }
+  if (workspace) {
+    const base = `/workspace/${workspace.id}`;
+    const sections = [
+      ["settings", "Workspace settings", "settings"],
+      ["members", "Members", "users"],
+      ["domains", "Domains", "globe"],
+      ["certificates", "Certificates", "shield-check"],
+      ["backups", "Backups", "history"],
+      ["networks", "Networks", "share"],
+      ["volumes", "Volumes", "hard-drive"],
+      ["apps", "Apps", "app"],
+      ["services", "Services", "database"],
+    ];
+    if (can("firewall.view", workspace))
+      sections.push(["firewall", "Firewall", "shield"]);
+    commands.push(
+      ...sections.map(([section, label, icon]) => ({
+        ...page(`${base}/${section}`, label, workspace.name, icon),
+        group: `Workspace · ${workspace.name}`,
+        keywords: "workspace configuration settings",
+      })),
+    );
+  }
+  return commands;
+}
 
 function page(
   to: string,
@@ -96,7 +161,7 @@ export function workspaceCommands(
   const files = can("files.read", workspace);
   const exec = can("containers.exec", workspace);
   const commands = [
-    page(`${base}/apps`, "Apps", name, "box"),
+    page(`${base}/apps`, "Apps", name, "app"),
     page(`${base}/services`, "Services", name, "database"),
     page(`${base}/networks`, "Networks", name, "share"),
     page(`${base}/volumes`, "Volumes", name, "hard-drive"),
@@ -164,7 +229,7 @@ export function workspaceCommands(
     const path = `workspaces/${workspace.id}/apps/${app.id}`;
     const context = `${name} / ${app.name}`;
     commands.push(
-      page(`${base}/apps/${app.id}`, app.name, `${name} / App`, "box"),
+      page(`${base}/apps/${app.id}`, app.name, `${name} / App`, "app"),
     );
     for (const container of app.recipe.containers) {
       if (app.containers?.[container.id]?.status !== "running") continue;
@@ -285,6 +350,12 @@ export function dashboardCommands(
       action: { kind: "style", style: carbon ? "tinted" : "carbon" },
     },
   ];
+  if (can("roles.manage"))
+    commands.push(page("/roles", "Roles", "Platform", "shield"));
+  if (can("users.manage"))
+    commands.push(page("/users", "Users", "Platform", "users"));
+  if (can("audit.view"))
+    commands.push(page("/audit", "Audit log", "Platform", "history"));
   if (can("network.firewall")) {
     commands.push(
       page("/system/network-firewall", "Network firewall", "System", "shield"),

@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   dashboardCommands,
+  contextualCommands,
   searchCommands,
   workspaceCommands,
 } from "./commandPalette";
@@ -20,6 +21,117 @@ const project: Project = {
 };
 const can = (permission: string, scope?: Scoped) =>
   scope?.permissions?.includes(permission) ?? false;
+
+it("keeps the project and its workspace configuration together without leaking other scopes", () => {
+  const editable = {
+    ...project,
+    permissions: ["project.settings", "logs.view", "traffic.view"],
+  };
+  const commands = contextualCommands(workspace, editable, can);
+  expect(
+    commands.find(({ label }) => label === "Project settings"),
+  ).toMatchObject({
+    group: "Project · Café Web",
+    action: { kind: "navigate", to: "/project/web/overview" },
+  });
+  expect(
+    commands.find(({ label }) => label === "Workspace settings"),
+  ).toMatchObject({
+    group: "Workspace · Studio",
+    action: { kind: "navigate", to: "/workspace/studio/settings" },
+  });
+  expect(commands.find(({ label }) => label === "Environment")?.action).toEqual(
+    { kind: "navigate", to: "/project/web/environment" },
+  );
+  expect(commands.some(({ label }) => label === "Firewall")).toBe(false);
+  expect(
+    contextualCommands(workspace, project, can).some(
+      ({ label }) => label === "Project settings",
+    ),
+  ).toBe(false);
+  expect(
+    contextualCommands(workspace, undefined, can).every(
+      ({ group }) => group === "Workspace · Studio",
+    ),
+  ).toBe(true);
+  expect(contextualCommands(undefined, undefined, can)).toEqual([]);
+});
+
+it("finds named resources across workspaces while preserving their destination and scope", () => {
+  const other = { id: "other", name: "Operations" };
+  const commands = [
+    ...workspaceCommands({ workspace, projects: [project] }, can),
+    ...workspaceCommands(
+      {
+        workspace: other,
+        projects: [
+          {
+            ...project,
+            id: "worker",
+            name: "Queue worker",
+            workspace_id: other.id,
+          },
+        ],
+        services: [
+          {
+            id: "postgres",
+            name: "Production database",
+            engine: "postgres",
+            status: "stopped",
+            workspace_id: other.id,
+            version: "16",
+            config: {},
+            external_port: 0,
+            volume_id: "",
+            last_error: "",
+            container: "",
+            created: "",
+            updated: "",
+            created_by: "",
+          },
+        ],
+        apps: [
+          {
+            id: "docs",
+            name: "Team Wiki",
+            status: "stopped",
+            running: false,
+            config: null,
+            ports: {},
+            domains: [],
+            containers: {},
+            recipe: {
+              id: "wiki",
+              name: "Wiki",
+              icon: "book",
+              description: "",
+              version: "1",
+              config_schema: { properties: {} },
+              containers: [],
+              volumes: [],
+              http: [],
+              ports: [],
+              files: [],
+            },
+          },
+        ],
+      },
+      can,
+    ),
+  ];
+  expect(searchCommands(commands, "team wiki")[0]).toMatchObject({
+    context: "Operations / App",
+    action: { kind: "navigate", to: "/workspace/other/apps/docs" },
+  });
+  expect(searchCommands(commands, "production database")[0]?.action).toEqual({
+    kind: "navigate",
+    to: "/workspace/other/services/postgres",
+  });
+  expect(searchCommands(commands, "queue worker")[0]?.action).toEqual({
+    kind: "navigate",
+    to: "/project/worker/overview",
+  });
+});
 
 it("ranks exact labels first and finds fuzzy, accent-insensitive multiword matches across fields", () => {
   const commands = workspaceCommands(
