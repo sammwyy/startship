@@ -1,6 +1,6 @@
 <h1 align="center">Startship</h1>
 
-<p align="center"><strong>Deploy from Git. Run it on your own server.</strong></p>
+<p align="center"><strong>Deploy from Git or ZIP. Run it on your own server.</strong></p>
 
 <p align="center">
   <a href="https://github.com/sammwyy/startship/releases/latest"><img src="https://img.shields.io/github/v/release/sammwyy/startship" alt="Latest release"></a>
@@ -8,7 +8,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
 </p>
 
-Startship is a self-hosted deployment platform for web apps, APIs, and static sites. Connect a Git repository, build and deploy it on your own Docker host, and serve it behind a domain with HTTPS. Manage deployments, data, and access from the dashboard or CLI.
+Startship is a self-hosted deployment platform for web apps, APIs, and static sites. Connect a Git repository or upload a ZIP, build and deploy it on your own Docker host, and serve it on your domain with HTTPS. Run databases and self-hosted apps alongside your projects, and manage deployments, data, and access from the dashboard or CLI.
 
 **On this page:** [Quick start](#quick-start) · [Features](#what-you-can-do) · [CLI](#cli) · [Self-hosted apps](#self-hosted-apps) · [Architecture](#how-it-fits-together) · [Documentation](#documentation)
 
@@ -26,8 +26,8 @@ sudo journalctl -u startshipd
 ```
 
 1. Find the temporary administrator credentials in the daemon logs. Open `http://localhost:9000` on the host or through a private tunnel, sign in, and change the temporary password. Keep the dashboard listener private.
-2. In a workspace, open **Projects → New project**, enter your Git repository and branch, and review the detected pipeline.
-3. Open **Deployments → Deploy** to start a release and follow its build output. Once it's healthy, connect a hostname and path under **Domains** to serve it through the application router, not the dashboard listener.
+2. In a workspace, open **Projects → New project**. Enter a **Git** URL and branch or upload a **ZIP file**. If you've [connected GitHub](docs/getting-started.md#connect-a-github-account) using a dashboard URL reachable by GitHub over HTTPS, you can also pick a repository from your GitHub App installation. Review the stages under **Pipeline**.
+3. Open **Deployments → Deploy** to start a release and follow its build output. Once it's ready, connect a hostname and path under **Domains** to serve it through the application router, not the dashboard listener.
 
 See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-compose), [source builds](INSTALL.md#build-from-source), and remote access. The [first deployment guide](docs/getting-started.md) walks through routing, certificates, and services.
 
@@ -37,31 +37,36 @@ See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-
 
 | Feature | What it does |
 | --- | --- |
-| **Build from Git** | Auto-detect application roots, pick a pipeline template, or customize the build, test, and deploy stages. Use Docker (including a repository Dockerfile), Nixpacks, or Buildpacks (Linux amd64). Serve static artifacts directly or run an application in Docker. |
-| **Release with health checks** | Keep the previous release serving if a new build or health check fails. Redeploy a successful release from retained artifacts without rebuilding. |
-| **Automate deploys and previews** | A signed GitHub webhook can deploy the configured branch and build previews for pushes to other branches when enabled. Previews use separate releases and are removed on branch deletion or pull request closure. |
-| **Route traffic with HTTPS** | Route by hostname and path. Issue Let's Encrypt certificates or upload your own, and optionally redirect HTTP to HTTPS. |
+| **Git and ZIP sources** | Use a Git URL with an optional repository token, select a public or private repository through the [GitHub App connection](docs/getting-started.md#connect-a-github-account), or upload a ZIP. Replace ZIP sources manually; they don't receive Git webhooks. |
+| **Build, test, and deploy** | Auto-detect application roots, pick a template, or customize pipeline stages. Build with Docker (including a source Dockerfile), Nixpacks, or Buildpacks (Linux amd64). Serve static artifacts directly, run an app in Docker, or deploy multiple detected components in one release. |
+| **Release and roll back** | Configure TCP or HTTP readiness checks and keep the previous release serving if a build, test, or readiness check fails. Build without cache or redeploy a successful release from retained artifacts without rebuilding. |
+| **Automate deploys and previews** | Use the GitHub App's signed events or configure a signed GitHub webhook manually. Filter pushes by branch, changed paths, or skip markers. Deploy the configured branch and opt into preview releases for other branches, cleaned up on branch deletion or pull request closure. |
+| **Route traffic with HTTPS** | Claim domains for a workspace, optionally including subdomains, and route by hostname and path. Issue Let's Encrypt certificates or upload your own when connecting a route, and optionally redirect HTTP to HTTPS. |
 | **Sleep idle projects** | Stop runtime containers after a configurable idle period and wake them on the next allowed request. You can also sleep and wake projects manually. |
-| **Organize projects** | Group projects in workspaces and move or copy projects between workspaces. |
+| **Organize workloads** | Group resources in workspaces. Move or copy projects, installed apps, services, and eligible volumes between workspaces. |
+
+![Project Deployments view showing the release history and build output](docs/assets/deployments.png)
 
 ### Run services and apps
 
 | Feature | What it does |
 | --- | --- |
 | **Managed services** | Run engines such as PostgreSQL, Redis, and S3-compatible SeaweedFS. Link projects, apps and services through **Connections** (one private network per link, internal DNS and env vars), or group them in workspace **Networks**. |
-| **Volumes and backups** | Mount persistent volumes, schedule backups for volume-backed services, and download or restore backups from the dashboard or CLI. |
-| **App recipes** | Install [self-hosted apps](#self-hosted-apps) such as Jellyfin, Gitea, Minecraft, or TeamSpeak. Each installation has its own Docker network, volumes, and configuration. Use built-in or remote catalogs for recipes and service engines. |
-| **Migration** | Platform Admins can import selected projects and services from Openship, Dokploy, or Coolify installations on the same host without modifying the source installations. |
+| **Volumes and backups** | Mount persistent volumes, including in project containers that run as non-root. Schedule backups for volume-backed services and download or restore them from the dashboard or CLI. |
+| **App recipes** | Browse the **App marketplace** and install [self-hosted apps](#self-hosted-apps) such as Jellyfin, Gitea, Minecraft, or TeamSpeak. Each installation has its own Docker network, volumes, and configuration. Use built-in or remote catalogs for recipes and service engines. |
+| **Migration** | Platform Admins can import selected resources from Openship, Dokploy, or Coolify installations on the same host without modifying the source. Supported data varies by source and can include projects, services, volumes, domains, and logs. |
 
 ### Monitor, secure, and operate
 
 | Feature | What it does |
 | --- | --- |
-| **Live dashboard** | Follow activity, build and runtime logs, and routed traffic. View relationships between projects, services, and volumes on the workspace Map, and set your preferred theme and accent color. |
+| **Live dashboard** | Follow build and test output in **Deployments**, container output in **Logs**, and routed requests in **Traffic**. Explore relationships on the workspace Map, jump between resources with the command palette (**Ctrl+K** / **⌘K**), and choose your theme and accent color. |
+| **Host telemetry and Docker cleanup** | Platform Admins can see host CPU, memory, and disk usage, Docker storage, and resource use by running Startship workloads under **System → General**. Prune eligible dangling images and build caches after confirming. |
 | **Uptime and alerts** | Opt projects into uptime checks, publish selected projects on a workspace status page, and send deployment or uptime notifications to Slack, Discord, or an HTTP webhook. |
 | **Traffic policies** | Monitor or block requests with workspace Firewall and WAF rules. Native Linux deployments can opt in to the host-wide network firewall. |
 | **Listener interfaces** | Platform Admins can change the interface or port from the dashboard or CLI. Saved listener addresses take precedence over startup defaults. |
-| **Roles and audit history** | Assign built-in or custom roles at workspace and project scope and review actions in activity and audit logs. |
+| **Roles and audit history** | Assign built-in or custom roles at workspace and project scope. Follow workspace and project activity and review the audit log. |
+| **Account and sessions** | Edit your profile, review personal activity, and revoke individual sign-in sessions. |
 | **Automation and MCP** | Use scoped personal access tokens with the API, CLI, or built-in [MCP server](docs/mcp.md). MCP tools use the same permissions and audit trail as the API. |
 | **Updates** | Systemd installs with the update helper can update the daemon from the dashboard or CLI. |
 
@@ -117,13 +122,15 @@ startship exec service:SERVICE_ID -- redis-cli --help
 
 ## Self-hosted apps
 
-Open **Apps** in a workspace and select **Install app** to choose a recipe. App
-management requires the workspace **Manage apps** permission. Each app's
+Open **Apps** in a workspace and select **Install app** to browse the marketplace
+and choose a recipe. App management requires the workspace **Manage apps** permission. Each app's
 containers can communicate by service name on their own bridge and are not
 attached to projects, managed services or other apps' private networks unless
 you add a Connection or a workspace Network. Apps
 can still reach public endpoints, including ports deliberately published to
 the host.
+
+![Workspace App marketplace filtered to communication apps](docs/assets/apps-marketplace.png)
 
 Connect a workspace domain to an app's HTTP endpoint. Non-HTTP endpoints such
 as Minecraft and TeamSpeak use host ports instead; set a host port to `0` to
@@ -143,7 +150,7 @@ See [the recipe format](docs/recipes.md) and [catalog refresh and remote registr
 ## How it fits together
 
 - **Control plane:** The Go daemon (`startshipd`) embeds the React dashboard, serves the API and live WebSocket updates, and stores platform state in SQLite. No separate web server or database is required for the control plane.
-- **Builds and runtime:** The daemon uses Docker and Buildx to build and run workloads. A project has one Git source and release history; automatic detection can deploy multiple runnable components together.
+- **Builds and runtime:** A project has one source (a Git repository or ZIP archive), one pipeline, and one release history. The daemon uses Docker and Buildx to build and run workloads, can serve static artifacts directly, and can deploy multiple detected components together.
 - **Application router:** The daemon routes application traffic by hostname and path. By default, the dashboard and API listen on port `9000`, separate from the application router on ports `80` and `443`.
 - **Management clients:** The dashboard, `startship` CLI, and MCP clients use the daemon's API. The CLI does not need direct access to Docker or SQLite.
 
@@ -152,7 +159,7 @@ See [the recipe format](docs/recipes.md) and [catalog refresh and remote registr
 | I want to… | Read |
 | --- | --- |
 | Install, upgrade, or uninstall Startship | [Installation](INSTALL.md) |
-| Connect a repository, deploy, and add a domain | [First deployment](docs/getting-started.md) |
+| Deploy a project, add a domain, or connect GitHub | [First deployment](docs/getting-started.md) |
 | Configure listeners, storage, and certificates | [Daemon configuration](docs/configuration.md) |
 | Manage Startship from a terminal | [CLI guide](docs/cli.md) |
 | Connect AI assistants or automation with tokens | [Access tokens and MCP](docs/mcp.md) |
