@@ -6,6 +6,7 @@ services:
     environment:
       STARTSHIP_SELF_CONTAINER: startshipd
       STARTSHIP_DATA: /data
+      STARTSHIP_HOST_ROOT: /host
       # HTTPS (optional): uncomment both, point the domain's DNS at this server
       # and open ports 80/443. The dashboard is then served at https://<domain>.
       # STARTSHIP_ACME_EMAIL: you@example.com
@@ -22,6 +23,7 @@ services:
     volumes:
       - startship-data:/data
       - /var/run/docker.sock:/var/run/docker.sock
+      - /:/host:ro
     networks:
       - startship
 networks:

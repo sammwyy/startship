@@ -59,6 +59,7 @@ type Server struct {
 	https               bool
 	updates             *updates
 	live                *liveHub
+	telemetry           hostTelemetry
 	liveSessionInterval time.Duration
 	certMu              sync.Mutex
 	challenges          sync.Map

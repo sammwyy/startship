@@ -62,6 +62,8 @@ docker compose logs startship
 
 Before running on a remote host, change the dashboard mapping in [compose.yaml](compose.yaml) from `9000:9000` to `127.0.0.1:9000:9000` (or otherwise restrict access to port 9000). Keep the 80 and 443 mappings if Startship should serve public projects directly. Compose builds the daemon, not the CLI; use a separately built or installed CLI if needed.
 
+System telemetry measures disk usage at `STARTSHIP_HOST_ROOT` (default `/` on a native install). The provided Compose file mounts the host root read-only at `/host` and measures that path. If using a custom container configuration, bind the filesystem to measure read-only and set `STARTSHIP_HOST_ROOT` to its container path; without a host mount, telemetry does not report the container root filesystem as host disk.
+
 ## Build from source
 
 Install Go 1.26+, Node.js 22.12+ with npm, Make, Git, Docker Engine, and Buildx. The user running the daemon needs Docker access. Node.js is used to build the embedded dashboard, not to run the compiled binary.

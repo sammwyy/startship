@@ -46,6 +46,7 @@ export type LiveSubscription =
   | { topic: "system_dashboard" }
   | { topic: "system_router" }
   | { topic: "system_migrations" }
+  | { topic: "system_telemetry" }
   | { topic: "workspaces" };
 export interface LiveMessage {
   type: "snapshot" | "upsert" | "delete" | "log" | "error";
