@@ -223,6 +223,10 @@ func TestLive(t *testing.T) {
 	}
 	send(map[string]any{"type": "unsubscribe", "id": "l"})
 	send(map[string]any{"type": "unsubscribe", "id": "p"})
+	send(map[string]any{"type": "subscribe", "id": "barrier", "topic": "unknown"})
+	if m := read(); m["id"] != "barrier" || m["type"] != "error" || m["error"] != "invalid subscription" {
+		t.Fatal(m)
+	}
 	release.Status = "running"
 	if err = a.store.Save(release); err != nil {
 		t.Fatal(err)
