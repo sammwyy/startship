@@ -3,8 +3,8 @@ package store
 // Bump when the schema changes incompatibly.
 const schemaVersion = "5"
 
-// schema is the complete database layout. Startship has no released installs
-// to carry forward, so tables are created in their final shape.
+// schema is the complete database layout for schemaVersion. Legacy databases
+// (pre-v0.19.0 and schema versions 1..4) are automatically migrated on startup.
 const schema = `
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS record_parent_key ON records(id,parent);
