@@ -27,7 +27,10 @@ type githubAppSettings struct {
 }
 
 var githubAppPermissions = []string{"Contents: Read-only", "Metadata: Read-only", "Pull requests: Read-only"}
-var githubAppEventNames = []string{"Push", "Delete", "Pull request", "Installation target"}
+var githubAppEventNames = []string{"Push", "Delete", "Pull request"}
+
+const githubCallbackPath = "/api/integrations/github/callback"
+const githubManifestCallbackPath = "/api/integrations/github/manifest-callback"
 
 func (a *Server) githubWeb() string {
 	if a.githubWebBase != "" {
@@ -38,7 +41,7 @@ func (a *Server) githubWeb() string {
 
 func (a *Server) githubAppSettings(r *http.Request) githubAppSettings {
 	base := a.githubPublicBase(r)
-	v := githubAppSettings{WebhookURL: base + "/api/webhooks/github/app", CallbackURL: base + "/api/integrations/github/callback", Permissions: githubAppPermissions, Events: githubAppEventNames}
+	v := githubAppSettings{WebhookURL: base + "/api/webhooks/github/app", CallbackURL: base + githubCallbackPath, Permissions: githubAppPermissions, Events: githubAppEventNames}
 	var clientSecret sql.NullString
 	if a.store.DB.QueryRow("SELECT app_id,slug,client_id,client_secret_id,updated_at FROM github_app_registration WHERE id=1").Scan(&v.AppID, &v.Slug, &v.ClientID, &clientSecret, &v.UpdatedAt) == nil {
 		v.Configured, v.HasClientSecret = true, clientSecret.Valid
@@ -50,7 +53,7 @@ func (a *Server) githubAppSettings(r *http.Request) githubAppSettings {
 
 // githubSystemAPI serves the Platform Admin registration of the singleton GitHub App.
 func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []string, uid string, x *access) bool {
-	if len(p) < 3 || p[1] != "system" || p[2] != "github-app" || len(p) > 4 || len(p) == 4 && p[3] != "test" {
+	if len(p) < 3 || p[1] != "system" || p[2] != "github-app" || len(p) > 4 || len(p) == 4 && p[3] != "test" && p[3] != "manifest" {
 		return false
 	}
 	if !x.admin {
@@ -60,6 +63,10 @@ func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []str
 	if len(p) == 4 {
 		if r.Method != "POST" {
 			fail(w, 405, "method not allowed")
+			return true
+		}
+		if p[3] == "manifest" {
+			a.startGitHubManifest(w, r, x)
 			return true
 		}
 		g, err := a.githubApp()
@@ -107,7 +114,7 @@ func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []str
 			fail(w, 400, "the webhook secret must be at least 16 characters")
 			return true
 		}
-		rotated, err := a.saveGitHubApp(in.AppID, in.Slug, in.ClientID, in.PrivateKey, in.WebhookSecret, in.ClientSecret)
+		rotated, err := a.saveGitHubApp(in.AppID, in.Slug, in.ClientID, in.PrivateKey, in.WebhookSecret, in.ClientSecret, false)
 		if err != nil {
 			status := 500
 			if errors.Is(err, errGitHubAppConflict) || errors.Is(err, errGitHubAppIncomplete) {
@@ -151,8 +158,9 @@ func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []str
 
 var errGitHubAppConflict = errors.New("the GitHub App ID cannot change while workspace integrations exist")
 var errGitHubAppIncomplete = errors.New("private_key and webhook_secret are required")
+var errGitHubAppRegistered = errors.New("a GitHub App is already registered")
 
-func (a *Server) saveGitHubApp(appID int64, slug, clientID string, key, secret, clientSecret *string) ([]string, error) {
+func (a *Server) saveGitHubApp(appID int64, slug, clientID string, key, secret, clientSecret *string, createOnly bool) ([]string, error) {
 	rotated := []string{}
 	err := a.store.Tx(func(tx *store.Tx) error {
 		var current int64
@@ -162,6 +170,9 @@ func (a *Server) saveGitHubApp(appID int64, slug, clientID string, key, secret, 
 		exists := err == nil
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		if exists && createOnly {
+			return errGitHubAppRegistered
 		}
 		if exists && current != appID {
 			var n int

@@ -66,6 +66,10 @@ CREATE TABLE IF NOT EXISTS github_app_registration (
   webhook_secret_id TEXT NOT NULL REFERENCES secret_versions(id),
   client_secret_id TEXT REFERENCES secret_versions(id), updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS github_app_manifest_attempts (
+  state_digest TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  workspace_id TEXT REFERENCES records(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS github_integrations (
   id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id),
   registration_id INTEGER NOT NULL REFERENCES github_app_registration(id), installation_id INTEGER NOT NULL,

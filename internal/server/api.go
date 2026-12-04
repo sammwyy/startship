@@ -262,7 +262,11 @@ func (a *Server) api() http.Handler {
 			a.webhook(w, r, p[3])
 			return
 		}
-		if len(p) == 4 && p[1] == "integrations" && p[2] == "github" && p[3] == "callback" {
+		if strings.TrimRight(r.URL.Path, "/") == githubManifestCallbackPath {
+			a.githubManifestCallback(w, r)
+			return
+		}
+		if strings.TrimRight(r.URL.Path, "/") == githubCallbackPath {
 			a.githubCallback(w, r)
 			return
 		}

@@ -23,10 +23,11 @@ import (
 )
 
 type fakeGitHub struct {
-	mu        sync.Mutex
-	orgRole   string
-	repos     []githubRepository
-	tokenBody []map[string]any
+	mu          sync.Mutex
+	orgRole     string
+	repos       []githubRepository
+	tokenBody   []map[string]any
+	manifestPEM string
 }
 
 func newFakeGitHub(t *testing.T, a *Server) *fakeGitHub {
@@ -36,6 +37,13 @@ func newFakeGitHub(t *testing.T, a *Server) *fakeGitHub {
 		defer f.mu.Unlock()
 		auth := r.Header.Get("Authorization")
 		switch r.Method + " " + r.URL.Path {
+		case "POST /app-manifests/manifest-code/conversions":
+			if auth != "" || f.manifestPEM == "" {
+				t.Error("unexpected manifest conversion")
+				http.NotFound(w, r)
+				return
+			}
+			reply(w, 201, map[string]any{"id": 1, "slug": "startship-test", "client_id": "client-id", "client_secret": "fixture-client-secret", "webhook_secret": "fixture-webhook-secret", "pem": f.manifestPEM})
 		case "POST /login/oauth/access_token":
 			if r.FormValue("client_secret") != "fixture-client-secret" || r.FormValue("code") == "" {
 				http.Error(w, "bad", 401)
@@ -79,13 +87,18 @@ func newFakeGitHub(t *testing.T, a *Server) *fakeGitHub {
 	return f
 }
 
-func configureGitHubApp(t *testing.T, f rbacFixture) {
+func githubTestPEM(t *testing.T) string {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+}
+
+func configureGitHubApp(t *testing.T, f rbacFixture) {
+	t.Helper()
+	raw := githubTestPEM(t)
 	body, _ := json.Marshal(map[string]any{"app_id": 1, "slug": "startship-test", "client_id": "client-id", "client_secret": "fixture-client-secret", "private_key": raw, "webhook_secret": "fixture-webhook-secret"})
 	accountRequest(t, f.h, "PUT", "system/github-app", string(body), f.alice, 403)
 	w := accountRequest(t, f.h, "PUT", "system/github-app", string(body), f.root, 200)

@@ -23,6 +23,28 @@
 .integration-status:not([data-status="active"]) {
   color: var(--warning, inherit);
 }
+.github-app-settings-link {
+  text-decoration: underline;
+}
+.github-app-setup {
+  display: grid;
+  gap: 0.75rem;
+}
+.github-app-setup p {
+  margin: 0;
+}
+.github-app-manual {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.github-app-manual summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.github-app-manual[open] summary {
+  margin-bottom: 1rem;
+}
 .github-app-checklist {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
