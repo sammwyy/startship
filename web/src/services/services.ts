@@ -136,7 +136,9 @@ export function connectionEnv(
 }
 export const externalEndpoint = (service: Service) =>
   service.external_port
-    ? `${window.location.hostname}:${service.external_port}`
+    ? service.node_id
+      ? `Agent host, port ${service.external_port}`
+      : `${window.location.hostname}:${service.external_port}`
     : "Internal only";
 export function secretValue(key: string) {
   return (

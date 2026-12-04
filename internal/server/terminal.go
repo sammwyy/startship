@@ -26,14 +26,17 @@ func (a *Server) resolveTerminalTarget(p []string) (terminalTarget, bool) {
 		if c, err := a.store.Get(p[2]); err == nil && c.Kind == "apps" {
 			if project, err := a.store.Get(c.ProjectID); err == nil && project.Kind == "projects" {
 				t = terminalTarget{workspace: projectWorkspace(project), project: project.ID, name: c.ID}
-				if d, err := a.store.Get(c.Active); err == nil && d.Kind == "deployments" && d.AppID == c.ID {
+				if d, err := a.store.Get(c.Active); err == nil && d.Kind == "deployments" && d.AppID == c.ID && d.RemoteRuntime == "" {
 					t.container = d.Container
 				}
 			}
 		}
 	case len(p) == 4 && p[1] == "services" && p[3] == "exec":
 		if s, err := getResource[Service](a, "services", p[2]); err == nil {
-			t = terminalTarget{container: s.Container, workspace: s.WorkspaceID, name: s.ID}
+			t = terminalTarget{workspace: s.WorkspaceID, name: s.ID}
+			if s.NodeID == "" {
+				t.container = s.Container
+			}
 		}
 	case len(p) == 8 && p[1] == "workspaces" && p[3] == "apps" && p[5] == "containers" && p[7] == "exec":
 		if app, err := getResource[recipeApp](a, "recipe_apps", p[4]); err == nil && app.WorkspaceID == p[2] {

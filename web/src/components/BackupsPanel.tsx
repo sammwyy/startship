@@ -912,7 +912,9 @@ function PolicyForm({
       timezone: policy?.timezone || browserZone(),
       keep_count: String(policy?.keep_count ?? 7),
       keep_days: String(policy?.keep_days ?? 30),
-      consistency: policy?.consistency || "paused",
+      consistency: service.node_id
+        ? "stopped"
+        : policy?.consistency || "paused",
       verify_mode: policy?.verify_mode || "full",
     },
     [p, setP] = useState(initial),
@@ -1035,20 +1037,22 @@ function PolicyForm({
               ["paused", "Pause while copying"],
               ["stopped", "Stop while copying"],
             ] as const
-          ).map(([v, label]) => (
-            <button
-              type="button"
-              key={v}
-              aria-pressed={p.consistency === v}
-              onClick={() => set({ consistency: v })}
-            >
-              {label}
-            </button>
-          ))}
+          )
+            .filter(([v]) => !service.node_id || v === "stopped")
+            .map(([v, label]) => (
+              <button
+                type="button"
+                key={v}
+                aria-pressed={p.consistency === v}
+                onClick={() => set({ consistency: v })}
+              >
+                {label}
+              </button>
+            ))}
         </div>
         <span className="small muted backup-local">
           {p.consistency === "stopped"
-            ? "The service is stopped for a crash-consistent copy and started again afterwards."
+            ? "A running service is stopped for a crash-consistent copy and started again afterwards."
             : "The container is frozen briefly so the volume does not change mid-copy."}{" "}
           Copies older than {Number.isFinite(days) ? days : "—"} days are
           removed once more than {Number.isFinite(count) ? count : "—"} exist.

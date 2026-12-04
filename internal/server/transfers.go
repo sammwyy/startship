@@ -219,6 +219,10 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 			continue
 		}
 		delete(explicit, n.transferRef)
+		if n.Kind == "services" && n.service.NodeID != "" || n.Kind == "volumes" && n.volume.NodeID != "" {
+			fail(w, 409, "agent services and volumes cannot be transferred between workspaces")
+			return true
+		}
 		if !n.sourceAllowed(x) {
 			fail(w, 403, "source workspace permissions do not allow transferring all selected "+n.Kind)
 			return true
@@ -650,7 +654,9 @@ func (a *Server) transferProjectChildren(x *access, p Record, source string, det
 func (a *Server) projectTransferBusy(id string) bool {
 	var locked bool
 	if err := a.store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM execution_locks l JOIN environments e ON e.id=l.resource_id
-		WHERE l.resource_kind='environment' AND e.project_id=?)`, id).Scan(&locked); err != nil || locked {
+		WHERE l.resource_kind='environment' AND e.project_id=?) OR EXISTS (
+		SELECT 1 FROM workload_placements p JOIN environment_deployments d ON d.id=p.target_id
+		WHERE p.target_kind='deployment' AND p.state!='released' AND d.project_id=?)`, id, id).Scan(&locked); err != nil || locked {
 		return true
 	}
 	for _, kind := range []string{"releases", "deployments"} {

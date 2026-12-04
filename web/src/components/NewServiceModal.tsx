@@ -8,18 +8,36 @@ import { ServiceConfig } from "./ServiceConfig";
 import { ErrorMessage, Loading } from "./ui";
 import { CatalogRefresh } from "./CatalogRefresh";
 import { Marketplace } from "./Marketplace";
+import type { PlacementOption } from "./PlacementPanel";
+import { useLiveFeed } from "../providers/LiveProvider";
 
 export function NewServiceModal({
   workspaceId,
+  canPlace = false,
   onClose,
   onSaved,
 }: {
   workspaceId: string;
+  canPlace?: boolean;
   onClose: () => void;
   onSaved: () => Promise<unknown>;
 }) {
   const catalog = useQuery(queries.catalog());
   const [engine, setEngine] = useState<ServiceEngine>();
+  const placement = useQuery({
+    queryKey: ["placement-options", workspaceId],
+    queryFn: () =>
+      request<PlacementOption[]>(`workspaces/${workspaceId}/placement-options`),
+    enabled: canPlace && !!engine,
+  });
+  const live = useLiveFeed<PlacementOption[]>(
+    canPlace && engine
+      ? { topic: "placements", workspace_id: workspaceId }
+      : null,
+  );
+  const agents = (live.data || placement.data || [])
+    .filter((node) => node.kind === "agent" && node.services)
+    .map((node) => ({ value: node.id, label: node.name }));
   return (
     <ServiceModal
       title={engine ? `Configure ${engine.name}` : "Service marketplace"}
@@ -36,6 +54,7 @@ export function NewServiceModal({
         <ServiceConfig
           key={engine.id}
           engine={engine}
+          agents={agents}
           onBack={() => setEngine(undefined)}
           onSave={async (body) => {
             await request(`workspaces/${workspaceId}/services`, body);

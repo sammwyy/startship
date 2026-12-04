@@ -24,7 +24,10 @@ func (a *Server) resolveFileTarget(p []string) (fileTarget, string, bool) {
 		case "volumes":
 			v, err := getResource[Volume](a, "volumes", p[2])
 			if err == nil {
-				t = fileTarget{volume: volumeName(v.ID), workspace: v.WorkspaceID, project: v.ProjectID}
+				t = fileTarget{workspace: v.WorkspaceID, project: v.ProjectID}
+				if v.NodeID == "" {
+					t.volume = volumeName(v.ID)
+				}
 			}
 		case "containers":
 			c, err := a.store.Get(p[2])

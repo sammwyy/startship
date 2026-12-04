@@ -89,6 +89,9 @@ func (a *Server) sleepDeployments(p Record) ([]Record, error) {
 		if err != nil || d.Status != "running" {
 			return nil, fmt.Errorf("project has no healthy deployment")
 		}
+		if d.RemoteRuntime != "" {
+			return nil, fmt.Errorf("agent deployments cannot be put to sleep")
+		}
 		if d.Container != "" {
 			deployments = append(deployments, d)
 		}

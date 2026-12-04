@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sammwyy/startship/internal/agent"
 	"github.com/sammwyy/startship/internal/catalog"
 	"github.com/sammwyy/startship/internal/config"
+	"github.com/sammwyy/startship/internal/store"
 )
 
 func (a *Server) reserveServicePorts(groups ...[]string) {
@@ -106,6 +108,7 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 				Config       map[string]string `json:"config"`
 				ExternalPort int               `json:"external_port"`
 				VolumeID     string            `json:"volume_id"`
+				NodeID       string            `json:"node_id"`
 			}
 			if decode(w, r, &input) != nil {
 				fail(w, 400, "invalid JSON")
@@ -122,6 +125,9 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 			}
 			config, err := catalog.Validate(e, input.Version, input.Config)
 			s := Service{ID: randomID(), WorkspaceID: ws.ID, Name: input.Name, Engine: e.ID, Definition: &e, Version: input.Version, Config: config, ExternalPort: input.ExternalPort, VolumeID: input.VolumeID, Status: "pending", Created: time.Now().UTC(), CreatedBy: uid}
+			if input.NodeID != store.LocalNodeID {
+				s.NodeID = input.NodeID
+			}
 			s.Updated = s.Created
 			if err == nil {
 				err = a.validateService(s)
@@ -130,10 +136,38 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 				fail(w, 400, err.Error())
 				return true
 			}
+			if input.NodeID != "" && input.NodeID != store.LocalNodeID {
+				if !x.at(ws.ID, "")["placement.manage"] {
+					forbidden(w)
+					return true
+				}
+				if !agent.ValidID(input.NodeID) || input.VolumeID != "" {
+					fail(w, 400, "agent services require a new node-local volume")
+					return true
+				}
+				var v Volume
+				if e.DataPath != "" {
+					v = Volume{ID: randomID(), WorkspaceID: ws.ID, Name: s.Name + "-data", NodeID: s.NodeID,
+						ServiceID: s.ID, Created: s.Created, CreatedBy: uid}
+					s.VolumeID = v.ID
+				}
+				if err := a.createRemoteService(s, v); err != nil {
+					if isRemotePlacementError(err) {
+						fail(w, 409, "agent is not eligible for this workspace")
+					} else {
+						fail(w, 400, "could not create agent service")
+					}
+					return true
+				}
+				a.audit(r.Context(), uid, "service.create", s.ID, scopeWorkspace, ws.ID, map[string]string{"node_id": s.NodeID})
+				a.launchService(s.ID, "recreate")
+				reply(w, 201, s)
+				return true
+			}
 			var vol Volume
 			if s.VolumeID != "" {
 				vol, err = getResource[Volume](a, "volumes", s.VolumeID)
-				if err != nil || vol.WorkspaceID != ws.ID || vol.ServiceID != "" || vol.ProjectID != "" || vol.Purpose != "" || e.DataPath == "" {
+				if err != nil || vol.WorkspaceID != ws.ID || vol.ServiceID != "" || vol.ProjectID != "" || vol.Purpose != "" || vol.NodeID != "" || e.DataPath == "" {
 					fail(w, 400, "volume unavailable")
 					return true
 				}
@@ -209,6 +243,10 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 		}
 		if len(p) != 3 {
 			fail(w, 404, "not found")
+			return true
+		}
+		if v.NodeID != "" {
+			fail(w, 409, "agent volumes remain pinned to their node")
 			return true
 		}
 		switch r.Method {
@@ -329,6 +367,9 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 			if err == nil {
 				err = a.validateService(s)
 			}
+			if err == nil && s.NodeID != "" {
+				err = checkRemoteServiceDefinition(s)
+			}
 			if err != nil {
 				fail(w, 400, err.Error())
 				return true
@@ -343,6 +384,19 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 			a.audit(r.Context(), uid, "service.update", s.Name, scopeWorkspace, s.WorkspaceID, nil)
 			reply(w, 200, s)
 		case "DELETE":
+			if s.NodeID != "" {
+				if r.URL.Query().Get("delete_volume") == "true" {
+					fail(w, 409, "agent volumes are retained on the pinned node")
+					return true
+				}
+				if err := a.deleteRemoteService(s); err != nil {
+					fail(w, 409, "could not confirm service removal on its pinned node")
+					return true
+				}
+				a.audit(r.Context(), uid, "service.delete", s.ID, scopeWorkspace, s.WorkspaceID, nil)
+				reply(w, 200, map[string]bool{"ok": true})
+				return true
+			}
 			if err := a.forgetServiceBackups(s.WorkspaceID, s.ID); err != nil {
 				fail(w, 409, err.Error())
 				return true
@@ -384,6 +438,10 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 		return true
 	}
 	if len(p) == 4 && p[3] == "logs" && r.Method == "GET" {
+		if s.NodeID != "" {
+			fail(w, 409, "service logs are not available for agent runtimes")
+			return true
+		}
 		tail := 200
 		if v := r.URL.Query().Get("tail"); v != "" {
 			tail, err = strconv.Atoi(v)

@@ -133,7 +133,9 @@ func (a *Server) workloads(e Endpoint) []workload {
 	out := []workload{}
 	switch e.Kind {
 	case "service":
-		out = append(out, workload{Container: serviceContainer(e.ID), Primary: true})
+		if s, err := getResource[Service](a, "services", e.ID); err == nil && s.NodeID == "" {
+			out = append(out, workload{Container: serviceContainer(e.ID), Primary: true})
+		}
 	case "app":
 		app, err := getResource[recipeApp](a, "recipe_apps", e.ID)
 		if err != nil {
@@ -573,6 +575,13 @@ func (a *Server) createConnection(w http.ResponseWriter, r *http.Request, ws, ui
 		if !a.endpointAllowed(x, ws, e) {
 			forbidden(w)
 			return
+		}
+		if e.Kind == "service" {
+			s, err := getResource[Service](a, "services", e.ID)
+			if err != nil || s.NodeID != "" {
+				fail(w, 409, "network connections to agent services are not supported")
+				return
+			}
 		}
 	}
 	networkingMu.Lock()

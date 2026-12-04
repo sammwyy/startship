@@ -187,7 +187,7 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 				return x, Record{}, "invalid subscription"
 			}
 		}
-	case "workspace", "domain_grants", "certificates", "services", "volumes", "firewall", "backup_runs", "restore_runs", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks", "integrations":
+	case "workspace", "domain_grants", "certificates", "services", "volumes", "firewall", "backup_runs", "restore_runs", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks", "integrations", "placements":
 		id, kind = s.WorkspaceID, "workspaces"
 		if s.Topic == "integrations" && !x.at(s.WorkspaceID, "")["integrations.view"] {
 			return x, Record{}, "forbidden"
@@ -213,6 +213,11 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 		id, kind, perm = s.ContainerID, "apps", "logs.view"
 	case "audit_activity":
 		if !x.platform("audit.view") {
+			return x, Record{}, "forbidden"
+		}
+		return x, Record{}, ""
+	case "nodes":
+		if !x.platform("nodes.view") {
 			return x, Record{}, "forbidden"
 		}
 		return x, Record{}, ""
@@ -371,6 +376,18 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		return data, nil, r, ""
 	case "system_telemetry":
 		return a.telemetry.snapshot(), nil, r, ""
+	case "nodes":
+		data, err := a.nodePage("")
+		if err != nil {
+			return nil, nil, r, "node inventory unavailable"
+		}
+		return data, nil, r, ""
+	case "placements":
+		options, err := a.placementOptions(r.ID)
+		if err != nil {
+			return nil, nil, r, "placement options unavailable"
+		}
+		return options, nil, r, ""
 	case "recipes_catalog", "services_catalog":
 		a.ensureCatalog(s.Topic)
 		entries, meta := a.catalogData(s.Topic)
@@ -784,8 +801,10 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				switch s.Topic {
 				case "log_tail":
 					key = "log_tail:" + s.EnvironmentID
-				case "system_dashboard", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog", "metrics":
+				case "system_dashboard", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog", "metrics", "nodes":
 					key = s.Topic
+				case "placements":
+					key = "nodes"
 				case "environments":
 					key = "environments:" + s.ProjectID
 				case "deployment_hooks", "hook_log":

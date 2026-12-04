@@ -11,6 +11,7 @@ import { ServicePicker } from "../../components/ServiceUI";
 import type { DeploymentEnvironment } from "../../services/types";
 import { queries } from "../../services/queries";
 import { ConfigSync } from "./DeploymentLifecycle";
+import { PlacementPanel } from "../../components/PlacementPanel";
 
 interface DenyRule {
   subject_type: "user" | "role";
@@ -122,6 +123,14 @@ export function EnvironmentView() {
       {environment && persistent && !(manageAccess && showAccess) && (
         <>
           {editable && <ConfigSync key={environment.id} />}
+          {project.workspace_id && can("placement.manage", project) && (
+            <PlacementPanel
+              key={path}
+              path={path}
+              workspace={project.workspace_id}
+              editable={can("project.settings", project)}
+            />
+          )}
           <TargetForm
             key={`${environment.id}:${environment.version}`}
             environment={environment}
@@ -514,14 +523,14 @@ function TargetForm({
         placeholder="Default"
       />
       <div className="deployment-actions">
-        <button className="primary">
-          {environment ? "Save target settings" : "Create environment"}
-        </button>
         {onArchive && (
           <button type="button" onClick={onArchive}>
             Archive environment
           </button>
         )}
+        <button className="primary">
+          {environment ? "Save target settings" : "Create environment"}
+        </button>
       </div>
     </AsyncForm>
   );

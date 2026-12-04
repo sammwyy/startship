@@ -63,6 +63,7 @@ func (a *Server) publicRouter() *router.Router {
 		}
 		a.router = router.New(router.Hooks{
 			Challenge: a.serveChallenge,
+			Remote:    a.remoteTransport,
 			Dashboard: func(w http.ResponseWriter, r *http.Request) bool {
 				if a.dashboardDomain == "" || routing.NormalizeHost(r.Host) != routing.NormalizeHost(a.dashboardDomain) {
 					return false

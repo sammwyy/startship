@@ -1,7 +1,7 @@
 package store
 
 // Bump when the schema changes incompatibly.
-const schemaVersion = "4"
+const schemaVersion = "5"
 
 // schema is the complete database layout. Startship has no released installs
 // to carry forward, so tables are created in their final shape.
@@ -9,6 +9,51 @@ const schema = `
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS record_parent_key ON records(id,parent);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nodes (
+  id TEXT PRIMARY KEY, name TEXT COLLATE NOCASE NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK(kind IN ('local','agent')),
+  state TEXT NOT NULL CHECK(state IN ('planned','ready','stale','offline','draining','revoked')),
+  generation INTEGER NOT NULL DEFAULT 1, cert_fingerprint TEXT, cert_expires_at INTEGER,
+  last_seen_at INTEGER, protocol INTEGER, version TEXT, capabilities TEXT NOT NULL DEFAULT '{}',
+  capacity TEXT NOT NULL DEFAULT '{}', labels TEXT NOT NULL DEFAULT '{}'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS nodes_one_local ON nodes(kind) WHERE kind='local';
+CREATE TABLE IF NOT EXISTS node_inventory (
+  node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+  node_generation INTEGER NOT NULL, observed_at INTEGER NOT NULL,
+  entries TEXT NOT NULL, unexpected INTEGER NOT NULL, upgrade_key_id TEXT NOT NULL, services INTEGER NOT NULL, archives INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS node_enrollments (
+  token_digest TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_actor TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS node_workspaces (
+  node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE, PRIMARY KEY(node_id,workspace_id)
+);
+CREATE TABLE IF NOT EXISTS placement_policies (
+  workspace_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  target_kind TEXT NOT NULL CHECK(target_kind IN ('workspace','environment','service')),
+  target_id TEXT NOT NULL, revision INTEGER NOT NULL, selector TEXT NOT NULL,
+  requirements TEXT NOT NULL, preferred_node_id TEXT REFERENCES nodes(id),
+  PRIMARY KEY(workspace_id,target_kind,target_id)
+);
+CREATE TABLE IF NOT EXISTS workload_placements (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  target_kind TEXT NOT NULL CHECK(target_kind IN ('deployment','build','service','volume')),
+  target_id TEXT NOT NULL, node_id TEXT NOT NULL REFERENCES nodes(id), generation INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('reserved','assigned','fencing','released')),
+  reservation TEXT NOT NULL DEFAULT '{}', last_observed_at INTEGER, UNIQUE(target_kind,target_id,generation)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS placement_held ON workload_placements(target_kind,target_id) WHERE state!='released';
+CREATE INDEX IF NOT EXISTS placement_by_node ON workload_placements(node_id,state);
+CREATE TABLE IF NOT EXISTS node_commands (
+  id TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES nodes(id),
+  placement_id TEXT REFERENCES workload_placements(id) ON DELETE SET NULL, node_generation INTEGER NOT NULL,
+  operation TEXT NOT NULL, payload TEXT NOT NULL, result TEXT, state TEXT NOT NULL,
+  created_at INTEGER NOT NULL, deadline_at INTEGER NOT NULL, observed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS node_commands_delivery ON node_commands(node_id,state,deadline_at);
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, must_change_password INTEGER NOT NULL DEFAULT 0, display_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS secret_versions (
   id TEXT PRIMARY KEY, workspace_id TEXT REFERENCES records(id) ON DELETE RESTRICT,

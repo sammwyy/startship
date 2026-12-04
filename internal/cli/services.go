@@ -105,7 +105,7 @@ func (c *cli) runServices(args []string) error {
 		return errors.New("services action or workspace required; run startship help")
 	}
 	op := args[0]
-	allowed := map[string]string{"list": "", "create": "version set port volume", "show": "", "patch": "version set port", "start": "", "stop": "", "restart": "", "logs": "tail", "delete": "delete-volume"}
+	allowed := map[string]string{"list": "", "create": "version set port volume node", "show": "", "patch": "version set port", "start": "", "stop": "", "restart": "", "logs": "tail", "delete": "delete-volume"}
 	flags, ok := allowed[op]
 	if !ok {
 		return fmt.Errorf("unknown services action %q", op)
@@ -180,6 +180,9 @@ func (c *cli) runServices(args []string) error {
 		body["engine"], body["name"] = p[1], p[2]
 		if a.has("volume") {
 			body["volume_id"] = a.value("volume")
+		}
+		if a.has("node") {
+			body["node_id"] = a.value("node")
 		}
 	case "patch":
 		method = "PATCH"

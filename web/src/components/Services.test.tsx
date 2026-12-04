@@ -53,7 +53,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.mocked(request).mockReset();
 });
-function catalog() {
+function catalog(canPlace = false) {
   return render(
     <QueryClientProvider
       client={
@@ -62,6 +62,7 @@ function catalog() {
     >
       <NewServiceModal
         workspaceId="w"
+        canPlace={canPlace}
         onClose={vi.fn()}
         onSaved={vi.fn().mockResolvedValue(undefined)}
       />
@@ -69,6 +70,55 @@ function catalog() {
   );
 }
 describe("service catalog", () => {
+  it("creates services on eligible agents without listing unsupported nodes", async () => {
+    vi.mocked(request).mockImplementation(async (path) => {
+      if (path === "catalog/status") return { source: "bundled" };
+      if (path === "workspaces/w/placement-options")
+        return [
+          { id: "local", name: "Local host", kind: "local", state: "ready" },
+          {
+            id: "agent-1",
+            name: "Ready worker",
+            kind: "agent",
+            state: "ready",
+            services: true,
+          },
+          { id: "agent-2", name: "Old worker", kind: "agent", state: "ready" },
+        ];
+      return [engine];
+    });
+    catalog(true);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /PostgreSQL/ }),
+    );
+    const picker = await screen.findByRole("button", {
+      name: "Execution node",
+    });
+    expect(picker).toHaveTextContent("Local host");
+    expect(
+      screen.getByText(/keep this off for private project connections/i),
+    ).toBeInTheDocument();
+    await userEvent.click(picker);
+    expect(
+      screen.queryByRole("option", { name: "Old worker" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("option", { name: "Ready worker" }));
+    expect(
+      screen.getByText(/publish a port on the agent host/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/keep this off for private project connections/i),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Deploy service" }),
+    );
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "workspaces/w/services",
+        expect.objectContaining({ node_id: "agent-1" }),
+      ),
+    );
+  });
   it("filters the modal marketplace by category", async () => {
     vi.mocked(request).mockImplementation(async (path) =>
       path === "catalog/status"

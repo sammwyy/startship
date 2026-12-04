@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sammwyy/startship/internal/agent"
 	"github.com/sammwyy/startship/internal/backup"
 	"github.com/sammwyy/startship/internal/cron"
 	"github.com/sammwyy/startship/internal/store"
@@ -595,11 +596,13 @@ func (a *Server) executeBackup(id string) {
 		a.failBackup(run, err)
 		return
 	}
-	if err := a.ensureBackupImage(); err != nil {
-		a.failBackup(run, backup.TransientError{Err: err})
-		return
+	if s.NodeID == "" {
+		if err := a.ensureBackupImage(); err != nil {
+			a.failBackup(run, backup.TransientError{Err: err})
+			return
+		}
 	}
-	consistency, resume, err := a.quiesceService(s, run.Consistency)
+	consistency, resume, err := a.quiesceService(ctx, s, run.Consistency)
 	if err != nil {
 		a.failBackup(run, err)
 		return
@@ -611,12 +614,16 @@ func (a *Server) executeBackup(id string) {
 	m := backup.Manifest{Format: backup.Format, Version: backup.ManifestVersion, BackupID: run.ID, WorkspaceID: run.WorkspaceID, CreatedAt: run.CreatedAt,
 		Trigger: run.Trigger, Adapter: backupAdapter, Consistency: consistency, Startship: version.Version, Target: run.Target, Encryption: backup.Encryption{Mode: "none"}}
 	m.Target.Name, m.Target.EngineVersion = s.Name, s.Version
-	pr, pw := io.Pipe()
-	go func() {
-		pw.CloseWithError(a.backupStream(ctx, pw, "run", "--rm", "--label", "startship.managed=true", "--network", "none", "-v", volumeName(s.VolumeID)+":/data:ro", backupImage(), "tar", "-cf", "-", "-C", "/data", "."))
-	}()
-	m, err = backup.Publish(ctx, st, prefix, m, pr, backup.DefaultLimits)
-	pr.CloseWithError(io.ErrClosedPipe)
+	if s.NodeID != "" {
+		m, err = a.publishAgentBackup(ctx, s, st, prefix, m, resume)
+	} else {
+		pr, pw := io.Pipe()
+		go func() {
+			pw.CloseWithError(a.backupStream(ctx, pw, "run", "--rm", "--label", "startship.managed=true", "--network", "none", "-v", volumeName(s.VolumeID)+":/data:ro", backupImage(), "tar", "-cf", "-", "-C", "/data", "."))
+		}()
+		m, err = backup.Publish(ctx, st, prefix, m, pr, backup.DefaultLimits)
+		pr.CloseWithError(io.ErrClosedPipe)
+	}
 	resume()
 	if err != nil {
 		a.failBackup(run, err)
@@ -673,8 +680,45 @@ func (a *Server) ensureBackupImage() error {
 
 // quiesceService pauses or stops a running service for a capture and
 // reports the consistency level the capture actually has.
-func (a *Server) quiesceService(s Service, want string) (string, func(), error) {
+func (a *Server) publishAgentBackup(ctx context.Context, s Service, st backup.Store, prefix string, m backup.Manifest, resume func()) (backup.Manifest, error) {
+	file, err := os.CreateTemp(a.data, "agent-backup-")
+	if err != nil {
+		return m, err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	err = a.runVolumeArchive(ctx, s, s.VolumeID, agent.ArchiveCommand{Action: "capture"}, nil, file)
+	resume()
+	if err != nil {
+		return m, backup.TransientError{Err: err}
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return m, err
+	}
+	return backup.Publish(ctx, st, prefix, m, file, backup.DefaultLimits)
+}
+
+func (a *Server) quiesceService(ctx context.Context, s Service, want string) (string, func(), error) {
 	noop := func() {}
+	if s.NodeID != "" {
+		if s.Status != "running" && s.Status != "stopped" {
+			return "", noop, permanentBackupError{"agent service state is not known"}
+		}
+		if err := a.remoteServiceOperation(ctx, s, "stop"); err != nil {
+			return "", noop, backup.TransientError{Err: err}
+		}
+		var once sync.Once
+		return backup.ConsistencyStopped, func() {
+			once.Do(func() {
+				if s.Status == "running" {
+					if err := a.remoteServiceOperation(context.Background(), s, "start"); err != nil {
+						s.Status, s.LastError = "failed", "Could not resume service after agent backup."
+						_ = a.saveService(s)
+					}
+				}
+			})
+		}, nil
+	}
 	if s.Status != "running" {
 		return backup.ConsistencyStopped, noop, nil
 	}

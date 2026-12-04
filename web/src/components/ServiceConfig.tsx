@@ -20,15 +20,19 @@ export function ServiceConfig({
   onSave,
   onBack,
   disabled = false,
+  agents = [],
 }: {
   engine: ServiceEngine;
   service?: Service;
   onSave: (body: Record<string, unknown>) => Promise<unknown>;
   onBack?: () => void;
   disabled?: boolean;
+  agents?: { value: string; label: string }[];
 }) {
   const [name, setName] = useState(service?.name || engine.id),
     [version, setVersion] = useState(service?.version || engine.versions[0]);
+  const [node, setNode] = useState("");
+  const unavailable = !!node && !agents.some((agent) => agent.value === node);
   const [config, setConfig] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       (engine.fields || []).map((f) => [
@@ -54,6 +58,7 @@ export function ServiceConfig({
       onSubmit={async () => {
         await onSave({
           ...(!service ? { name, engine: engine.id } : {}),
+          ...(node ? { node_id: node } : {}),
           version,
           config,
           external_port: exposed ? Number(port) : 0,
@@ -108,6 +113,26 @@ export function ServiceConfig({
             disabled={disabled}
           />
         </div>
+        {!service && (agents.length > 0 || node) && (
+          <div className="service-form-grid">
+            <ServicePicker
+              label="Execution node"
+              value={node}
+              options={[
+                { value: "", label: "Local host" },
+                ...agents,
+                ...(unavailable
+                  ? [{ value: node, label: "Unavailable agent" }]
+                  : []),
+              ]}
+              onChange={setNode}
+              disabled={disabled}
+            />
+            <p className="small muted">
+              Agent services and their volumes stay on the selected node.
+            </p>
+          </div>
+        )}
         {!!engine.fields?.length && (
           <>
             <div className="service-section-label">CONFIGURATION</div>
@@ -177,8 +202,9 @@ export function ServiceConfig({
           <div>
             <strong>Expose to the internet</strong>
             <p>
-              Publish a host port. Keep this off for private project
-              connections.
+              {node || service?.node_id
+                ? "Publish a port on the agent host. Workspace connections are unavailable for agent services."
+                : "Publish a host port. Keep this off for private project connections."}
             </p>
           </div>
           <button
@@ -241,7 +267,7 @@ export function ServiceConfig({
         )}
         <button
           className="primary"
-          disabled={!nameValid || !portValid || disabled}
+          disabled={!nameValid || !portValid || disabled || unavailable}
         >
           <Icon name={service ? "check" : "rocket"} />
           {service ? "Save changes" : "Deploy service"}

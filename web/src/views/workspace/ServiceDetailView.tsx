@@ -65,11 +65,17 @@ export function ServiceDetailView() {
     engine = s?.definition || listed,
     allowed = can("services.manage", workspace),
     backupPerms = useBackupPermissions(workspace);
+  const placement = useQuery({
+    queryKey: [`services/${serviceId}`, "placement"],
+    queryFn: () =>
+      request<{ node_name?: string }>(`services/${serviceId}/placement`),
+    enabled: !!s?.node_id,
+  });
   const logs = useQuery({
     queryKey: [`services/${serviceId}/logs?tail=200`],
     queryFn: () =>
       request<{ log: string }>(`services/${serviceId}/logs?tail=200`),
-    enabled: tab === "logs" && !!s,
+    enabled: tab === "logs" && !!s && !s.node_id,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
@@ -104,16 +110,18 @@ export function ServiceDetailView() {
         actions={
           <>
             <Badge status={s.status} />
-            {s.volume_id && can("files.read", workspace) && (
+            {!s.node_id && s.volume_id && can("files.read", workspace) && (
               <FileExplorerButton
                 target={`volumes/${s.volume_id}`}
                 label={`${s.name} data`}
               />
             )}
-            {s.status === "running" && can("containers.exec", workspace) && (
-              <TerminalButton target={`services/${s.id}`} label={s.name} />
-            )}
-            {allowed && (
+            {!s.node_id &&
+              s.status === "running" &&
+              can("containers.exec", workspace) && (
+                <TerminalButton target={`services/${s.id}`} label={s.name} />
+              )}
+            {allowed && !s.node_id && (
               <ResourceTransfer
                 kind="services"
                 id={s.id}
@@ -158,8 +166,10 @@ export function ServiceDetailView() {
       <nav className="service-tabs" aria-label="Service sections">
         {[
           "connection",
-          ...(can("services.metrics.view", workspace) ? ["resources"] : []),
-          "logs",
+          ...(!s.node_id && can("services.metrics.view", workspace)
+            ? ["resources"]
+            : []),
+          ...(!s.node_id ? ["logs"] : []),
           ...(s.volume_id ? ["backups"] : []),
           ...(allowed ? ["settings"] : []),
         ].map((t) => (
@@ -172,14 +182,27 @@ export function ServiceDetailView() {
           </button>
         ))}
       </nav>
-      {tab === "resources" && can("services.metrics.view", workspace) && (
-        <ObservabilityHistory
-          kind="service"
-          path={`services/${s.id}/metrics`}
-          subscription={{ topic: "metrics", service_id: s.id }}
-        />
+      {tab === "resources" &&
+        !s.node_id &&
+        can("services.metrics.view", workspace) && (
+          <ObservabilityHistory
+            kind="service"
+            path={`services/${s.id}/metrics`}
+            subscription={{ topic: "metrics", service_id: s.id }}
+          />
+        )}
+      {s.node_id && ["connection", "resources", "logs"].includes(tab) && (
+        <section className="panel service-panel">
+          <h2>Agent placement</h2>
+          <p>
+            This service is pinned to{" "}
+            <strong>{placement.data?.node_name || s.node_id}</strong>. Workspace
+            connections, logs, metrics, files, and the terminal are unavailable.
+          </p>
+          {s.external_port > 0 && <p>{externalEndpoint(s)}</p>}
+        </section>
       )}
-      {tab === "connection" && (
+      {tab === "connection" && !s.node_id && (
         <div className="service-detail-grid">
           <div className="service-detail-main">
             <section className="panel service-panel">
@@ -303,7 +326,7 @@ export function ServiceDetailView() {
           </aside>
         </div>
       )}
-      {tab === "logs" && (
+      {tab === "logs" && !s.node_id && (
         <section className="panel service-panel">
           <div className="service-section-head">
             <h2>

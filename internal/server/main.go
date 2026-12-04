@@ -91,10 +91,14 @@ func Run(settings config.Daemon) {
 	if e = a.bootstrapAdmin(os.Getenv("STARTSHIP_ADMIN_USER"), os.Getenv("STARTSHIP_ADMIN_PASSWORD")); e != nil {
 		log.Fatal(e)
 	}
-	a.restore()
-	a.reconcileServices()
 	metricsContext, stopMetrics := context.WithCancel(context.Background())
 	defer stopMetrics()
+	nodeServer, e := a.startNodeTransport(metricsContext, os.Getenv("STARTSHIP_AGENT_ADDR"), os.Getenv("STARTSHIP_AGENT_URL"))
+	if e != nil {
+		log.Fatal(e)
+	}
+	a.restore()
+	a.reconcileServices()
 	metricsDone := a.startObservability(metricsContext)
 	a.initNetwork(settings)
 	go a.watchNetwork(metricsContext)
@@ -132,6 +136,9 @@ func Run(settings config.Daemon) {
 	defer cancel()
 	a.stopRouterListeners()
 	socket.Shutdown(ctx)
+	if nodeServer != nil {
+		nodeServer.Shutdown(ctx)
+	}
 	stopMetrics()
 	<-metricsDone
 }
