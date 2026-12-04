@@ -64,19 +64,19 @@ export function DeploymentsView() {
       <ProjectHeading
         title="Deployments"
         actions={
-          <div className="deployment-actions">
-            <label
-              className="inline-check"
+          <>
+            <button
+              type="button"
+              className="deployment-cache-toggle"
+              role="switch"
+              aria-checked={noCache}
+              disabled={busy || blocked || !can("deploy", project)}
+              onClick={() => setNoCache(!noCache)}
               title="Applies to new builds. Redeploy reuses the selected deployment's image."
             >
-              <input
-                type="checkbox"
-                checked={noCache}
-                disabled={busy || blocked || !can("deploy", project)}
-                onChange={(e) => setNoCache(e.target.checked)}
-              />
+              <span className="deployment-cache-track" aria-hidden="true" />
               Build without cache
-            </label>
+            </button>
             {!releases.find((r) => r.id === selected)?.preview_id && (
               <button
                 disabled={
@@ -103,7 +103,7 @@ export function DeploymentsView() {
               <Icon name="plus" />
               Deploy
             </button>
-          </div>
+          </>
         }
       />
       <div className="project-deployments">

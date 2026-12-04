@@ -1465,16 +1465,68 @@
   flex-wrap: wrap;
   gap: 10px;
 }
-.deployment-actions .inline-check {
-  margin: 0 4px 0 0;
-  font-size: 10px;
+.deployment-toolbar-placeholder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-.sidebar-layout .heading:has(.deployment-actions) {
+.sidebar-layout
+  .heading:has(
+    :is(
+      .compact-picker,
+      .deployment-cache-toggle,
+      .deployment-toolbar-placeholder
+    )
+  ) {
   flex-wrap: wrap;
 }
-.sidebar-layout .heading:has(.deployment-actions) .heading-actions {
+.sidebar-layout
+  .heading-actions:has(
+    :is(
+      .compact-picker,
+      .deployment-cache-toggle,
+      .deployment-toolbar-placeholder
+    )
+  ) {
   max-width: 100%;
-  margin-left: auto;
+}
+.deployment-cache-track {
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: 22px;
+  height: 13px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--field);
+}
+.deployment-cache-track::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.deployment-cache-toggle[aria-checked="true"] .deployment-cache-track {
+  justify-content: flex-end;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.deployment-cache-toggle[aria-checked="true"] .deployment-cache-track::after {
+  background: var(--accent-text);
+}
+@media (max-width: 760px) {
+  .sidebar-layout
+    .heading-actions:has(
+      :is(
+        .compact-picker,
+        .deployment-cache-toggle,
+        .deployment-toolbar-placeholder
+      )
+    ) {
+    justify-content: flex-start;
+  }
 }
 .project-deployments .project-log-panel {
   display: flex;
