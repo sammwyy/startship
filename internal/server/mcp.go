@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sammwyy/startship/internal/agent"
+	"github.com/sammwyy/startship/internal/store"
 	"github.com/sammwyy/startship/internal/version"
 )
 
@@ -374,6 +376,20 @@ func init() {
 		tool("move_resource", "Move to another workspace", "Move a resource and its linked resources into another workspace.", false, true, transferToolSchema(true), transferTool("move")),
 		tool("whoami", "Who am I", "The account and token this MCP connection acts as, with platform permissions.", true, false, object(nil),
 			func(c *mcpCall, _ map[string]any) (any, error) { return c.do("GET", "me", nil) }),
+		tool("list_nodes", "List execution nodes", "Read node inventory and status. Requires platform node view permission.", true, false,
+			object(map[string]any{"after": text("Cursor from the previous page.")}),
+			func(c *mcpCall, in map[string]any) (any, error) {
+				return c.do("GET", "system/nodes?after="+url.QueryEscape(str(in, "after")), nil)
+			}),
+		tool("get_node", "Get execution node status", "Read one node's status, capabilities and capacity. Requires platform node view permission.", true, false,
+			object(map[string]any{"node_id": text("Node ID from list_nodes.")}, "node_id"),
+			func(c *mcpCall, in map[string]any) (any, error) {
+				id := str(in, "node_id")
+				if id != store.LocalNodeID && !agent.ValidID(id) {
+					return nil, errors.New("invalid node ID")
+				}
+				return c.do("GET", "system/nodes/"+id, nil)
+			}),
 		tool("list_integrations", "List workspace integrations", "GitHub integrations connected to a workspace, with status and repository access. Credentials are never returned.", true, false,
 			object(map[string]any{"workspace": workspaceArg}, "workspace"),
 			func(c *mcpCall, in map[string]any) (any, error) {

@@ -149,3 +149,39 @@ func TestMCPServer(t *testing.T) {
 		t.Fatal("MCP action not attributed to its token", entries[0])
 	}
 }
+
+func TestMCPNodeInventory(t *testing.T) {
+	a := testServer(t)
+	if _, err := a.createUser("nodeadmin", "password123"); err != nil {
+		t.Fatal(err)
+	}
+	h := a.api()
+	cookie := accountLogin(t, h, "nodeadmin", "password123")
+	_, admin := mintToken(t, h, cookie, `{"name":"fleet","all_workspaces":true,"access":"admin","api":false,"mcp":true}`)
+	_, operator := mintToken(t, h, cookie, `{"name":"operator","all_workspaces":true,"access":"operate","api":false,"mcp":true}`)
+	call := func(token, params string) map[string]any {
+		t.Helper()
+		w := bearerCall(t, h, "POST", "mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+params+`}`, token, 200)
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	list := `{"name":"list_nodes"}`
+	result := call(admin, list)["result"].(map[string]any)
+	nodes := result["structuredContent"].(map[string]any)["nodes"].([]any)
+	if len(nodes) != 1 || nodes[0].(map[string]any)["id"] != "local" {
+		t.Fatal(nodes)
+	}
+	result = call(admin, `{"name":"get_node","arguments":{"node_id":"local"}}`)["result"].(map[string]any)
+	if result["structuredContent"].(map[string]any)["state"] != "ready" {
+		t.Fatal(result)
+	}
+	if call(operator, list)["result"].(map[string]any)["isError"] != true {
+		t.Fatal("operate token could list platform inventory")
+	}
+	if call(admin, `{"name":"revoke_node","arguments":{"node_id":"local"}}`)["error"] == nil {
+		t.Fatal("MCP exposed a node mutation")
+	}
+}
