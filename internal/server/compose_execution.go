@@ -182,7 +182,9 @@ func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg com
 		}
 	}()
 	checkout := filepath.Join(dir, "source")
-	if err := a.clone(job, checkout, out); err != nil {
+	source := job
+	source.ID, source.Kind = job.ProjectID, "projects"
+	if err := a.clone(source, checkout, out); err != nil {
 		return store.BuildArtifact{}, err
 	}
 	commit, err := a.sourceRevision(job, checkout)

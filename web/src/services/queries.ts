@@ -25,7 +25,9 @@ import type {
   Connection,
   WorkspaceNetwork,
   Backups,
-  GitHubConnection,
+  GitHubAppSettings,
+  GitHubIntegrations,
+  GitHubIntegration,
   GitHubRepository,
   DeploymentEnvironment,
   ProjectStrategy,
@@ -42,8 +44,15 @@ export const queries = {
     resource<DeploymentEnvironment[]>(`projects/${id}/environments`),
   strategy: (id: string) =>
     resource<ProjectStrategy>(`projects/${id}/strategy`),
-  github: () => resource<GitHubConnection>("me/github"),
-  githubRepos: () => resource<GitHubRepository[]>("me/github/repos"),
+  githubApp: () => resource<GitHubAppSettings>("system/github-app"),
+  integrations: (workspace: string) =>
+    resource<GitHubIntegrations>(`workspaces/${workspace}/integrations`),
+  integration: (workspace: string, id: string) =>
+    resource<{
+      integration: GitHubIntegration;
+      repositories: GitHubRepository[];
+      can_manage: boolean;
+    }>(`workspaces/${workspace}/integrations/${id}`),
   catalog: () => resource<ServiceEngine[]>("catalog"),
   services: (id: string) =>
     resource<{ services: Service[] }>(`workspaces/${id}/services`),

@@ -88,11 +88,14 @@ describe("project configuration", () => {
     expect(() => sourceData(form)).toThrow("Choose a GitHub repository");
     form.set("existing_github", "true");
     expect(sourceData(form)).toEqual({ branch: "trunk" });
-    form.set("github_repository", JSON.stringify([3, 56, "org/private"]));
+    form.set(
+      "github_repository",
+      JSON.stringify(["integration-3", 56, "org/private"]),
+    );
     expect(sourceData(form)).toEqual({
       branch: "trunk",
       github: {
-        installation_id: 3,
+        integration_id: "integration-3",
         repository_id: 56,
         repository: "org/private",
       },

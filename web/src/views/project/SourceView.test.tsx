@@ -43,7 +43,11 @@ const project = {
 
 function renderSource() {
   const client = new QueryClient();
-  client.setQueryData(["me/github"], { connected: false });
+  client.setQueryData(["workspaces/workspace-1/integrations"], {
+    integrations: [],
+    can_manage: true,
+    configured: true,
+  });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -75,7 +79,7 @@ it("hides manual webhook controls for a GitHub App source even if it has a secre
   state.project = {
     ...project,
     github: {
-      installation_id: 1,
+      integration_id: "integration-1",
       repository_id: 2,
       repository: "org/example",
     },
@@ -108,7 +112,7 @@ it("switches among ZIP, Git, and GitHub without mixing source fields", () => {
   fireEvent.click(screen.getByRole("radio", { name: "GitHub" }));
   expect(screen.getByRole("link", { name: "Connect GitHub" })).toHaveAttribute(
     "href",
-    "/account/connections",
+    "/workspace/workspace-1/integrations",
   );
   expect(screen.queryByLabelText("Repository URL")).not.toBeInTheDocument();
 });
@@ -157,14 +161,70 @@ it("forwards a dropped ZIP to the file input for upload", () => {
 
 it("opens GitHub setup without unmounting a project creation draft", () => {
   const client = new QueryClient();
-  client.setQueryData(["me/github"], { connected: false });
+  client.setQueryData(["workspaces/workspace-1/integrations"], {
+    integrations: [],
+    can_manage: true,
+    configured: true,
+  });
   render(
     <QueryClientProvider client={client}>
-      <SourceFields preserveDraft />
+      <SourceFields workspaceId="workspace-1" preserveDraft />
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("radio", { name: "GitHub" }));
   const connect = screen.getByRole("link", { name: "Connect GitHub" });
-  expect(connect).toHaveAttribute("href", "/#/account/connections");
+  expect(connect).toHaveAttribute(
+    "href",
+    "/#/workspace/workspace-1/integrations",
+  );
   expect(connect).toHaveAttribute("target", "_blank");
+});
+
+it("lists available repositories from active workspace integrations", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["workspaces/workspace-1/integrations"], {
+    integrations: [
+      { id: "i1", account_login: "my-org", status: "active" },
+      { id: "i2", account_login: "gone", status: "revoked" },
+    ],
+    can_manage: false,
+    configured: true,
+  });
+  client.setQueryData(["workspaces/workspace-1/integrations/i1"], {
+    repositories: [
+      {
+        integration_id: "i1",
+        repository_id: 30,
+        full_name: "my-org/api",
+        default_branch: "trunk",
+        private: true,
+        available: true,
+      },
+      {
+        integration_id: "i1",
+        repository_id: 31,
+        full_name: "my-org/lost",
+        default_branch: "main",
+        private: false,
+        available: false,
+      },
+    ],
+  });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <SourceFields workspaceId="workspace-1" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "GitHub" }));
+  expect(screen.getByText("1 GitHub integration")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "GitHub repository" }));
+  expect(screen.queryByText("my-org/lost")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("my-org/api"));
+  expect(
+    container.querySelector<HTMLInputElement>("input[name=github_repository]")!
+      .value,
+  ).toBe(JSON.stringify(["i1", 30, "my-org/api"]));
+  expect(screen.getByLabelText("Branch")).toHaveValue("trunk");
 });

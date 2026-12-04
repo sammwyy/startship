@@ -1,7 +1,7 @@
 package store
 
 // Bump when the schema changes incompatibly.
-const schemaVersion = "1"
+const schemaVersion = "2"
 
 // schema is the complete database layout. Startship has no released installs
 // to carry forward, so tables are created in their final shape.
@@ -10,12 +10,63 @@ CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owne
 CREATE UNIQUE INDEX IF NOT EXISTS record_parent_key ON records(id,parent);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, must_change_password INTEGER NOT NULL DEFAULT 0, display_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS github_apps(user_id TEXT PRIMARY KEY, hook_id TEXT NOT NULL UNIQUE, app_id INTEGER NOT NULL UNIQUE, slug TEXT NOT NULL, private_key TEXT NOT NULL, webhook_secret TEXT NOT NULL, client_id TEXT NOT NULL, client_secret TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS github_setup(state TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, hook_id TEXT NOT NULL, base_url TEXT NOT NULL, organization TEXT NOT NULL, expires INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS github_installations(hook_id TEXT NOT NULL, installation_id INTEGER NOT NULL, account TEXT NOT NULL, PRIMARY KEY(hook_id,installation_id));
-CREATE TABLE IF NOT EXISTS github_deliveries(hook_id TEXT NOT NULL, delivery TEXT NOT NULL, received INTEGER NOT NULL, PRIMARY KEY(hook_id,delivery));
-CREATE TRIGGER IF NOT EXISTS github_app_cleanup AFTER DELETE ON github_apps BEGIN DELETE FROM github_installations WHERE hook_id=OLD.hook_id; DELETE FROM github_deliveries WHERE hook_id=OLD.hook_id; END;
-CREATE TRIGGER IF NOT EXISTS github_user_cleanup AFTER DELETE ON users BEGIN DELETE FROM github_apps WHERE user_id=OLD.id; DELETE FROM github_setup WHERE user_id=OLD.id; END;
+CREATE TABLE IF NOT EXISTS secret_versions (
+  id TEXT PRIMARY KEY, workspace_id TEXT REFERENCES records(id) ON DELETE RESTRICT,
+  purpose TEXT NOT NULL, key_id TEXT NOT NULL, nonce BLOB NOT NULL,
+  ciphertext BLOB NOT NULL, created_at INTEGER NOT NULL, revoked_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS github_app_registration (
+  id INTEGER PRIMARY KEY CHECK(id=1), app_id INTEGER NOT NULL UNIQUE,
+  client_id TEXT NOT NULL, slug TEXT NOT NULL, private_key_id TEXT NOT NULL REFERENCES secret_versions(id),
+  webhook_secret_id TEXT NOT NULL REFERENCES secret_versions(id),
+  client_secret_id TEXT REFERENCES secret_versions(id), updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS github_integrations (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id),
+  registration_id INTEGER NOT NULL REFERENCES github_app_registration(id), installation_id INTEGER NOT NULL,
+  account_id INTEGER NOT NULL, account_login TEXT NOT NULL, account_type TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('active','suspended','revoked','permissions','disconnected')),
+  metadata TEXT NOT NULL DEFAULT '{}', verified_at INTEGER, connected_at INTEGER NOT NULL,
+  connected_by TEXT REFERENCES users(id) ON DELETE SET NULL, connected_actor TEXT NOT NULL,
+  UNIQUE(registration_id,installation_id), UNIQUE(id,workspace_id)
+);
+CREATE INDEX IF NOT EXISTS github_integrations_workspace ON github_integrations(workspace_id,status);
+CREATE TABLE IF NOT EXISTS github_connect_attempts (
+  state_digest TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+  workspace_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  phase TEXT NOT NULL, verified_installation_id INTEGER, verifier_id TEXT REFERENCES secret_versions(id),
+  integration_id TEXT, error TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL, consumed_at INTEGER,
+  FOREIGN KEY(integration_id,workspace_id) REFERENCES github_integrations(id,workspace_id)
+);
+CREATE TABLE IF NOT EXISTS github_repositories (
+  integration_id TEXT NOT NULL REFERENCES github_integrations(id) ON DELETE CASCADE,
+  repository_id INTEGER NOT NULL, full_name TEXT NOT NULL, default_branch TEXT NOT NULL,
+  private INTEGER NOT NULL DEFAULT 0 CHECK(private IN (0,1)),
+  available INTEGER NOT NULL CHECK(available IN (0,1)), verified_at INTEGER,
+  PRIMARY KEY(integration_id,repository_id)
+);
+CREATE TABLE IF NOT EXISTS project_sources (
+  project_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('github','git','archive')),
+  integration_id TEXT, repository_id INTEGER, repository_name TEXT, git_url TEXT,
+  git_secret_id TEXT REFERENCES secret_versions(id), archive_id TEXT,
+  webhook_secret_id TEXT REFERENCES secret_versions(id), default_ref TEXT, filters TEXT NOT NULL DEFAULT '{}',
+  FOREIGN KEY(project_id,workspace_id) REFERENCES records(id,parent) ON DELETE CASCADE,
+  FOREIGN KEY(integration_id,workspace_id) REFERENCES github_integrations(id,workspace_id),
+  FOREIGN KEY(integration_id,repository_id) REFERENCES github_repositories(integration_id,repository_id),
+  CHECK((kind='github' AND integration_id IS NOT NULL AND repository_id IS NOT NULL AND repository_name IS NOT NULL AND git_url IS NULL AND archive_id IS NULL AND git_secret_id IS NULL)
+     OR (kind='git' AND git_url IS NOT NULL AND integration_id IS NULL AND repository_id IS NULL AND archive_id IS NULL)
+     OR (kind='archive' AND archive_id IS NOT NULL AND integration_id IS NULL AND repository_id IS NULL AND git_url IS NULL AND git_secret_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS project_github_repo ON project_sources(integration_id,repository_id) WHERE kind='github';
+CREATE TABLE IF NOT EXISTS github_deliveries (
+  delivery_id TEXT PRIMARY KEY, installation_id INTEGER NOT NULL, repository_id INTEGER,
+  event TEXT NOT NULL, payload TEXT NOT NULL, received_at INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('queued','processing','processed','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER, lease_until INTEGER, error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS github_delivery_pending ON github_deliveries(state,retry_at);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL, refresh_digest TEXT, logged_at INTEGER NOT NULL DEFAULT 0, last_activity_at INTEGER NOT NULL DEFAULT 0, ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '');
 CREATE UNIQUE INDEX IF NOT EXISTS session_refresh ON sessions(refresh_digest);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id,expires);

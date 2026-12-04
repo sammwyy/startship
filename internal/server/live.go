@@ -160,8 +160,11 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 				return x, Record{}, "invalid subscription"
 			}
 		}
-	case "workspace", "certificates", "services", "volumes", "firewall", "backups", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks":
+	case "workspace", "certificates", "services", "volumes", "firewall", "backups", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks", "integrations":
 		id, kind = s.WorkspaceID, "workspaces"
+		if s.Topic == "integrations" && !x.at(s.WorkspaceID, "")["integrations.view"] {
+			return x, Record{}, "forbidden"
+		}
 		if s.Topic == "status_page" || s.Topic == "notifications" {
 			perm = "workspace.manage"
 		}
@@ -253,6 +256,12 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		a.ensureCatalog(s.Topic)
 		entries, meta := a.catalogData(s.Topic)
 		return map[string]any{"entries": entries, "metadata": meta}, nil, r, ""
+	case "integrations":
+		data, err := a.integrationsLive(x, r)
+		if err != nil {
+			return nil, nil, r, "integrations unavailable"
+		}
+		return data, nil, r, ""
 	case "system_dashboard":
 		return a.dashboardConfig(), nil, r, ""
 	case "system_router":
@@ -654,7 +663,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = "cron:" + s.ProjectID
 				case "cron_run_log":
 					key = "cron_run:" + s.RunID
-				case "status_page", "notifications":
+				case "status_page", "notifications", "integrations":
 					key = s.Topic + ":" + s.WorkspaceID
 				}
 				_, relevant := pending[key]

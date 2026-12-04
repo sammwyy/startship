@@ -43,6 +43,7 @@ Tools run as the token's owner through the regular API, so they obey the same pe
 | `list_workspaces`, `create_workspace`, `rename_workspace`, `delete_workspace` | workspaces |
 | `list_members`, `workspace_activity` | workspace members and audit activity |
 | `list_projects`, `get_project`, `create_project`, `update_project`, `delete_project` | projects and their single source |
+| `list_integrations`, `list_source_repositories`, `select_github_source` | workspace GitHub integrations and selecting a project's repository by ID; App credentials can't be configured over MCP |
 | `list_environments` | Production and preview environments for a project |
 | `deploy_project`, `redeploy_project`, `list_deployments`, `get_deployment` | deployments and build logs |
 | `list_containers`, `container_logs`, `list_routes`, `project_activity` | deployment outputs, routes and activity |

@@ -357,11 +357,8 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 			p := n.project
 			p.ID, p.WorkspaceID, p.Parent, p.Owner = id, dst.ID, dst.ID, dst.Owner
 			if p.GitHub != nil {
-				g, err := a.githubApp("hook_id", p.GitHub.HookID)
-				if err != nil || g.User != uid {
-					p.GitHub, p.GitURL, p.WebhookSecret = nil, "", ""
-					notes = append(notes, "The GitHub source must be connected again by someone in the destination workspace.")
-				}
+				p.GitHub, p.GitURL, p.Branch, p.WebhookSecret = nil, "", "", ""
+				notes = append(notes, "GitHub sources stay with their workspace integration; select a repository from a destination workspace integration.")
 			}
 			if move {
 				child, err := a.transferProjectChildren(x, p, source)
