@@ -73,8 +73,8 @@ export function WorkspaceView() {
     <>
       <Heading
         title="Projects"
-        kicker="Workspace overview"
-        subtitle="One source and deployment per project."
+        kicker={workspace?.name || "Workspace"}
+        subtitle="Your projects, deployments, and everything running."
         actions={
           can("projects.create", workspace) && (
             <button className="primary" onClick={create}>
@@ -91,7 +91,7 @@ export function WorkspaceView() {
       <div className="stats">
         {[
           ["Total projects", projects.length, "grid"],
-          ["Containers", containers.length, "box"],
+          ["Containers", containers.length, "container"],
           [
             "Running containers",
             containers.filter(
@@ -115,8 +115,11 @@ export function WorkspaceView() {
         ))}
       </div>
       <div className="workspace-layout">
-        <section>
+        <section className="panel project-directory" aria-label="Projects">
           <div className="project-search">
+            <h2>
+              All projects <span className="count">{projects.length}</span>
+            </h2>
             <label className="search-field">
               <Icon name="search" />
               <input
@@ -129,7 +132,7 @@ export function WorkspaceView() {
             </label>
           </div>
           {projects.length ? (
-            <div className="panel project-directory">
+            <div>
               {visible.map((p) => {
                 const owned = containers.filter(
                     (c) => c.project_id === p.id && c.active_deployment,
@@ -142,7 +145,7 @@ export function WorkspaceView() {
                     to={`/project/${p.id}`}
                   >
                     <span className="card-icon">
-                      <Icon name="grid" />
+                      <Icon name={p.source_archive ? "archive" : "code"} />
                     </span>
                     <span className="project-row-copy">
                       <h3>{p.name}</h3>
@@ -161,7 +164,7 @@ export function WorkspaceView() {
                           : "")
                       }
                     />
-                    <Icon name="arrow" />
+                    <Icon name="next" />
                   </Link>
                 );
               })}

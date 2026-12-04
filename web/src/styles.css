@@ -853,7 +853,7 @@
   width: 100%;
   max-width: 1248px;
   margin-inline: auto;
-  padding: 32px 36px 48px;
+  padding: 24px 28px 40px;
 }
 .sidebar-layout .content-compact {
   max-width: 960px;
@@ -862,7 +862,7 @@
   scrollbar-gutter: stable;
 }
 .sidebar-layout .heading {
-  margin-bottom: 28px;
+  margin-bottom: 22px;
 }
 .workspace-settings,
 .workspace-domains {
@@ -1069,18 +1069,26 @@
   color: var(--accent-ink);
 }
 .project-search {
-  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.project-search h2 {
+  flex-shrink: 0;
 }
 .project-search .search-field {
-  width: 100%;
-  min-height: 44px;
-  border-radius: 10px;
-  background: var(--field);
-  padding-inline: 14px;
+  width: min(100%, 220px);
+  min-height: 32px;
+  border-radius: 6px;
+  background: transparent;
+  padding-inline: 10px;
 }
 .project-search .search-field input {
   margin: 0;
-  min-height: 42px;
+  min-height: 30px;
   font-size: 12px;
 }
 .project-search .search-field input:focus-visible {
@@ -1088,6 +1096,136 @@
 }
 .workspace-layout > section {
   min-width: 0;
+}
+.project-directory > .empty {
+  border: 0;
+  border-radius: 0;
+}
+.workspace-layout {
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+}
+.stats {
+  padding: 18px 0;
+  margin-bottom: 24px;
+}
+.stat > div {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.stat span {
+  font-size: 11px;
+}
+.stat strong {
+  font-size: 28px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.stat-positive strong {
+  color: var(--text);
+}
+.stat-positive > .icon {
+  color: var(--muted);
+}
+.project-row {
+  min-height: 76px;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.project-row h3 {
+  font-size: 13px;
+  font-weight: 500;
+}
+.project-row-copy > span {
+  display: block;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-row > .icon {
+  opacity: 0.45;
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+}
+.project-row:hover > .icon {
+  opacity: 1;
+  transform: translateX(2px);
+}
+.activity-panel .section-head > .icon {
+  color: var(--muted);
+  width: 15px;
+  height: 15px;
+}
+.activity-total strong {
+  font-size: 32px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.release-item strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.release-item small {
+  font-size: 10px;
+}
+.badge {
+  border-radius: 5px;
+}
+.sidebar-body,
+.sidebar-layout .main {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+@media (max-width: 1000px) {
+  .workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 500px) {
+  .project-search {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .project-search .search-field {
+    width: 100%;
+  }
+  .project-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    gap: 9px;
+    padding: 12px;
+  }
+  .project-row > .icon {
+    display: none;
+  }
+  .project-row .card-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .stats {
+    margin-bottom: 18px;
+  }
+  .stat strong {
+    font-size: 24px;
+  }
+  .stat span {
+    font-size: 10px;
+  }
+  .sidebar-layout .heading {
+    flex-wrap: wrap;
+  }
 }
 .project-overview {
   display: grid;

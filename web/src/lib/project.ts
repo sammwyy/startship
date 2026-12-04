@@ -2,13 +2,13 @@ import type { Container, Project, Release } from "../services/types";
 
 export const projectSections = [
   ["overview", "Overview", "grid"],
-  ["deployments", "Deployments", "activity"],
-  ["logs", "Logs", "terminal"],
-  ["containers", "Containers", "box"],
+  ["deployments", "Deployments", "rocket"],
+  ["logs", "Logs", "logs"],
+  ["containers", "Containers", "container"],
   ["connections", "Connections", "plug"],
   ["volumes", "Volumes", "hard-drive"],
-  ["traffic", "Traffic", "activity"],
-  ["uptime", "Uptime", "activity"],
+  ["traffic", "Traffic", "traffic"],
+  ["uptime", "Uptime", "uptime"],
   ["domains", "Domains", "globe"],
   ["source", "Source", "branch"],
   ["pipeline", "Pipeline", "pipeline"],

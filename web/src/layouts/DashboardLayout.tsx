@@ -1,4 +1,5 @@
 import {
+  Fragment,
   Suspense,
   createContext,
   useContext,
@@ -154,22 +155,9 @@ export function DashboardLayout() {
           <Icon name="close" />
         </button>
       </div>
-      <button
-        type="button"
-        className="sidebar-selector command-trigger"
-        aria-label="Open command palette"
-        aria-haspopup="dialog"
-        aria-keyshortcuts={commandKeyShortcuts}
-        title={`Open command palette (${commandShortcut})`}
-        onClick={() => setPaletteOpen(true)}
-      >
-        <Icon name="search" />
-        <span className="selector-name">Quick search</span>
-        <kbd>{commandShortcut}</kbd>
-      </button>
       <Popover
         id={`workspace-menu-${mobile}`}
-        className="sidebar-selector"
+        className="sidebar-selector workspace-selector"
         label={
           projectWorkspacePending
             ? "Loading workspace"
@@ -177,7 +165,13 @@ export function DashboardLayout() {
         }
         trigger={
           <>
-            <Icon name="layers" />
+            <span className="workspace-initial" aria-hidden="true">
+              {projectWorkspacePending ? (
+                <Icon name="layers" />
+              ) : (
+                workspace?.name[0]?.toUpperCase() || <Icon name="layers" />
+              )}
+            </span>
             <span className="selector-name">
               {projectWorkspacePending ? (
                 <Skeleton width="5.5rem" />
@@ -219,6 +213,19 @@ export function DashboardLayout() {
           Manage workspaces
         </Link>
       </Popover>
+      <button
+        type="button"
+        className="sidebar-selector command-trigger"
+        aria-label="Open command palette"
+        aria-haspopup="dialog"
+        aria-keyshortcuts={commandKeyShortcuts}
+        title={`Open command palette (${commandShortcut})`}
+        onClick={() => setPaletteOpen(true)}
+      >
+        <Icon name="search" />
+        <span className="selector-name">Quick search</span>
+        <kbd>{commandShortcut}</kbd>
+      </button>
       <div className="sidebar-body">
         <nav
           className="sidebar-nav"
@@ -277,9 +284,23 @@ export function DashboardLayout() {
                   </div>
                 )}
               </div>
-              {projectSections.map(([section, label, icon]) =>
-                navLink(`/project/${projectId}/${section}`, label, icon),
-              )}
+              {projectSections.map(([section, label, icon]) => (
+                <Fragment key={section}>
+                  {section === "overview" && (
+                    <div className="sidebar-caption">Project</div>
+                  )}
+                  {section === "connections" && (
+                    <div className="sidebar-caption">Resources</div>
+                  )}
+                  {section === "traffic" && (
+                    <div className="sidebar-caption">Observability</div>
+                  )}
+                  {section === "domains" && (
+                    <div className="sidebar-caption">Configuration</div>
+                  )}
+                  {navLink(`/project/${projectId}/${section}`, label, icon)}
+                </Fragment>
+              ))}
             </>
           ) : (
             <>
@@ -288,8 +309,9 @@ export function DashboardLayout() {
               {workspace && (
                 <>
                   {navLink(`${url}/map`, "Map", "pipeline")}
+                  {navLink(`${url}/apps`, "Apps", "app")}
                   {navLink(`${url}/services`, "Services", "database")}
-                  {navLink(`${url}/apps`, "Apps", "box")}
+                  <div className="sidebar-caption">Infrastructure</div>
                   {navLink(`${url}/networks`, "Networks", "share")}
                   {navLink(`${url}/volumes`, "Volumes", "hard-drive")}
                   {navLink(`${url}/backups`, "Backups", "history")}
@@ -301,6 +323,7 @@ export function DashboardLayout() {
                     "Certificates",
                     "shield-check",
                   )}
+                  <div className="sidebar-caption">Manage</div>
                   {navLink(`${url}/members`, "Members", "users")}
                   {navLink(`${url}/settings`, "Workspace settings", "settings")}
                 </>
