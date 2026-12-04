@@ -121,6 +121,9 @@ func TestPlacementPolicyScopeAndConcurrentRevision(t *testing.T) {
 	var env store.Environment
 	id := store.RandomID()
 	err := a.store.Tx(func(tx *store.Tx) error {
+		if err := store.CreateProductionEnvironment(tx, project); err != nil {
+			return err
+		}
 		var err error
 		env, err = tx.ProductionEnvironment(project.ID)
 		if err != nil {
