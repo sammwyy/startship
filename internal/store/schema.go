@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS nodes (
   capacity TEXT NOT NULL DEFAULT '{}', labels TEXT NOT NULL DEFAULT '{}'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS nodes_one_local ON nodes(kind) WHERE kind='local';
+CREATE TABLE IF NOT EXISTS node_inventory (
+  node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+  node_generation INTEGER NOT NULL, observed_at INTEGER NOT NULL,
+  entries TEXT NOT NULL, unexpected INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS node_enrollments (
   token_digest TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_actor TEXT NOT NULL

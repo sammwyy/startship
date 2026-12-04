@@ -74,6 +74,9 @@ func call(ctx context.Context, client *http.Client, endpoint, path string, input
 	}
 	defer res.Body.Close()
 	if res.StatusCode != status {
+		if res.StatusCode == http.StatusNotFound && path == "/inventory" {
+			return errInventoryUnsupported
+		}
 		return fmt.Errorf("agent controller returned HTTP %d for %s", res.StatusCode, path)
 	}
 	if output != nil {
@@ -180,6 +183,17 @@ func Run(ctx context.Context, dir string) error {
 		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
 		_, dockerErr := docker(probe, nil, "info", "--format", "{{.ServerVersion}}")
 		cancel()
+		if dockerErr == nil {
+			scan, cancel := context.WithTimeout(ctx, 5*time.Second)
+			snapshot, err := readInventory(scan)
+			cancel()
+			if err != nil {
+				return err
+			}
+			if err := call(ctx, client, id.URL, "/inventory", snapshot, nil, 204); err != nil && !errors.Is(err, errInventoryUnsupported) {
+				return err
+			}
+		}
 		hb := Heartbeat{Protocol: Protocol, Version: version.Version, OS: runtime.GOOS, Architecture: runtime.GOARCH, CPUs: runtime.NumCPU(), Docker: dockerErr == nil}
 		hb.MemoryBytes, hb.DiskFreeBytes = hostCapacity(dir)
 		return call(ctx, client, id.URL, "/heartbeat", hb, nil, 204)

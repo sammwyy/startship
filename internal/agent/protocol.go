@@ -47,6 +47,20 @@ type WorkRequest struct {
 	Protocol int `json:"protocol"`
 }
 
+const MaxInventory = 4096
+
+type Inventory struct {
+	Entries []InventoryEntry `json:"entries"`
+}
+
+type InventoryEntry struct {
+	Kind        string `json:"kind"`
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspace_id"`
+	Generation  int64  `json:"generation"`
+	Running     bool   `json:"running,omitempty"`
+}
+
 type Command struct {
 	ID           string            `json:"id"`
 	Operation    string            `json:"operation"`

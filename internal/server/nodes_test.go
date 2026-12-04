@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -155,4 +156,83 @@ func TestPlacementPolicyScopeAndConcurrentRevision(t *testing.T) {
 	put(`{"revision":0,"preferred_node_id":"`+id+`"}`, 200)
 	put(`{"revision":0,"preferred_node_id":"local"}`, 409)
 	put(`{"revision":1,"preferred_node_id":"local"}`, 200)
+}
+
+func TestNodeInventoryFencesMissingAndForeignGenerations(t *testing.T) {
+	a := testServer(t)
+	workspace, other := store.RandomID(), store.RandomID()
+	nodeID, target, volume := store.RandomID(), store.RandomID(), store.RandomID()
+	cert := &x509.Certificate{Subject: pkix.Name{CommonName: nodeID}, RawSubjectPublicKeyInfo: []byte("test public key"),
+		NotAfter: time.Now().Add(time.Hour)}
+	deployment := store.WorkloadPlacement{ID: store.RandomID(), TargetKind: "deployment", TargetID: target, WorkspaceID: workspace, Generation: 2, NodeID: nodeID}
+	disk := store.WorkloadPlacement{ID: store.RandomID(), TargetKind: "volume", TargetID: volume, WorkspaceID: workspace, Generation: 1, NodeID: nodeID}
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		if err := tx.Save(Record{ID: workspace, Kind: "workspaces"}); err != nil {
+			return err
+		}
+		if err := tx.PlanNode(store.Node{ID: nodeID, Name: "worker", Labels: json.RawMessage("{}")}, "digest", "", 1, 10); err != nil {
+			return err
+		}
+		if err := tx.EnrollNode(nodeID, "digest", agent.Digest(cert.RawSubjectPublicKeyInfo), 2, cert.NotAfter.Unix()); err != nil {
+			return err
+		}
+		for _, placement := range []store.WorkloadPlacement{deployment, disk} {
+			if _, err := tx.Exec(`INSERT INTO workload_placements(id,workspace_id,target_kind,target_id,node_id,generation,state,last_observed_at)
+				VALUES(?,?,?,?,?,?,'assigned',1)`, placement.ID, workspace, placement.TargetKind, placement.TargetID, nodeID, placement.Generation); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	report := func(entries []agent.InventoryEntry, status int) {
+		t.Helper()
+		raw, err := json.Marshal(agent.Inventory{Entries: entries})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := httptest.NewRecorder()
+		a.observeNodeInventory(out, httptest.NewRequest("POST", "/inventory", bytes.NewReader(raw)), cert)
+		if out.Code != status {
+			t.Fatalf("inventory HTTP %d, want %d: %s", out.Code, status, out.Body)
+		}
+	}
+	assert := func(expectedDeployment, expectedVolume bool, unexpected int) {
+		t.Helper()
+		if err := a.store.Tx(func(tx *store.Tx) error {
+			node, err := tx.Node(nodeID)
+			if err != nil {
+				return err
+			}
+			d, err := inventoryAllowsPlacement(tx, deployment, node)
+			if err != nil {
+				return err
+			}
+			v, err := inventoryAllowsPlacement(tx, disk, node)
+			if err != nil {
+				return err
+			}
+			if d != expectedDeployment || v != expectedVolume || node.UnexpectedRuntimes != unexpected {
+				t.Fatalf("deployment=%v volume=%v unexpected=%d", d, v, node.UnexpectedRuntimes)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := agent.InventoryEntry{Kind: "deployment", ID: target, WorkspaceID: workspace, Generation: 2, Running: true}
+	v := agent.InventoryEntry{Kind: "volume", ID: volume, WorkspaceID: workspace, Generation: 1}
+	assert(true, true, 0)
+	report([]agent.InventoryEntry{d, v}, 204)
+	assert(true, true, 0)
+	report([]agent.InventoryEntry{d, d}, 400)
+	d.Generation--
+	v.WorkspaceID = other
+	report([]agent.InventoryEntry{d, v}, 204)
+	assert(false, false, 2)
+	report([]agent.InventoryEntry{}, 204)
+	assert(false, false, 0)
+	cert.NotAfter = time.Now().Add(-time.Second)
+	report([]agent.InventoryEntry{d}, 401)
 }

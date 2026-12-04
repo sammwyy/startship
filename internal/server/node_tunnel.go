@@ -142,6 +142,13 @@ func tunnelAllowed(tx *store.Tx, t agent.Tunnel, p store.WorkloadPlacement, node
 	if !ok {
 		return errNoNodeWork
 	}
+	ok, err = inventoryAllowsPlacement(tx, p, node)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errNoNodeWork
+	}
 	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM active_environment_deployments a
 		JOIN environments e ON e.id=a.environment_id
 		JOIN deployment_outputs o ON o.deployment_id=a.deployment_id

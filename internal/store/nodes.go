@@ -17,6 +17,8 @@ type Node struct {
 	Fingerprint        string          `json:"-"`
 	CertificateExpires int64           `json:"certificate_expires_at,omitempty"`
 	LastSeen           int64           `json:"last_seen_at,omitempty"`
+	InventoryObserved  int64           `json:"inventory_observed_at,omitempty"`
+	UnexpectedRuntimes int             `json:"unexpected_runtimes,omitempty"`
 	Protocol           int             `json:"protocol,omitempty"`
 	Version            string          `json:"version,omitempty"`
 	Capabilities       json.RawMessage `json:"capabilities"`
@@ -26,13 +28,15 @@ type Node struct {
 }
 
 const nodeFields = `id,name,kind,state,generation,COALESCE(cert_fingerprint,''),COALESCE(cert_expires_at,0),
-	COALESCE(last_seen_at,0),COALESCE(protocol,0),COALESCE(version,''),capabilities,capacity,labels`
+	COALESCE(last_seen_at,0),COALESCE(protocol,0),COALESCE(version,''),capabilities,capacity,labels,
+	COALESCE((SELECT observed_at FROM node_inventory WHERE node_id=nodes.id AND node_generation=nodes.generation),0),
+	COALESCE((SELECT unexpected FROM node_inventory WHERE node_id=nodes.id AND node_generation=nodes.generation),0)`
 
 func readNode(row scanner) (Node, error) {
 	var n Node
 	var capabilities, capacity, labels string
 	err := row.Scan(&n.ID, &n.Name, &n.Kind, &n.State, &n.Generation, &n.Fingerprint, &n.CertificateExpires,
-		&n.LastSeen, &n.Protocol, &n.Version, &capabilities, &capacity, &labels)
+		&n.LastSeen, &n.Protocol, &n.Version, &capabilities, &capacity, &labels, &n.InventoryObserved, &n.UnexpectedRuntimes)
 	n.Capabilities, n.Capacity, n.Labels = json.RawMessage(capabilities), json.RawMessage(capacity), json.RawMessage(labels)
 	return n, err
 }

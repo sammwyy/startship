@@ -120,6 +120,8 @@ func (a *Server) nodeTransportAPI(w http.ResponseWriter, r *http.Request) {
 		a.renewAgent(w, r, cert)
 	case "/heartbeat":
 		a.observeAgent(w, r, cert)
+	case "/inventory":
+		a.observeNodeInventory(w, r, cert)
 	case "/work":
 		a.nodeWork(w, r, cert)
 	case "/result":
