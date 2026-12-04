@@ -419,6 +419,7 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
   #desktop-sidebar { display: none; }
   .sidebar-fold { display: none; }
   .mobile-only { display: inline-flex; }
+  .sidebar-layout .icon-button { width: 44px; height: 44px; min-height: 44px; }
   .mobile-project-name { display: block; font-size: 9px; color: var(--muted); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sidebar-layout .heading-actions { max-width: none; }
   .dashboard { width: calc(100% - 24px); margin: 12px auto; min-height: calc(100vh - 24px); border-radius: 18px; }

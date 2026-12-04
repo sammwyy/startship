@@ -1194,6 +1194,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@media (max-width: 760px) {
+  .project-search .search-field {
+    min-height: 44px;
+  }
+  .project-search .search-field input {
+    min-height: 42px;
+  }
+}
 @media (max-width: 500px) {
   .project-search {
     flex-wrap: wrap;
