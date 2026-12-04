@@ -15,8 +15,7 @@ export function DeploymentsView() {
     { can } = useSession(),
     ui = useUI();
   const [params, setParams] = useSearchParams();
-  const [noCache, setNoCache] = useState(false),
-    [pending, setPending] = useState(false);
+  const [pending, setPending] = useState(false);
   const selected =
     releases.find((r) => r.id === params.get("release"))?.id ??
     releases[0]?.id ??
@@ -26,10 +25,14 @@ export function DeploymentsView() {
   const blocked =
     environment &&
     (environment.kind === "preview" || environment.state !== "enabled");
+  const canDeploy = can("deploy", project);
+  const buildDisabled =
+    busy || blocked || !hasProjectSource(project) || !canDeploy;
   const target =
     environment &&
     `projects/${project.id}/environments/${environment.id}/deployments`;
-  async function deploy(redeploy = false) {
+  async function deploy(action: "clean" | "cached" | "rollback") {
+    const redeploy = action === "rollback";
     if (
       redeploy &&
       target &&
@@ -50,7 +53,7 @@ export function DeploymentsView() {
           ? target
             ? { confirm_compatibility: true }
             : { deployment_id: selected }
-          : { no_cache: noCache },
+          : { no_cache: action === "clean" },
       );
       setParams({}, { replace: true });
       await refresh();
@@ -64,46 +67,33 @@ export function DeploymentsView() {
       <ProjectHeading
         title="Deployments"
         actions={
-          <div className="deployment-actions">
-            <label
-              className="inline-check"
-              title="Applies to new builds. Redeploy reuses the selected deployment's image."
-            >
-              <input
-                type="checkbox"
-                checked={noCache}
-                disabled={busy || blocked || !can("deploy", project)}
-                onChange={(e) => setNoCache(e.target.checked)}
-              />
-              Build without cache
-            </label>
+          <>
             {!releases.find((r) => r.id === selected)?.preview_id && (
               <button
                 disabled={
-                  busy ||
-                  blocked ||
-                  !log.data?.redeployable ||
-                  !can("deploy", project)
+                  busy || blocked || !log.data?.redeployable || !canDeploy
                 }
-                onClick={() => ui.run(() => deploy(true))}
+                onClick={() => ui.run(() => deploy("rollback"))}
               >
                 {target ? "Roll back selected" : "Redeploy selected"}
               </button>
             )}
             <button
+              className="deployment-cached-action"
+              disabled={buildDisabled}
+              onClick={() => ui.run(() => deploy("cached"))}
+            >
+              Re-deploy from cache
+            </button>
+            <button
               className="primary"
-              disabled={
-                busy ||
-                blocked ||
-                !hasProjectSource(project) ||
-                !can("deploy", project)
-              }
-              onClick={() => ui.run(() => deploy())}
+              disabled={buildDisabled}
+              onClick={() => ui.run(() => deploy("clean"))}
             >
               <Icon name="plus" />
               Deploy
             </button>
-          </div>
+          </>
         }
       />
       <div className="project-deployments">

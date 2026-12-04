@@ -58,25 +58,32 @@ export function ServicePicker({
   options,
   onChange,
   disabled = false,
+  compact = false,
 }: {
   label: string;
   value: string;
   options: { value: string; label: string }[];
   onChange: (value: string) => void;
   disabled?: boolean;
+  compact?: boolean;
 }) {
   const id = useId();
   return (
-    <div className="service-picker">
-      <span className="service-field-label">{label}</span>
+    <div
+      className={compact ? "service-picker compact-picker" : "service-picker"}
+    >
+      {!compact && <span className="service-field-label">{label}</span>}
       <Popover
         id={id}
         label={label}
         disabled={disabled}
-        className="service-picker-trigger"
+        className={
+          compact ? "compact-picker-trigger" : "service-picker-trigger"
+        }
         menuRole="listbox"
         trigger={
           <>
+            {compact && <Icon name="layers" />}
             <span>
               {options.find((o) => o.value === value)?.label ||
                 "Choose an option"}

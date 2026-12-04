@@ -432,6 +432,21 @@ a.attachment-chip:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.compact-picker {
+  min-width: 0;
+  max-width: min(176px, 100%);
+}
+.compact-picker-trigger {
+  max-width: 100%;
+}
+.compact-picker-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compact-picker-trigger > .icon {
+  flex: none;
+  color: var(--muted);
+}
 .service-picker .sidebar-menu {
   max-width: calc(100vw - 32px);
 }

@@ -37,6 +37,7 @@ export function ProjectHeading({
           <>
             {environment && (
               <ServicePicker
+                compact
                 label="Deployment environment"
                 value={environment.id}
                 options={environments.map(({ id, name }) => ({
