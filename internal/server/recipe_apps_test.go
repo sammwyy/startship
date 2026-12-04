@@ -31,6 +31,10 @@ func TestRecipeAppIsolationAndMounts(t *testing.T) {
 			return "", context.Canceled
 		}
 		calls = append(calls, strings.Join(args, " "))
+		if len(args) > 2 && args[0] == "container" && args[1] == "inspect" && args[2] == "--format" {
+			volume := strings.TrimSuffix(args[len(args)-1], "-minecraft") + "-vol-data"
+			return "\"1000:1001\"\n[{\"Type\":\"volume\",\"Name\":\"" + volume + "\",\"RW\":true}]", nil
+		}
 		return "", nil
 	}
 	fileInitialized := false
@@ -42,6 +46,13 @@ func TestRecipeAppIsolationAndMounts(t *testing.T) {
 		app := recipeApp{ID: id, Recipe: builtinRecipes["minecraft"], Ports: map[string]int{"game": 25570}, Running: true}
 		if err := a.actRecipeApp(&app, "install"); err != nil {
 			t.Fatal(err)
+		}
+		chown := slices.IndexFunc(calls, func(call string) bool {
+			return strings.Contains(call, "source=startship-app-"+id+"-vol-data,destination=/data,volume-nocopy") &&
+				strings.HasSuffix(call, "/bin/chown busybox:1.37 -h 1000:1001 /data")
+		})
+		if start := slices.Index(calls, "start startship-app-"+id+"-minecraft"); chown < 0 || start <= chown {
+			t.Fatalf("%s: volume was not prepared before start", id)
 		}
 	}
 	out := strings.Join(calls, "\n")

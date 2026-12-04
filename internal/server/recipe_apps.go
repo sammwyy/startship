@@ -292,6 +292,12 @@ func (a *Server) actRecipeApp(app *recipeApp, action string) error {
 		}
 		if len(args) != 0 && args[0] == "run" {
 			_, err := a.appDocker(createArgs(args)...)
+			if err == nil && len(c.Mounts) != 0 {
+				err = prepareVolumeOwnership(a.appDocker, n, recipeVolume(app.ID, ""))
+				if err != nil {
+					a.appDocker("rm", "-f", "-v", n)
+				}
+			}
 			if err == nil {
 				err = a.joinWorkload(workload{Container: n, Suffix: c.ID, Primary: c.ID == primary}, joins)
 			}
