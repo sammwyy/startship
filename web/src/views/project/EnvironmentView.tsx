@@ -523,14 +523,14 @@ function TargetForm({
         placeholder="Default"
       />
       <div className="deployment-actions">
-        <button className="primary">
-          {environment ? "Save target settings" : "Create environment"}
-        </button>
         {onArchive && (
           <button type="button" onClick={onArchive}>
             Archive environment
           </button>
         )}
+        <button className="primary">
+          {environment ? "Save target settings" : "Create environment"}
+        </button>
       </div>
     </AsyncForm>
   );

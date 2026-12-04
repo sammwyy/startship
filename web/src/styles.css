@@ -913,6 +913,15 @@
   display: grid;
   gap: 20px;
 }
+.node-settings .nodes-intro {
+  padding-block: 14px;
+}
+.nodes-intro > .section-head:last-child {
+  margin-bottom: 0;
+}
+.nodes-intro > p:last-child {
+  margin-bottom: 0;
+}
 .node-settings .section-head {
   padding: 0;
   flex-wrap: wrap;
@@ -1464,6 +1473,12 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+}
+.environment-placement {
+  margin-bottom: 16px;
+}
+.environment-placement .deployment-actions {
+  margin-top: 12px;
 }
 .deployment-toolbar-placeholder {
   display: flex;

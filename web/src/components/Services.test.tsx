@@ -95,11 +95,20 @@ describe("service catalog", () => {
       name: "Execution node",
     });
     expect(picker).toHaveTextContent("Local host");
+    expect(
+      screen.getByText(/keep this off for private project connections/i),
+    ).toBeInTheDocument();
     await userEvent.click(picker);
     expect(
       screen.queryByRole("option", { name: "Old worker" }),
     ).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("option", { name: "Ready worker" }));
+    expect(
+      screen.getByText(/publish a port on the agent host/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/keep this off for private project connections/i),
+    ).not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Deploy service" }),
     );

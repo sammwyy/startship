@@ -14,13 +14,33 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/sammwyy/startship/internal/agent"
 	"github.com/sammwyy/startship/internal/catalog"
 	"github.com/sammwyy/startship/internal/store"
+	"github.com/sammwyy/startship/internal/version"
 )
+
+func TestLocalNodeCapacityAndVersion(t *testing.T) {
+	a := testServer(t)
+	a.telemetry.root = t.TempDir()
+	page, err := a.nodePage("")
+	if err != nil || len(page.Nodes) != 1 || page.EnrollmentEnabled {
+		t.Fatalf("unexpected local inventory: %+v, %v", page, err)
+	}
+	node := page.Nodes[0]
+	var capacity map[string]uint64
+	if err := json.Unmarshal(node.Capacity, &capacity); err != nil {
+		t.Fatal(err)
+	}
+	if node.Kind != "local" || node.Protocol != 0 || node.Version != version.Version ||
+		capacity["cpus"] != uint64(runtime.NumCPU()) || capacity["memory_bytes"] == 0 || capacity["disk_free_bytes"] == 0 {
+		t.Fatalf("unexpected local node version or capacity: %+v, %v", node, capacity)
+	}
+}
 
 func TestNodeEnrollmentAndRevocation(t *testing.T) {
 	a := testServer(t)
@@ -167,6 +187,14 @@ func TestNodeServicePinAndDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := &access{a: a, admin: true, cache: map[string]map[string]bool{}}
+	out := httptest.NewRecorder()
+	a.placementAPI(out, httptest.NewRequest("GET", "/", nil), []string{"api", "services", s.ID, "placement"}, "", x)
+	var placement struct {
+		NodeName string `json:"node_name"`
+	}
+	if err := json.Unmarshal(out.Body.Bytes(), &placement); out.Code != 200 || err != nil || placement.NodeName != "worker" {
+		t.Fatalf("service placement did not identify its node: HTTP %d, %v, %+v", out.Code, err, placement)
+	}
 	put := func(body string, status int) {
 		t.Helper()
 		out := httptest.NewRecorder()

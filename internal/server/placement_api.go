@@ -123,6 +123,7 @@ func (a *Server) placementAPI(w http.ResponseWriter, r *http.Request, p []string
 		return true
 	}
 	policy := store.PlacementPolicy{WorkspaceID: workspace, TargetKind: kind, TargetID: target, Selector: json.RawMessage("{}"), Requirements: json.RawMessage("{}")}
+	var serviceNodeName string
 	scope := activityScope{kind: scopeWorkspace, id: workspace, workspace: workspace}
 	if kind == "environment" {
 		scope.kind, scope.id = scopeProject, project
@@ -141,6 +142,13 @@ func (a *Server) placementAPI(w http.ResponseWriter, r *http.Request, p []string
 			}
 		}
 		if r.Method == http.MethodGet {
+			if serviceNode != "" {
+				n, err := tx.Node(serviceNode)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+				serviceNodeName = n.Name
+			}
 			value, err := tx.PlacementPolicy(workspace, kind, target)
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
@@ -178,7 +186,10 @@ func (a *Server) placementAPI(w http.ResponseWriter, r *http.Request, p []string
 		if r.Method == http.MethodPut {
 			a.publishActivity(uid, scope)
 		}
-		reply(w, 200, policy)
+		reply(w, 200, struct {
+			store.PlacementPolicy
+			NodeName string `json:"node_name,omitempty"`
+		}{policy, serviceNodeName})
 	}
 	return true
 }

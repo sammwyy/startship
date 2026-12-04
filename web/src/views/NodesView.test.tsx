@@ -40,7 +40,8 @@ it("renders the implicit local executor without agent setup", async () => {
               name: "Local host",
               kind: "local",
               state: "ready",
-              capacity: {},
+              capacity: { cpus: 4, memory_bytes: 8 * 2 ** 30 },
+              version: "v0.19.0",
               capabilities: {},
             },
           ],
@@ -50,6 +51,8 @@ it("renders the implicit local executor without agent setup", async () => {
   expect(
     await screen.findByText("Implicit local executor"),
   ).toBeInTheDocument();
+  expect(screen.getByText("4 CPU · 8.0 GiB")).toBeInTheDocument();
+  expect(screen.getByText("v0.19.0")).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Enroll agent" }),
   ).not.toBeInTheDocument();

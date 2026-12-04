@@ -65,6 +65,12 @@ export function ServiceDetailView() {
     engine = s?.definition || listed,
     allowed = can("services.manage", workspace),
     backupPerms = useBackupPermissions(workspace);
+  const placement = useQuery({
+    queryKey: [`services/${serviceId}`, "placement"],
+    queryFn: () =>
+      request<{ node_name?: string }>(`services/${serviceId}/placement`),
+    enabled: !!s?.node_id,
+  });
   const logs = useQuery({
     queryKey: [`services/${serviceId}/logs?tail=200`],
     queryFn: () =>
@@ -189,8 +195,9 @@ export function ServiceDetailView() {
         <section className="panel service-panel">
           <h2>Agent placement</h2>
           <p>
-            This service is pinned to its execution node. Workspace connections,
-            logs, metrics, files, and the terminal are unavailable.
+            This service is pinned to{" "}
+            <strong>{placement.data?.node_name || s.node_id}</strong>. Workspace
+            connections, logs, metrics, files, and the terminal are unavailable.
           </p>
           {s.external_port > 0 && <p>{externalEndpoint(s)}</p>}
         </section>

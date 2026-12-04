@@ -202,8 +202,9 @@ export function ServiceConfig({
           <div>
             <strong>Expose to the internet</strong>
             <p>
-              Publish a host port. Keep this off for private project
-              connections.
+              {node || service?.node_id
+                ? "Publish a port on the agent host. Workspace connections are unavailable for agent services."
+                : "Publish a host port. Keep this off for private project connections."}
             </p>
           </div>
           <button

@@ -59,7 +59,10 @@ export function PlacementPanel({
   const value = selected ?? saved;
   const error = policy.error || initial.error || live.error;
   return (
-    <section className="panel panel-pad" aria-label="Deployment placement">
+    <section
+      className="panel panel-pad environment-placement"
+      aria-label="Deployment placement"
+    >
       <div className="section-head">
         <div>
           <h2>Deployment placement</h2>
@@ -100,9 +103,15 @@ export function PlacementPanel({
               disabled={!editable}
             />
             {editable && (
-              <button type="submit" disabled={value === saved}>
-                Save placement
-              </button>
+              <div className="deployment-actions">
+                <button
+                  className="primary"
+                  type="submit"
+                  disabled={value === saved}
+                >
+                  Save placement
+                </button>
+              </div>
             )}
           </form>
         )

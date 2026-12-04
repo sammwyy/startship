@@ -67,7 +67,7 @@ export function NodesView() {
   return (
     <div className="node-settings">
       <section
-        className="panel panel-pad"
+        className="panel panel-pad nodes-intro"
         aria-labelledby="node-inventory-title"
       >
         <div className="section-head">
@@ -228,7 +228,7 @@ export function NodesView() {
                 <td>{node.state[0].toUpperCase() + node.state.slice(1)}</td>
                 <td>
                   {node.capacity.cpus
-                    ? `${node.capacity.cpus} CPU · ${(Number(node.capacity.memory_bytes || 0) / 2 ** 30).toFixed(1)} GiB`
+                    ? `${node.capacity.cpus} CPU${node.capacity.memory_bytes ? ` · ${(node.capacity.memory_bytes / 2 ** 30).toFixed(1)} GiB` : ""}`
                     : "—"}
                 </td>
                 <td>

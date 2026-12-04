@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/sammwyy/startship/internal/agent"
 	"github.com/sammwyy/startship/internal/store"
+	"github.com/sammwyy/startship/internal/version"
 )
 
 const nodePageSize = 100
@@ -43,7 +45,26 @@ func (a *Server) nodePage(after string) (nodePage, error) {
 		page.Nodes = append(page.Nodes, nodes...)
 		return nil
 	})
+	for i := range page.Nodes {
+		a.populateLocalNode(&page.Nodes[i])
+	}
 	return page, err
+}
+
+func (a *Server) populateLocalNode(n *store.Node) {
+	if n.Kind != "local" {
+		return
+	}
+	host, _ := readHostTelemetry(a.telemetry.root, cpuTimes{})
+	capacity := map[string]uint64{"cpus": uint64(runtime.NumCPU())}
+	if host.Memory != nil {
+		capacity["memory_bytes"] = host.Memory.Total
+	}
+	if host.Disk != nil {
+		capacity["disk_free_bytes"] = host.Disk.Total - host.Disk.Used
+	}
+	n.Version = version.Version
+	n.Capacity, _ = json.Marshal(capacity)
 }
 
 func (a *Server) publishNodes() { a.live.publish(liveEvent{changeKey: "nodes"}) }
@@ -127,6 +148,7 @@ func (a *Server) nodesAPI(w http.ResponseWriter, r *http.Request, p []string, ui
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 404, "node not found")
 		} else if !agentMutationError(w, err) {
+			a.populateLocalNode(&n)
 			reply(w, 200, n)
 		}
 	case len(p) == 5 && r.Method == http.MethodPost && p[4] == "upgrade":
