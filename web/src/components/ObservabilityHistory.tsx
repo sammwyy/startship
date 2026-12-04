@@ -62,10 +62,12 @@ function MetricPlot({
   title,
   series,
   history,
+  expanded,
 }: {
   title: (typeof requestCharts)[number];
   series: Point[];
   history: History;
+  expanded: boolean;
 }) {
   const buckets = new Map<
     number,
@@ -96,7 +98,9 @@ function MetricPlot({
       98,
       Math.max(2, ((at - history.from) / (history.to - history.from)) * 100),
     );
-  const y = (n: number) => 90 - (n / high) * 80;
+  const top = expanded ? 6 : 10;
+  const bottom = 100 - top;
+  const y = (n: number) => bottom - (n / high) * (bottom - top);
   const line = values
     .map(
       ([at, n], i) =>
@@ -116,7 +120,7 @@ function MetricPlot({
           </span>
         )}
       </div>
-      {values.length ? (
+      {values.length || expanded ? (
         <div
           className="observability-chart"
           role="img"
@@ -135,7 +139,7 @@ function MetricPlot({
             >
               <path
                 className="observability-gridline"
-                d="M0 10 H100 M0 50 H100 M0 90 H100"
+                d={`M0 ${top} H100 M0 50 H100 M0 ${bottom} H100`}
               />
               <path className="observability-line" d={line} />
               {history.deployments?.map((d) => (
@@ -144,8 +148,8 @@ function MetricPlot({
                   className={`observability-marker ${d.state === "failed" ? "failed" : ""}`}
                   x1={x(d.at)}
                   x2={x(d.at)}
-                  y1="10"
-                  y2="90"
+                  y1={top}
+                  y2={bottom}
                 >
                   <title>
                     {d.state} · {new Date(d.at * 1000).toLocaleString()}
@@ -161,6 +165,11 @@ function MetricPlot({
                 title={`${new Date(at * 1000).toLocaleString()} · ${title.format(n)}${buckets.get(at)?.partial ? " (partial)" : ""}`}
               />
             ))}
+            {!values.length && (
+              <p className="observability-no-samples">
+                No samples in this range
+              </p>
+            )}
           </div>
         </div>
       ) : (
@@ -224,6 +233,7 @@ export function ObservabilityHistory({
     kind === "traffic"
       ? requestCharts
       : resourceCharts.slice(0, kind === "node" ? 3 : 2);
+  const expanded = kind === "traffic" && !isLive;
   return (
     <section
       className="observability-history"
@@ -283,7 +293,9 @@ export function ObservabilityHistory({
       ) : null}
       {history ? (
         <>
-          <div className="observability-plots">
+          <div
+            className={`observability-plots${expanded ? " observability-plots-expanded" : ""}`}
+          >
             {charts.map((title) => (
               <MetricPlot
                 key={title.metric}
@@ -292,6 +304,7 @@ export function ObservabilityHistory({
                   (point) => point.metric === title.metric,
                 )}
                 history={history}
+                expanded={expanded}
               />
             ))}
           </div>

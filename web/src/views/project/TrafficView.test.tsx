@@ -107,6 +107,7 @@ describe("traffic dashboard", () => {
           from: 3600,
           to: 7200,
           step: 3600,
+          deployments: [{ deployment_id: "d1", at: 5400, state: "failed" }],
           points: [
             {
               at: 3600,
@@ -139,6 +140,15 @@ describe("traffic dashboard", () => {
       expect(
         await screen.findByRole("img", { name: "Requests trend" }),
       ).toBeInTheDocument();
+      for (const name of ["Requests trend", "Response time trend"]) {
+        const chart = screen.getByRole("img", { name });
+        expect(chart.closest(".observability-plots")).toHaveClass(
+          "observability-plots-expanded",
+        );
+        const marker = chart.querySelector(".observability-marker.failed");
+        expect(marker).toHaveAttribute("x1", "50");
+        expect(marker).toHaveAttribute("x2", "50");
+      }
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(fetch.mock.calls[0][0]).toMatch(
         /\/api\/projects\/p\/environments\/e\/metrics\?.*step=3600/,

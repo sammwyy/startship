@@ -39,6 +39,46 @@
   padding: 8px 12px;
   border-inline-start: 1px solid var(--border);
 }
+.observability-plots-expanded {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 16px;
+}
+.observability-plots-expanded .observability-plot {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 16px;
+}
+.observability-plots-expanded .observability-chart {
+  height: 250px;
+}
+.observability-plots-expanded .observability-scale {
+  padding-block: 8px;
+  font:
+    10px ui-monospace,
+    monospace;
+}
+.observability-plots-expanded .observability-series {
+  border-inline-start-color: var(--line);
+}
+.observability-plots-expanded .observability-gridline {
+  stroke: var(--line);
+  stroke-dasharray: 3 4;
+}
+.observability-plots-expanded .observability-marker {
+  stroke: var(--accent-ink);
+  stroke-width: 2;
+}
+.observability-plots-expanded .observability-marker.failed {
+  stroke: var(--error);
+}
+.observability-series > .observability-no-samples {
+  position: absolute;
+  top: 40%;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+}
 .observability-plot h3 {
   font-size: 0.85rem;
   font-weight: 500;
