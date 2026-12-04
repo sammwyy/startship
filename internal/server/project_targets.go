@@ -55,6 +55,14 @@ func (a *Server) deleteProject(ctx context.Context, uid string, p Record) error 
 	scope := activityScope{kind: scopeProject, id: p.ID, workspace: p.Parent}
 	var retired []Record
 	err := a.store.Tx(func(tx *store.Tx) error {
+		var locked bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM execution_locks l JOIN environments e ON e.id=l.resource_id
+			WHERE l.resource_kind='environment' AND e.project_id=?)`, p.ID).Scan(&locked); err != nil {
+			return err
+		}
+		if locked {
+			return errProjectDeploying
+		}
 		routes, err := tx.List("routes", "")
 		if err != nil {
 			return err
@@ -94,7 +102,7 @@ func (a *Server) deleteProject(ctx context.Context, uid string, p Record) error 
 					continue
 				}
 				switch record.Status {
-				case "queued", "building", "testing", "starting", "activating":
+				case "queued", "building", "testing", "pre_deploy", "release", "starting", "activating", "unknown":
 					return errProjectDeploying
 				}
 				if err := tx.Delete(record); err != nil {

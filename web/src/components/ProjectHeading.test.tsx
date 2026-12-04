@@ -184,6 +184,7 @@ it("reports a failed wake and keeps the sleeping controls available", async () =
 
 it("switches the project overview to the selected environment", async () => {
   show();
+  expect(screen.queryByText("Deployment environment")).toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: "Deployment environment" }),
   );

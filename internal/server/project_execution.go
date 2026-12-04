@@ -24,6 +24,7 @@ var errUnhealthy = errors.New("container did not become healthy")
 
 type projectDispatch struct {
 	actor, trigger, delivery string
+	promotion                *promotionRequest
 }
 
 func projectEnvironment(tx *store.Tx, j Record) (store.Environment, error) {
@@ -70,11 +71,50 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 	var scope activityScope
 	err := a.store.Tx(func(tx *store.Tx) error {
 		j := *job
+		parentID := j.RedeployOf
 		env, err := projectEnvironment(tx, j)
 		if err != nil {
 			return err
 		}
+		if dispatch.promotion != nil {
+			if err := dispatch.promotion.authorize(tx, env); err != nil {
+				return err
+			}
+			if key := dispatch.promotion.key; key != "" {
+				existing, err := tx.DeploymentByDispatch(key)
+				if err == nil {
+					if existing.EnvironmentID != env.ID || existing.ParentID == nil || *existing.ParentID != j.RedeployOf ||
+						existing.DispatchKey == nil {
+						return store.ErrConflict
+					}
+					var previousRebuild bool
+					if err := tx.QueryRow("SELECT json_extract(snapshot,'$.rebuild_if_incompatible') IS TRUE FROM environment_deployments WHERE id=?", existing.ID).Scan(&previousRebuild); err != nil {
+						return err
+					}
+					if previousRebuild != dispatch.promotion.RebuildIfIncompatible {
+						return store.ErrConflict
+					}
+					old, err := tx.Get(existing.ID)
+					if err != nil {
+						return err
+					}
+					*job = old
+					return errDuplicatePromotion
+				}
+				if !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+			}
+		}
 		if env.State != "enabled" {
+			return store.ErrConflict
+		}
+		var uncertain bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM deployment_hook_runs h JOIN environment_deployments d ON d.id=h.deployment_id
+			WHERE d.environment_id=? AND h.state='unknown' AND h.decision='')`, env.ID).Scan(&uncertain); err != nil || uncertain {
+			if err != nil {
+				return err
+			}
 			return store.ErrConflict
 		}
 		strategy, err := readStrategy(tx, j.ProjectID)
@@ -123,7 +163,11 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 				return err
 			}
 			if j.RedeployOf != "" {
-				parent, err := tx.GetDeployment(env.ID, j.RedeployOf)
+				parentEnv := env.ID
+				if dispatch.promotion != nil {
+					parentEnv = dispatch.promotion.SourceEnvironment
+				}
+				parent, err := tx.GetDeployment(parentEnv, j.RedeployOf)
 				if err != nil || parent.ArtifactID == nil || parent.State != "running" && parent.State != "superseded" {
 					return errArtifactMissing
 				}
@@ -131,11 +175,29 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 				if err != nil {
 					return err
 				}
-				if trigger == "rollback" || len(prior.ComposeConfig) > 0 {
+				if dispatch.promotion != nil {
+					artifact, err := tx.GetArtifact(j.ProjectID, *parent.ArtifactID)
+					if err != nil {
+						return err
+					}
+					if artifact.State != "available" {
+						return errArtifactMissing
+					}
+					if artifact.Platform != runtime.GOOS+"/"+runtime.GOARCH || artifact.BuildHash != buildCompatibility(j) {
+						if !dispatch.promotion.RebuildIfIncompatible || j.GitURL == "" && j.SourceArchiveID == "" {
+							return errPromotionBuild
+						}
+						j.RedeployOf, trigger = "", "promotion_rebuild"
+					} else {
+						j.GitToken, j.GitURL, j.SourceArchiveID, j.SourceArchive, j.GitHub = "", "", "", "", nil
+					}
+				} else if trigger == "rollback" || len(prior.ComposeConfig) > 0 {
 					j.Env, j.BuildEnv, j.EnvironmentLimits = prior.Env, prior.BuildEnv, prior.EnvironmentLimits
 					j.EnvironmentSecrets, j.EnvironmentBindings = prior.EnvironmentSecrets, prior.EnvironmentBindings
 				}
-				j.ComposeConfig, j.Branch, j.Commit = prior.ComposeConfig, prior.Branch, prior.Commit
+				if j.RedeployOf != "" {
+					j.ComposeConfig, j.Branch, j.Commit = prior.ComposeConfig, prior.Branch, prior.Commit
+				}
 			}
 		} else {
 			j.Env = nil
@@ -144,15 +206,34 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 			ID: j.ID, ProjectID: j.ProjectID, EnvironmentID: env.ID, TargetConfigVersion: env.Version,
 			Snapshot: projectSnapshot(j), Actor: actor, Trigger: trigger,
 		}
-		if j.RedeployOf != "" {
-			d.ParentID = &j.RedeployOf
+		if parentID != "" {
+			d.ParentID = &parentID
 		}
 		if dispatch.delivery != "" {
 			key := "github:" + env.ID + ":" + dispatch.delivery
 			d.DispatchKey = &key
 		}
+		if dispatch.promotion != nil && dispatch.promotion.key != "" {
+			d.DispatchKey = &dispatch.promotion.key
+			d.Snapshot.RebuildIfIncompatible = dispatch.promotion.RebuildIfIncompatible
+		}
 		if _, err := tx.InsertDeployment(d); err != nil {
 			return err
+		}
+		if env.Kind == "persistent" {
+			specs, err := tx.HookSpecs(env.ID)
+			if err != nil {
+				return err
+			}
+			for _, spec := range specs {
+				if j.RedeployOf != "" && trigger != "promotion" && !spec.RollbackCheck {
+					continue
+				}
+				id := randomID()
+				if err := tx.InsertHookRun(j.ID, id, id, 1, spec); err != nil {
+					return err
+				}
+			}
 		}
 		if err := tx.Save(j); err != nil {
 			return err
@@ -185,8 +266,14 @@ func (a *Server) startProjectIntent(j Record) (store.Deployment, error) {
 		}); err != nil {
 			return err
 		}
+		if intent.State == "running" {
+			return nil
+		}
 		return setProjectIntent(tx, j.ID, []string{"queued"}, "building", "")
 	})
+	if errors.Is(err, store.ErrConflict) && intent.State == "queued" {
+		_ = a.failProjectIntent(j, "environment_locked")
+	}
 	return intent, err
 }
 
@@ -226,7 +313,7 @@ func (a *Server) failProjectIntent(j Record, code string) error {
 		if err != nil {
 			return err
 		}
-		if err := setProjectIntent(tx, j.ID, []string{"queued", "building", "testing", "starting", "activating"}, "failed", code); err != nil {
+		if err := setProjectIntent(tx, j.ID, []string{"queued", "building", "testing", "pre_deploy", "release", "starting", "activating"}, "failed", code); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE deployment_outputs SET health='failed' WHERE deployment_id=?", j.ID); err != nil {
@@ -244,6 +331,10 @@ func (a *Server) failProjectIntent(j Record, code string) error {
 
 func (a *Server) releaseProjectLock(intent store.Deployment) {
 	if err := a.store.Tx(func(tx *store.Tx) error {
+		var blocked bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM deployment_hook_runs WHERE deployment_id=? AND state IN ('running','unknown') AND decision='')", intent.ID).Scan(&blocked); err != nil || blocked {
+			return err
+		}
 		return tx.ReleaseLock(intent.EnvironmentID, intent.ID, intent.Generation)
 	}); err != nil && !errors.Is(err, store.ErrConflict) {
 		fmt.Fprintln(os.Stderr, "Release deployment lock:", err)
@@ -324,18 +415,11 @@ func writeOutput(tx *store.Tx, d Record, health string, sealed *store.ArtifactOu
 	return tx.UpsertOutput(o)
 }
 
-func (a *Server) sealProjectArtifact(j Record, commit string, inputs []pipelineCandidate, outputs []store.ArtifactOutput) error {
-	hash, err := json.Marshal(struct {
-		Snapshot store.DeploymentSnapshot
-		Inputs   []pipelineCandidate
-	}{projectSnapshot(j), inputs})
-	if err != nil {
-		return err
-	}
+func (a *Server) sealProjectArtifact(j Record, commit string, outputs []store.ArtifactOutput) error {
 	return a.store.Tx(func(tx *store.Tx) error {
 		if err := tx.InsertArtifact(store.BuildArtifact{
 			ID: j.ID, ProjectID: j.ProjectID, Strategy: "standard", SourceRevision: commit,
-			Platform: runtime.GOOS + "/" + runtime.GOARCH, BuildHash: fmt.Sprintf("sha256:%x", sha256.Sum256(hash)),
+			Platform: runtime.GOOS + "/" + runtime.GOARCH, BuildHash: buildCompatibility(j),
 			Manifest: store.ArtifactManifest{Version: 1, Outputs: outputs},
 		}); err != nil {
 			return err
@@ -347,7 +431,11 @@ func (a *Server) sealProjectArtifact(j Record, commit string, inputs []pipelineC
 func (a *Server) rollbackArtifact(intent store.Deployment, source Record) (store.BuildArtifact, []Record, error) {
 	var artifact store.BuildArtifact
 	err := a.store.Tx(func(tx *store.Tx) error {
-		parent, err := tx.GetDeployment(intent.EnvironmentID, source.ID)
+		parent := intent
+		var err error
+		if source.ID != intent.ID {
+			parent, err = reuseParent(tx, intent, source.ID)
+		}
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return errArtifactMissing
@@ -453,7 +541,14 @@ func (a *Server) readyProjectOutputs() (readyProjectOutputs, error) {
 }
 
 func (a *Server) restoreProjectIntents() error {
+	fenced, err := a.fenceInterruptedHooks()
+	if err != nil {
+		return err
+	}
 	return a.store.Tx(func(tx *store.Tx) error {
+		if err := restoreInterruptedHooks(tx, fenced); err != nil {
+			return err
+		}
 		// The pointer and state normally commit together. Preserve a ready active intent.
 		if _, err := tx.Exec(`UPDATE environment_deployments AS d SET state='running',finished_at=coalesce(finished_at,unixepoch())
 			WHERE state='activating' AND EXISTS (SELECT 1 FROM active_environment_deployments WHERE deployment_id=d.id)
@@ -463,7 +558,8 @@ func (a *Server) restoreProjectIntents() error {
 		}
 		rows, err := tx.Query(`SELECT d.id,d.state,d.project_id,d.environment_id,e.workspace_id
 			FROM environment_deployments d JOIN environments e ON e.id=d.environment_id
-			WHERE d.state IN ('queued','building','testing','pre_deploy','release','starting','activating','unknown')
+			WHERE (d.state IN ('queued','building','testing','pre_deploy','release','starting','activating','unknown')
+			  AND NOT EXISTS (SELECT 1 FROM deployment_hook_runs h WHERE h.deployment_id=d.id AND h.state='unknown' AND h.decision=''))
 			  OR (d.state='running' AND EXISTS (
 				SELECT 1 FROM records r WHERE r.id=d.id AND json_extract(r.body,'$.status')='activating'))`)
 		if err != nil {
@@ -520,7 +616,8 @@ func (a *Server) restoreProjectIntents() error {
 				return err
 			}
 		}
-		_, err = tx.Exec("DELETE FROM execution_locks WHERE resource_kind='environment'")
+		_, err = tx.Exec(`DELETE FROM execution_locks WHERE NOT EXISTS (
+			SELECT 1 FROM deployment_hook_runs h WHERE h.deployment_id=execution_locks.operation_id AND h.state='unknown' AND h.decision='')`)
 		return err
 	})
 }

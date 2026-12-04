@@ -365,6 +365,13 @@ const usage = `startship [--json] COMMAND
   environment secrets|set-secret|revoke-secret PROJECT ENVIRONMENT [NAME]
   environment bindings|bind|unbind PROJECT ENVIRONMENT [JSON|BINDING_ID]
   rollback PROJECT ENVIRONMENT RELEASE --confirm-compatibility [--wait]
+  promote PROJECT --from ENVIRONMENT --to ENVIRONMENT --release RELEASE --confirm [--rebuild-if-incompatible] [--wait]
+  config sync PROJECT --from ENVIRONMENT --to ENVIRONMENT [--apply SOURCE_VERSION TARGET_VERSION]
+  hooks get|set PROJECT ENVIRONMENT [JSON|-]
+  hooks runs PROJECT ENVIRONMENT RELEASE
+  hooks tail PROJECT ENVIRONMENT RELEASE RUN [--wait]
+  hooks retry PROJECT ENVIRONMENT RELEASE RUN --confirm
+  hooks resolve PROJECT ENVIRONMENT RELEASE RUN abandon|attest_completed --confirm
   projects strategy PROJECT [JSON] | compose validate PROJECT [JSON]
   deployments PROJECT [--environment NAME|ID] [--cursor CURSOR]
   logs PROJECT | logs --container CONTAINER | logs --deployment RELEASE
@@ -484,7 +491,7 @@ If unavailable, uses ` + daemonconfig.DefaultDashboardURL + `. Use login URL for
 `
 
 func (c *cli) run(args []string) error {
-	if len(args) > 0 && args[0] == "config" {
+	if len(args) > 0 && args[0] == "config" && (len(args) < 2 || args[1] != "sync") {
 		return c.runConfig(args[1:])
 	}
 	if len(args) > 0 && args[0] == "exec" {
@@ -520,7 +527,16 @@ func (c *cli) run(args []string) error {
 		return c.runTransfer(a)
 	}
 	if cmd == "config" {
+		if len(a) > 0 && a[0] == "sync" {
+			return c.runConfigSync(a[1:])
+		}
 		return c.runConfig(a)
+	}
+	if cmd == "promote" {
+		return c.runPromote(a, wait)
+	}
+	if cmd == "hooks" {
+		return c.runHooks(a, wait)
 	}
 	if cmd == "update" {
 		return c.runUpdate(a)
@@ -993,26 +1009,7 @@ func (c *cli) run(args []string) error {
 		return err
 	}
 	if wait && (cmd == "deploy" || cmd == "redeploy" || cmd == "rollback") {
-		m, _ := v.(map[string]any)
-		id := field(m, "id")
-		if id == "" {
-			return errors.New("deployment response missing ID")
-		}
-		for {
-			v, err = c.request("GET", "releases/"+url.PathEscape(id), nil)
-			if err != nil {
-				return err
-			}
-			m, _ = v.(map[string]any)
-			switch field(m, "status") {
-			case "running", "superseded":
-				return c.print(v)
-			case "failed":
-				_ = c.print(v)
-				return errors.New("deployment failed")
-			}
-			time.Sleep(time.Second)
-		}
+		return c.waitDeployment(v)
 	}
 	if cmd == "logs" && !c.raw {
 		m, _ := v.(map[string]any)
@@ -1024,7 +1021,7 @@ func (c *cli) run(args []string) error {
 
 func Run() {
 	c := &cli{in: bufio.NewReader(os.Stdin), out: os.Stdout, client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	if len(os.Args) > 1 && os.Args[1] == "config" {
+	if len(os.Args) > 1 && os.Args[1] == "config" && (len(os.Args) < 3 || os.Args[2] != "sync") {
 		if err := c.runConfig(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "startship:", err)
 			os.Exit(1)
