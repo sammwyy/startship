@@ -9,9 +9,11 @@ import { ProjectHeading } from "../../components/ProjectHeading";
 import { LogPanel, useLog } from "../../components/LogPanel";
 import { Badge } from "../../components/ui";
 import { Icon } from "../../components/Icon";
+import { HookRuns, Promotion } from "./DeploymentLifecycle";
 
 export function DeploymentsView() {
-  const { project, releases, refresh, environment } = useProject(),
+  const { project, releases, refresh, environment, environments } =
+      useProject(),
     { can } = useSession(),
     ui = useUI();
   const [params, setParams] = useSearchParams();
@@ -96,6 +98,14 @@ export function DeploymentsView() {
           </>
         }
       />
+      {environment?.kind === "persistent" &&
+        environments?.some(
+          (target) =>
+            target.id !== environment.id && target.kind === "persistent",
+        ) &&
+        can("deploy", project) && (
+          <Promotion key={environment.id} busy={Boolean(busy || blocked)} />
+        )}
       <div className="project-deployments">
         <section
           className="panel release-history"
@@ -149,6 +159,9 @@ export function DeploymentsView() {
           loading={log.isFetching && !log.data}
         />
       </div>
+      {target && selected && environment.kind === "persistent" && (
+        <HookRuns key={selected} deployment={selected} />
+      )}
     </>
   );
 }

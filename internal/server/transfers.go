@@ -567,7 +567,7 @@ func (a *Server) splitTransferLinks(x *access, graph []transferNode, ids map[tra
 		}
 		for _, kind := range []string{"apps", "releases", "deployments"} {
 			for _, r := range a.store.List(kind, p.Owner) {
-				if r.ProjectID == p.ID && (r.Active != "" || slices.Contains([]string{"queued", "building", "testing", "starting", "activating", "running"}, r.Status)) {
+				if r.ProjectID == p.ID && (r.Active != "" || slices.Contains([]string{"queued", "building", "testing", "pre_deploy", "release", "starting", "activating", "running", "unknown"}, r.Status)) {
 					return false, transferConflict("include connected workloads in the move while they have deployments")
 				}
 			}
@@ -650,9 +650,14 @@ func (a *Server) transferProjectChildren(x *access, p Record, source string, det
 }
 
 func (a *Server) projectTransferBusy(id string) bool {
+	var locked bool
+	if err := a.store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM execution_locks l JOIN environments e ON e.id=l.resource_id
+		WHERE l.resource_kind='environment' AND e.project_id=?)`, id).Scan(&locked); err != nil || locked {
+		return true
+	}
 	for _, kind := range []string{"releases", "deployments"} {
 		for _, child := range a.store.List(kind, "") {
-			if child.ProjectID == id && (slices.Contains([]string{"queued", "building", "testing", "starting", "activating"}, child.Status) ||
+			if child.ProjectID == id && (slices.Contains([]string{"queued", "building", "testing", "pre_deploy", "release", "starting", "activating", "unknown"}, child.Status) ||
 				kind == "releases" && child.Status == "ready") {
 				return true
 			}

@@ -54,20 +54,21 @@ type ArtifactOutput struct {
 }
 
 type DeploymentSnapshot struct {
-	SourceRevision  string             `json:"source_revision,omitempty"`
-	SourceRef       string             `json:"source_ref,omitempty"`
-	SourceArchiveID string             `json:"source_archive_id,omitempty"`
-	ArchiveDigest   string             `json:"archive_digest,omitempty"`
-	Strategy        string             `json:"strategy,omitempty"`
-	RootDir         string             `json:"root_dir,omitempty"`
-	BuildType       string             `json:"build_type,omitempty"`
-	Port            int                `json:"port,omitempty"`
-	Pipeline        *pipeline.Pipeline `json:"pipeline,omitempty"`
-	TestCommand     string             `json:"test_command,omitempty"`
-	NoCache         bool               `json:"no_cache,omitempty"`
-	EnvHashes       map[string]string  `json:"env_hashes,omitempty"`
-	BuildEnvHashes  map[string]string  `json:"build_env_hashes,omitempty"`
-	Limits          EnvironmentLimits  `json:"limits,omitempty"`
+	RebuildIfIncompatible bool               `json:"rebuild_if_incompatible,omitempty"`
+	SourceRevision        string             `json:"source_revision,omitempty"`
+	SourceRef             string             `json:"source_ref,omitempty"`
+	SourceArchiveID       string             `json:"source_archive_id,omitempty"`
+	ArchiveDigest         string             `json:"archive_digest,omitempty"`
+	Strategy              string             `json:"strategy,omitempty"`
+	RootDir               string             `json:"root_dir,omitempty"`
+	BuildType             string             `json:"build_type,omitempty"`
+	Port                  int                `json:"port,omitempty"`
+	Pipeline              *pipeline.Pipeline `json:"pipeline,omitempty"`
+	TestCommand           string             `json:"test_command,omitempty"`
+	NoCache               bool               `json:"no_cache,omitempty"`
+	EnvHashes             map[string]string  `json:"env_hashes,omitempty"`
+	BuildEnvHashes        map[string]string  `json:"build_env_hashes,omitempty"`
+	Limits                EnvironmentLimits  `json:"limits,omitempty"`
 }
 
 type Deployment struct {
@@ -315,6 +316,7 @@ func (tx *Tx) DeleteProjectTargets(projectID string) error {
 	for _, q := range []string{
 		"DELETE FROM deployment_outputs WHERE deployment_id IN (SELECT id FROM environment_deployments WHERE project_id=?)",
 		"DELETE FROM active_environment_deployments WHERE environment_id IN (SELECT id FROM environments WHERE project_id=?)",
+		"DELETE FROM execution_locks WHERE operation_id IN (SELECT id FROM environment_deployments WHERE project_id=?)",
 		"DELETE FROM environment_deployments WHERE project_id=?",
 		"DELETE FROM build_artifacts WHERE project_id=?",
 		"DELETE FROM execution_locks WHERE resource_kind='environment' AND resource_id IN (SELECT id FROM environments WHERE project_id=?)",
@@ -360,6 +362,14 @@ func readDeployment(row scanner) (Deployment, error) {
 
 func (tx *Tx) GetDeployment(environmentID, deploymentID string) (Deployment, error) {
 	return readDeployment(tx.QueryRow("SELECT "+deploymentColumns+" FROM environment_deployments WHERE environment_id=? AND id=?", environmentID, deploymentID))
+}
+
+func (tx *Tx) ProjectDeployment(projectID, deploymentID string) (Deployment, error) {
+	return readDeployment(tx.QueryRow("SELECT "+deploymentColumns+" FROM environment_deployments WHERE project_id=? AND id=?", projectID, deploymentID))
+}
+
+func (tx *Tx) DeploymentByDispatch(key string) (Deployment, error) {
+	return readDeployment(tx.QueryRow("SELECT "+deploymentColumns+" FROM environment_deployments WHERE dispatch_key=?", key))
 }
 
 func (tx *Tx) SetDeploymentState(id string, from []string, to, errorCode string) error {

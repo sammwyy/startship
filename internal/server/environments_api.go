@@ -55,6 +55,7 @@ type deploymentRead struct {
 	ArtifactID    *string      `json:"artifact_id"`
 	ParentID      *string      `json:"parent_id"`
 	State         string       `json:"state"`
+	Trigger       string       `json:"trigger"`
 	ErrorCode     *string      `json:"error_code"`
 	Generation    int64        `json:"generation"`
 	Active        bool         `json:"active"`
@@ -94,7 +95,7 @@ func readDeployment(tx *store.Tx, d store.Deployment, activeID string) (deployme
 	for _, o := range outputs {
 		views = append(views, outputRead{o.ID, o.LogicalKey, o.Replica, o.Kind, o.RuntimeID, o.ImageDigest, o.Health, o.Endpoints})
 	}
-	return deploymentRead{d.ID, d.EnvironmentID, d.ArtifactID, d.ParentID, d.State, d.ErrorCode,
+	return deploymentRead{d.ID, d.EnvironmentID, d.ArtifactID, d.ParentID, d.State, d.Trigger, d.ErrorCode,
 		d.Generation, d.ID == activeID, d.CreatedAt, d.FinishedAt, views}, nil
 }
 
@@ -143,6 +144,22 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 	}
 	if len(path) >= 2 && path[1] == "service-bindings" {
 		a.environmentBindingsAPI(w, r, x, project, path)
+		return
+	}
+	if len(path) == 2 && path[1] == "promotions" {
+		a.environmentPromotionsAPI(w, r, x, project, path[0])
+		return
+	}
+	if len(path) >= 2 && path[1] == "config-sync" {
+		a.environmentConfigSyncAPI(w, r, x, project, path)
+		return
+	}
+	if len(path) == 2 && path[1] == "hooks" {
+		a.environmentHooksAPI(w, r, x, project, path[0])
+		return
+	}
+	if len(path) >= 4 && path[1] == "deployments" && path[3] == "hook-runs" {
+		a.environmentHookRunsAPI(w, r, x, project, path)
 		return
 	}
 	if r.Method != http.MethodGet {

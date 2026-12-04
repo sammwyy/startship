@@ -32,6 +32,13 @@ export type LiveSubscription =
   | { topic: "integrations"; workspace_id: string }
   | { topic: "project"; project_id: string }
   | { topic: "environments"; project_id: string }
+  | {
+      topic: "deployment_hooks" | "hook_log";
+      project_id: string;
+      environment_id: string;
+      release_id: string;
+      run_id?: string;
+    }
   | { topic: "uptime"; project_id: string }
   | { topic: "cron"; project_id: string }
   | { topic: "cron_run_log"; project_id: string; run_id: string }

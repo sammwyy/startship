@@ -10,6 +10,7 @@ import { AsyncForm, ErrorMessage, Field } from "../../components/ui";
 import { ServicePicker } from "../../components/ServiceUI";
 import type { DeploymentEnvironment } from "../../services/types";
 import { queries } from "../../services/queries";
+import { ConfigSync } from "./DeploymentLifecycle";
 
 interface DenyRule {
   subject_type: "user" | "role";
@@ -120,6 +121,7 @@ export function EnvironmentView() {
       )}
       {environment && persistent && !(manageAccess && showAccess) && (
         <>
+          {editable && <ConfigSync key={environment.id} />}
           <TargetForm
             key={`${environment.id}:${environment.version}`}
             environment={environment}

@@ -174,7 +174,6 @@ func (a *Server) status(id, status string) error {
 			if err != nil {
 				return err
 			}
-			// Monorepo outputs build and start one at a time; don't rewind the release milestone.
 			from := map[string][]string{"testing": {"building"}, "starting": {"building", "testing"}}[status]
 			for _, state := range from {
 				if release.Status == state {
@@ -194,9 +193,9 @@ func (a *Server) build(appID, id string) {
 	if e != nil {
 		return
 	}
-	a.buildContainer(app, id, "", "")
+	a.buildContainer(app, id, "", "", false)
 }
-func (a *Server) buildContainer(app Record, id, checkout, commit string) (e error) {
+func (a *Server) buildContainer(app Record, id, checkout, commit string, prepareOnly bool) (e error) {
 	d, err := a.store.Get(id)
 	if err != nil {
 		return err
@@ -210,6 +209,8 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 			a.logDeploymentResult(logger, app, e)
 		} else if e != nil {
 			fmt.Fprintf(logger, "Container failed: %v\n", e)
+		} else if prepareOnly {
+			fmt.Fprintln(logger, "Container artifact prepared")
 		} else if d.StaticDir == "" && readinessDisabled(app) && !app.Pipeline.Deploy.Static {
 			fmt.Fprintln(logger, "Readiness check disabled; container started")
 		} else {
@@ -227,6 +228,9 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 			return
 		}
 		a.store.Update(id, func(r *Record) { r.Network = network })
+		if prepareOnly {
+			return a.status(id, "prepared")
+		}
 		if d.StaticDir != "" {
 			if e = a.status(id, "starting"); e != nil {
 				return
@@ -401,11 +405,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 			return
 		}
 	}
-	fmt.Fprintf(logger, "==> 3/3 Deploy :%d\n", app.Port)
 	if p.Deploy.Static {
-		if e = a.status(id, "starting"); e != nil {
-			return
-		}
 		artifact := p.Deploy.Artifact
 		if artifact == "" {
 			artifact = "."
@@ -441,6 +441,12 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 			return
 		}
 		a.store.Update(id, func(r *Record) { r.StaticDir = dest })
+		if prepareOnly {
+			return a.status(id, "prepared")
+		}
+		if e = a.status(id, "starting"); e != nil {
+			return
+		}
 		e = a.activate(app, id)
 		return
 	}
@@ -456,6 +462,9 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 		}
 		image = final
 		a.store.Update(id, func(r *Record) { r.Image = image })
+	}
+	if prepareOnly {
+		return a.status(id, "prepared")
 	}
 	e = a.startRelease(app, id, image, network, logger)
 	return

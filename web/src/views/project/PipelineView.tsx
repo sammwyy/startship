@@ -18,6 +18,7 @@ import { Icon } from "../../components/Icon";
 import { TemplateIcon } from "../../components/TemplateIcon";
 import { PipelineTemplateModal } from "../../components/PipelineTemplateModal";
 import { ServicePicker } from "../../components/ServiceUI";
+import { DeploymentHooksEditor } from "./DeploymentLifecycle";
 
 const emptyPipeline = (): Pipeline => ({
   build: { image: "alpine:3.23" },
@@ -137,6 +138,7 @@ export function PipelineView() {
       ) : (
         <PipelineEditor key={project.id} templates={data!} />
       )}
+      <DeploymentHooksEditor />
     </>
   );
 }

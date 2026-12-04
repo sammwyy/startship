@@ -141,7 +141,7 @@ func (a *Server) mutateEnvironmentAPI(w http.ResponseWriter, r *http.Request, x 
 			verb = "environment.archive"
 			var occupied bool
 			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM environment_deployments
-				WHERE environment_id=? AND state IN ('queued','building','testing','starting','activating','running'))`, env.ID).Scan(&occupied); err != nil {
+				WHERE environment_id=? AND state IN ('queued','building','testing','pre_deploy','release','starting','activating','running','unknown'))`, env.ID).Scan(&occupied); err != nil {
 				return err
 			}
 			if env.Production || occupied {
