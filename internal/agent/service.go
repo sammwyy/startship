@@ -64,11 +64,14 @@ func (e executor) service(ctx context.Context, c Command) string {
 		return "runtime_identity_mismatch"
 	}
 	switch s.Action {
-	case "remove":
+	case "detach", "remove":
 		if present {
 			if _, err := docker(ctx, nil, "container", "rm", "--force", name); err != nil {
 				return "service_action_failed"
 			}
+		}
+		if s.Action == "detach" {
+			return ""
 		}
 		exists, owned, err := dockerOwnership(ctx, "network", network, "service", c.DeploymentID, c.WorkspaceID, c.Generation)
 		if err != nil || exists && !owned {
@@ -88,6 +91,15 @@ func (e executor) service(ctx context.Context, c Command) string {
 			return "service_action_failed"
 		}
 		return ""
+	case "ready":
+		if present {
+			out, err := docker(ctx, nil, "container", "inspect", "--format",
+				"{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", name)
+			if err == nil && (strings.TrimSpace(string(out)) == "true" || strings.TrimSpace(string(out)) == "true healthy") {
+				return ""
+			}
+		}
+		return "unhealthy"
 	case "recreate":
 	default:
 		return "invalid_service"
@@ -139,8 +151,10 @@ func (e executor) service(ctx context.Context, c Command) string {
 		}
 	}
 	image := engine.Image + ":" + s.Version
-	if _, err := docker(ctx, nil, "pull", image); err != nil {
-		return "image_unavailable"
+	if _, err := docker(ctx, nil, "image", "inspect", image); err != nil {
+		if _, err := docker(ctx, nil, "pull", image); err != nil {
+			return "image_unavailable"
+		}
 	}
 	if present {
 		if _, err := docker(ctx, nil, "container", "rm", "--force", name); err != nil {
@@ -161,7 +175,7 @@ func (e executor) service(ctx context.Context, c Command) string {
 	if engine.ID == "opensearch" {
 		memory = "2g"
 	}
-	args := []string{"run", "-d", "--name", name, "--hostname", name, "--network", network, "--restart", "unless-stopped", "--memory", memory, "--cpus", "1",
+	args := []string{"run", "-d", "--name", name, "--hostname", c.DeploymentID, "--network", network, "--restart", "unless-stopped", "--memory", memory, "--cpus", "1",
 		"--env-file", envFile.Name()}
 	args = append(args, agentLabels("service", c.DeploymentID, c.WorkspaceID, c.Generation)...)
 	if s.VolumeID != "" {

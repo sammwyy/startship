@@ -224,6 +224,29 @@ describe("RestoresPanel", () => {
 });
 
 describe("PolicyEditor", () => {
+  it("uses stopped consistency for a service pinned to an agent", async () => {
+    data.runs = [];
+    wrap(
+      <PolicyEditor
+        workspaceId="w"
+        service={{ ...service, node_id: "agent" }}
+      />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Stop while copying" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.queryByRole("button", { name: "Pause while copying" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save policy" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "workspaces/w/backup-targets/t/policy",
+        expect.objectContaining({ consistency: "stopped" }),
+        "PUT",
+      ),
+    );
+  });
   it("saves a policy for a service without a target yet", async () => {
     data.runs = [];
     wrap(<PolicyEditor workspaceId="w" service={service} />);

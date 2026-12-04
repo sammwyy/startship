@@ -55,11 +55,11 @@ func (a *Server) observeNodeInventory(w http.ResponseWriter, r *http.Request, ce
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(`INSERT INTO node_inventory(node_id,node_generation,observed_at,entries,unexpected,upgrade_key_id,services)
-			VALUES(?,?,unixepoch(),?,?,?,?) ON CONFLICT(node_id) DO UPDATE SET node_generation=excluded.node_generation,
+		_, err = tx.Exec(`INSERT INTO node_inventory(node_id,node_generation,observed_at,entries,unexpected,upgrade_key_id,services,archives)
+			VALUES(?,?,unixepoch(),?,?,?,?,?) ON CONFLICT(node_id) DO UPDATE SET node_generation=excluded.node_generation,
 			observed_at=excluded.observed_at,entries=excluded.entries,unexpected=excluded.unexpected,
-			upgrade_key_id=excluded.upgrade_key_id,services=excluded.services`,
-			node.ID, node.Generation, string(raw), len(snapshot.Entries)-len(entries), snapshot.UpgradeKeyID, snapshot.Services)
+			upgrade_key_id=excluded.upgrade_key_id,services=excluded.services,archives=excluded.archives`,
+			node.ID, node.Generation, string(raw), len(snapshot.Entries)-len(entries), snapshot.UpgradeKeyID, snapshot.Services, snapshot.Archives)
 		return err
 	})
 	if agentMutationError(w, err) {

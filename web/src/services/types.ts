@@ -26,6 +26,7 @@ export interface ServiceEngine {
 }
 export interface Service {
   id: string;
+  node_id?: string;
   workspace_id: string;
   name: string;
   engine: string;

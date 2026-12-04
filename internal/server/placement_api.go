@@ -11,10 +11,11 @@ import (
 )
 
 type placementOption struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	State string `json:"state"`
-	Kind  string `json:"kind"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Kind     string `json:"kind"`
+	Services bool   `json:"services,omitempty"`
 }
 
 func (a *Server) placementOptions(workspace string) ([]placementOption, error) {
@@ -29,7 +30,15 @@ func (a *Server) placementOptions(workspace string) ([]placementOption, error) {
 		}
 		for _, n := range nodes {
 			if n.State != "planned" && n.State != "revoked" {
-				options = append(options, placementOption{n.ID, n.Name, n.State, n.Kind})
+				option := placementOption{ID: n.ID, Name: n.Name, State: n.State, Kind: n.Kind}
+				if n.Kind == "agent" && n.State == "ready" {
+					err := checkServiceNode(tx, n, workspace, false)
+					if err != nil && !isRemotePlacementError(err) {
+						return err
+					}
+					option.Services = err == nil
+				}
+				options = append(options, option)
 			}
 		}
 		return nil

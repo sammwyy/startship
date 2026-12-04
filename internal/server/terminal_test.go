@@ -47,6 +47,10 @@ func TestTerminalPermissions(t *testing.T) {
 		accountRequest(t, f.h, "GET", path, "", f.bob, 404)
 		accountRequest(t, f.h, "GET", path, "", f.alice, 200)
 	}
+	if err := f.a.saveService(Service{ID: "remote-svc", WorkspaceID: f.workspace.ID, NodeID: "agent", Container: "docker-service"}); err != nil {
+		t.Fatal(err)
+	}
+	accountRequest(t, f.h, "GET", "services/remote-svc/exec", "", f.alice, 409)
 	f.assign(t, f.alice, f.bobID, "member", scopeWorkspace, f.workspace.ID, 201)
 	for _, path := range []string{project, service, recipe} {
 		accountRequest(t, f.h, "GET", path, "", f.bob, 403)

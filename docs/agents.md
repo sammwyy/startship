@@ -84,6 +84,8 @@ startship placement service SERVICE_ID --json
 
 The service and any new persistent volume are pinned to that node at creation. An existing service or volume cannot move in place. Deleting an agent service requires confirmation from its agent and retains the data volume. An explicitly published port listens on the agent host, not the controller. Workspace network connections, environment service bindings, logs, files, and the terminal are unavailable for agent services.
 
+Use the workspace's existing Backups and Restores controls for agent services. The agent stops the service for capture; the controller resumes it if it was running and writes the verified backup to the selected destination. Destination credentials stay on the controller. Restore verifies the archive and extracts it to a new volume on the service's pinned agent, retaining the old volume for confirmation or rollback. If the node is unavailable, the operation fails instead of moving the service. Transfers are limited to 64 GiB and 24 minutes per archive command and require temporary disk space on the agent and, for capture, on the controller.
+
 ## Drain, revoke, and upgrade
 
 Draining stops new work on a node but keeps existing routes online. Change placement and deploy a replacement explicitly if it is safe for the workload. Startship asks the old node to stop a retired deployment and does not treat loss of connectivity as confirmation that it stopped.

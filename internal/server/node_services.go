@@ -134,7 +134,7 @@ func (a *Server) enqueueRemoteService(s Service, action string) (agent.Command, 
 		if err != nil {
 			return err
 		}
-		if err := checkServiceNode(tx, node, s.WorkspaceID, action == "stop" || action == "remove"); err != nil {
+		if err := checkServiceNode(tx, node, s.WorkspaceID, serviceMaintenance(action)); err != nil {
 			return err
 		}
 		c.Generation = p.Generation
@@ -168,6 +168,10 @@ func (a *Server) remoteServiceOperation(ctx context.Context, s Service, action s
 		return err
 	}
 	defer a.agents.payloads.Delete(cmd.ID)
+	return a.awaitRemoteOperation(ctx, cmd)
+}
+
+func (a *Server) awaitRemoteOperation(ctx context.Context, cmd agent.Command) error {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for time.Now().Unix() < cmd.Deadline {
@@ -187,7 +191,7 @@ func (a *Server) remoteServiceOperation(ctx context.Context, s Service, action s
 			if err := json.Unmarshal([]byte(c.Result.String), &result); err != nil {
 				return err
 			}
-			return fmt.Errorf("agent service operation failed: %s", result.Code)
+			return fmt.Errorf("agent operation failed: %s", result.Code)
 		}
 		select {
 		case <-ctx.Done():
@@ -249,7 +253,7 @@ func recheckServiceCommand(tx *store.Tx, node store.Node, p store.WorkloadPlacem
 	if c.Service == nil || c.Service.VolumeID != "" && c.Service.Action != "recreate" {
 		return store.ErrInvalidScope
 	}
-	if err := checkServiceNode(tx, node, p.WorkspaceID, c.Service.Action == "stop" || c.Service.Action == "remove"); err != nil {
+	if err := checkServiceNode(tx, node, p.WorkspaceID, serviceMaintenance(c.Service.Action)); err != nil {
 		return err
 	}
 	if c.Service.VolumeID != "" {
@@ -268,6 +272,10 @@ func recheckServiceCommand(tx *store.Tx, node store.Node, p store.WorkloadPlacem
 		}
 	}
 	return nil
+}
+
+func serviceMaintenance(action string) bool {
+	return action == "stop" || action == "remove" || action == "detach"
 }
 
 func observeServiceCommand(tx *store.Tx, p store.WorkloadPlacement, c agent.Command) error {

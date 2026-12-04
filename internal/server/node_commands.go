@@ -53,12 +53,23 @@ func (a *Server) nodeWork(w http.ResponseWriter, r *http.Request, cert *x509.Cer
 		if c.Operation == "service" {
 			kind = "service"
 		}
+		if c.Operation == "volume_archive" {
+			kind = "volume"
+		}
 		p, err := tx.WorkloadPlacement(kind, response.DeploymentID)
 		if err != nil {
 			return err
 		}
 		if p.ID != c.PlacementID || p.Generation != response.Generation || p.NodeID != node.ID || p.WorkspaceID != response.WorkspaceID {
 			return errNoNodeWork
+		}
+		if c.Operation == "volume_archive" {
+			if req.Protocol != node.Protocol {
+				return errNoNodeWork
+			}
+			if _, err := a.authorizedVolumeArchive(tx, node, c, p, response); err != nil {
+				return err
+			}
 		}
 		if c.Operation == "service" {
 			if req.Protocol != node.Protocol {
@@ -118,7 +129,7 @@ func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.C
 			"environment_file_failed", "build_failed", "image_unavailable", "network_failed", "start_failed",
 			"unhealthy", "stop_failed", "runtime_identity_mismatch", "docker_unavailable",
 			"upgrade_untrusted", "upgrade_download_failed", "upgrade_install_failed", "upgrade_digest_mismatch",
-			"invalid_service", "service_action_failed", "service_volume_missing":
+			"invalid_service", "service_action_failed", "service_volume_missing", "volume_archive_failed":
 		default:
 			fail(w, 400, "invalid command result code")
 			return
@@ -157,6 +168,9 @@ func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.C
 			if c.Operation == "service" {
 				kind = "service"
 			}
+			if c.Operation == "volume_archive" {
+				kind = "volume"
+			}
 			p, err = tx.WorkloadPlacement(kind, command.DeploymentID)
 			if err != nil {
 				return err
@@ -181,6 +195,28 @@ func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.C
 		if c.Operation == "service" && result.OK {
 			if err := observeServiceCommand(tx, p, command); err != nil {
 				return err
+			}
+		}
+		if c.Operation == "volume_archive" && result.OK {
+			transfer, err := a.authorizedVolumeArchive(tx, node, c, p, command)
+			if errors.Is(err, errNoNodeWork) {
+				return store.ErrConflict
+			}
+			if err != nil {
+				return err
+			}
+			if command.Archive.Action != "remove" && !transfer.finished.Load() {
+				return store.ErrConflict
+			}
+			if command.Archive.Action == "extract" {
+				if err := tx.SetPlacementState(p.ID, "reserved", "assigned"); err != nil {
+					return err
+				}
+			}
+			if command.Archive.Action == "remove" {
+				if err := tx.SetPlacementState(p.ID, p.State, "released"); err != nil {
+					return err
+				}
 			}
 		}
 		observed = true

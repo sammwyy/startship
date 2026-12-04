@@ -195,6 +195,7 @@ export function WorkspaceServicesView() {
       {open && (
         <NewServiceModal
           workspaceId={id}
+          canPlace={can("placement.manage", workspace)}
           onClose={() => setOpen(false)}
           onSaved={refresh}
         />

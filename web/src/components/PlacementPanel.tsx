@@ -11,11 +11,12 @@ interface PlacementPolicy {
   preferred_node_id: string;
 }
 
-interface PlacementOption {
+export interface PlacementOption {
   id: string;
   name: string;
   state: string;
   kind: string;
+  services?: boolean;
 }
 
 export function PlacementPanel({

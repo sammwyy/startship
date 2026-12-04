@@ -45,12 +45,17 @@ func docker(ctx context.Context, in io.Reader, args ...string) ([]byte, error) {
 }
 
 func (e executor) execute(parent context.Context, c Command) Result {
+	return e.executeWithArchive(parent, c, nil)
+}
+
+func (e executor) executeWithArchive(parent context.Context, c Command, exchange archiveExchange) Result {
 	result := Result{ID: c.ID, Generation: c.Generation, Code: "invalid_command"}
 	target := ValidID(c.DeploymentID) && ValidID(c.WorkspaceID)
-	placementCommand := (c.Operation == "deploy" || c.Operation == "stop") && target && c.Upgrade == nil && c.Service == nil
-	serviceCommand := c.Operation == "service" && target && c.Upgrade == nil && c.Service != nil
-	upgradeCommand := c.Operation == "upgrade" && c.Upgrade != nil && c.DeploymentID == "" && c.WorkspaceID == "" && c.Service == nil
-	if !ValidID(c.ID) || c.Generation < 1 || c.Deadline-time.Now().Unix() > 25*60 || !placementCommand && !upgradeCommand && !serviceCommand {
+	placementCommand := (c.Operation == "deploy" || c.Operation == "stop") && target && c.Upgrade == nil && c.Service == nil && c.Archive == nil
+	serviceCommand := c.Operation == "service" && target && c.Upgrade == nil && c.Service != nil && c.Archive == nil
+	upgradeCommand := c.Operation == "upgrade" && c.Upgrade != nil && c.DeploymentID == "" && c.WorkspaceID == "" && c.Service == nil && c.Archive == nil
+	archiveCommand := c.Operation == "volume_archive" && target && c.Upgrade == nil && c.Service == nil && c.Archive != nil && exchange != nil
+	if !ValidID(c.ID) || c.Generation < 1 || c.Deadline-time.Now().Unix() > 25*60 || !placementCommand && !upgradeCommand && !serviceCommand && !archiveCommand {
 		return result
 	}
 	path := filepath.Join(e.dir, "command-"+c.ID+".json")
@@ -85,6 +90,8 @@ func (e executor) execute(parent context.Context, c Command) Result {
 		result.Code = installUpgrade(ctx, *c.Upgrade)
 	case "service":
 		result.Code = e.service(ctx, c)
+	case "volume_archive":
+		result.Code = e.volumeArchive(ctx, c, exchange)
 	}
 	result.OK = result.Code == ""
 	if !saveJSON(path, result) {

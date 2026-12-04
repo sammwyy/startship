@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+
+	"github.com/sammwyy/startship/internal/backup"
 )
 
 const (
@@ -53,6 +55,7 @@ type Inventory struct {
 	Entries      []InventoryEntry `json:"entries"`
 	UpgradeKeyID string           `json:"upgrade_key_id,omitempty"`
 	Services     bool             `json:"services,omitempty"`
+	Archives     bool             `json:"archives,omitempty"`
 }
 
 type InventoryEntry struct {
@@ -77,6 +80,14 @@ type Command struct {
 	Variables    map[string]string `json:"variables,omitempty"`
 	Upgrade      *UpgradeEnvelope  `json:"upgrade,omitempty"`
 	Service      *ServiceCommand   `json:"service,omitempty"`
+	Archive      *ArchiveCommand   `json:"archive,omitempty"`
+}
+
+const MaxVolumeArchive = 64 << 30
+
+type ArchiveCommand struct {
+	Action   string           `json:"action"`
+	Manifest *backup.Manifest `json:"manifest,omitempty"`
 }
 
 type ServiceCommand struct {

@@ -28,6 +28,7 @@ type nodeTransport struct {
 	ca       *agent.Authority
 	payloads sync.Map
 	tunnels  nodeTunnels
+	archives sync.Map
 }
 
 func (a *Server) startNodeTransport(ctx context.Context, listenAddr, publicURL string) (*http.Server, error) {
@@ -115,6 +116,10 @@ func (a *Server) nodeTransportAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cert := r.TLS.PeerCertificates[0]
+	if id, ok := strings.CutPrefix(r.URL.Path, "/volume-archive/"); ok {
+		a.serveVolumeArchive(w, r, cert, id)
+		return
+	}
 	switch r.URL.Path {
 	case "/renew":
 		a.renewAgent(w, r, cert)

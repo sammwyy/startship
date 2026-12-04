@@ -139,6 +139,9 @@ func (a *Server) removeScratchVolume(id string) {
 		return
 	}
 	if v, err := getResource[Volume](a, "volumes", id); err == nil {
+		if v.NodeID != "" {
+			return
+		}
 		a.serviceDocker("volume", "rm", volumeName(id))
 		a.deleteResource("volumes", id, v.WorkspaceID)
 	}
@@ -174,6 +177,10 @@ func (a *Server) executeRestore(id string) {
 	s, err := getResource[Service](a, "services", x.Target.ServiceID)
 	if err != nil || s.WorkspaceID != x.WorkspaceID || s.VolumeID == "" || s.Engine != b.Manifest.Target.Engine || s.Version != b.Manifest.Target.EngineVersion {
 		a.failRestore(x, "target_changed", errors.New("service changed or was removed"))
+		return
+	}
+	if s.NodeID != "" {
+		a.executeAgentRestore(ctx, x, b, s)
 		return
 	}
 	if err := a.ensureBackupImage(); err != nil {
@@ -309,10 +316,29 @@ func (a *Server) confirmRestore(x restoreRun, uid string) (int, error) {
 	if !x.AwaitingConfirm {
 		return 409, errors.New("restore is not awaiting confirmation")
 	}
-	if _, err := a.serviceDocker("volume", "rm", volumeName(x.OldVolumeID)); err != nil && !strings.Contains(strings.ToLower(err.Error()), "no such volume") {
-		return 500, err
+	s, err := getResource[Service](a, "services", x.Target.ServiceID)
+	if err == nil && s.WorkspaceID == x.WorkspaceID && s.NodeID != "" {
+		lock := serviceLock(s.ID)
+		if !lock.TryLock() {
+			return 409, errors.New("service is busy")
+		}
+		defer lock.Unlock()
+		s, err = getResource[Service](a, "services", s.ID)
+		if err != nil || s.VolumeID != x.ScratchVolumeID || s.Status == "restoring" {
+			return 409, errors.New("the service has not confirmed its restored volume")
+		}
+		if err := a.removeAgentRestoreVolume(s, x.OldVolumeID); err != nil {
+			return 409, err
+		}
+	} else {
+		if v, err := getResource[Volume](a, "volumes", x.OldVolumeID); err == nil && v.NodeID != "" {
+			return 409, errors.New("cannot confirm without the service on its pinned node")
+		}
+		if _, err := a.serviceDocker("volume", "rm", volumeName(x.OldVolumeID)); err != nil && !strings.Contains(strings.ToLower(err.Error()), "no such volume") {
+			return 500, err
+		}
+		a.deleteResource("volumes", x.OldVolumeID, x.WorkspaceID)
 	}
-	a.deleteResource("volumes", x.OldVolumeID, x.WorkspaceID)
 	a.store.DB.Exec("UPDATE restore_runs SET old_volume_id=NULL, confirmed_at=? WHERE id=?", time.Now().Unix(), x.ID)
 	a.staleVolumeSizes()
 	a.audit(context.Background(), uid, "restore.confirmed", x.Target.ServiceName, scopeWorkspace, x.WorkspaceID, map[string]string{"restore_id": x.ID, "removed_volume_id": x.OldVolumeID})
@@ -336,6 +362,10 @@ func (a *Server) rollbackRestore(x restoreRun, uid string) (int, error) {
 	go func() {
 		defer lock.Unlock()
 		s, _ := getResource[Service](a, "services", x.Target.ServiceID)
+		if s.NodeID != "" {
+			a.rollbackAgentRestore(x, s, uid)
+			return
+		}
 		running := s.Status == "running"
 		a.serviceDocker("stop", serviceContainer(s.ID))
 		if err := a.attachServiceVolume(s, x.ScratchVolumeID, x.OldVolumeID); err != nil {

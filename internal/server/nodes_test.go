@@ -157,7 +157,7 @@ func TestNodeServicePinAndDelivery(t *testing.T) {
 	if err := a.createRemoteService(s, v); err != store.ErrConflict {
 		t.Fatalf("agent without service capability was eligible: %v", err)
 	}
-	invoke(agent.Inventory{Entries: []agent.InventoryEntry{}, Services: true}, a.observeNodeInventory, 204)
+	invoke(agent.Inventory{Entries: []agent.InventoryEntry{}, Services: true, Archives: true}, a.observeNodeInventory, 204)
 	foreign := s
 	foreign.WorkspaceID = other
 	if err := a.createRemoteService(foreign, v); err != store.ErrInvalidScope {
@@ -212,6 +212,50 @@ func TestNodeServicePinAndDelivery(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var archive bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- a.runVolumeArchive(ctx, s, v.ID, agent.ArchiveCommand{Action: "capture"}, nil, &archive)
+	}()
+	for deadline := time.Now().Add(3 * time.Second); ; {
+		raw := invoke(work, a.nodeWork, 200)
+		if err := json.Unmarshal(raw, &received); err != nil {
+			t.Fatal(err)
+		}
+		if received.Operation == "volume_archive" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("archive command not dispatched")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	result := agent.Result{ID: received.ID, Generation: received.Generation, OK: true}
+	invoke(result, a.nodeResult, 409)
+	upload := func(identity *x509.Certificate, status int) {
+		t.Helper()
+		out := httptest.NewRecorder()
+		a.serveVolumeArchive(out, httptest.NewRequest("POST", "/", bytes.NewBufferString("archive bytes")), identity, received.ID+"/capture")
+		if out.Code != status {
+			t.Fatalf("archive HTTP %d, want %d: %s", out.Code, status, out.Body)
+		}
+	}
+	expired := *cert
+	expired.NotAfter = now.Add(-time.Second)
+	upload(&expired, 403)
+	upload(cert, 204)
+	upload(cert, 403)
+	invoke(result, a.nodeResult, 204)
+	select {
+	case err := <-done:
+		if err != nil || archive.String() != "archive bytes" {
+			t.Fatalf("archive transfer: %v", err)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("archive command did not complete")
 	}
 }
 

@@ -194,6 +194,7 @@ func Run(ctx context.Context, dir string) error {
 				snapshot.UpgradeKeyID = Digest(key)
 			}
 			snapshot.Services = true
+			snapshot.Archives = true
 			if err := call(ctx, client, id.URL, "/inventory", snapshot, nil, 204); err != nil && !errors.Is(err, errInventoryUnsupported) {
 				return err
 			}
@@ -224,7 +225,15 @@ func Run(ctx context.Context, dir string) error {
 			var cmd Command
 			err := call(workCtx, current.client, current.url, "/work", WorkRequest{Protocol: Protocol}, &cmd, 200)
 			if err == nil && cmd.ID != "" {
-				result := ex.execute(workCtx, cmd)
+				result := ex.executeWithArchive(workCtx, cmd, func(ctx context.Context, operation string, body io.Reader) (*http.Response, error) {
+					httpClient := *current.client
+					httpClient.Timeout = 0
+					req, err := http.NewRequestWithContext(ctx, http.MethodPost, current.url+"/volume-archive/"+cmd.ID+"/"+operation, body)
+					if err != nil {
+						return nil, err
+					}
+					return httpClient.Do(req)
+				})
 				if err := call(workCtx, current.client, current.url, "/result", result, nil, 204); err == nil && cmd.Operation == "upgrade" && result.OK {
 					upgradeRestart <- struct{}{}
 					return
