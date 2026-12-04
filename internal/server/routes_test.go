@@ -16,6 +16,7 @@ import (
 
 func TestRouteContainerPorts(t *testing.T) {
 	f := newRBACFixture(t)
+	seedCoverage(t, f.a, f.workspace.ID, "ports.test", false)
 	upstream := func(name string) (string, int) {
 		t.Helper()
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +185,8 @@ func TestRouteAPIIncludesPublicURL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	seedProduction(t, a, project.ID)
+	seedCoverage(t, a, workspace.ID, "site.localhost", false)
 	h := a.api()
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"username":"router-user","password":"password123"}`)))
@@ -199,20 +202,20 @@ func TestRouteAPIIncludesPublicURL(t *testing.T) {
 		}
 		return w
 	}
-	w = request("POST", "/api/routes", `{"project_id":"`+project.ID+`","app_id":"`+app.ID+`","host":"localhost","path_prefix":"/site/"}`)
+	w = request("POST", "/api/routes", `{"project_id":"`+project.ID+`","app_id":"`+app.ID+`","host":"site.localhost","path_prefix":"/site/"}`)
 	var route apiRecord
 	if err := json.Unmarshal(w.Body.Bytes(), &route); err != nil {
 		t.Fatal(err)
 	}
 	for _, response := range []*httptest.ResponseRecorder{w, request("GET", "/api/routes/"+route.ID, ""), request("GET", "/api/routes?project_id="+project.ID, "")} {
-		if !strings.Contains(response.Body.String(), `"url":"http://localhost:8081/site/"`) {
+		if !strings.Contains(response.Body.String(), `"url":"http://site.localhost:8081/site/"`) {
 			t.Fatal(response.Body.String())
 		}
 	}
 	// URLs are recomputed on read after configuration changes, never persisted.
 	t.Setenv("STARTSHIP_HTTP_ADDR", ":80")
 	w = request("GET", "/api/routes/"+route.ID, "")
-	if !strings.Contains(w.Body.String(), `"url":"http://localhost/site/"`) {
+	if !strings.Contains(w.Body.String(), `"url":"http://site.localhost/site/"`) {
 		t.Fatal(w.Body.String())
 	}
 	if publicRecord(Record{Kind: "apps", GitToken: "private-token"}).GitToken != "" {

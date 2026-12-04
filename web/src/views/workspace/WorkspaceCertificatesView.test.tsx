@@ -97,7 +97,8 @@ describe("workspace certificates", () => {
       screen.getByRole("button", { name: /Request Let’s Encrypt/ }),
     );
     await user.click(screen.getByRole("button", { name: "Add hostname" }));
-    await user.selectOptions(screen.getByLabelText("Domain"), "*.example.com");
+    await user.click(screen.getByRole("button", { name: "Domain" }));
+    await user.click(screen.getByRole("option", { name: "*.example.com" }));
     await user.type(screen.getByLabelText("Subdomain"), "app");
     await user.click(
       screen.getByRole("button", { name: "Request certificate" }),
@@ -126,9 +127,13 @@ describe("workspace certificates", () => {
     await user.click(
       screen.getByRole("button", { name: /Request Let’s Encrypt/ }),
     );
-    expect(screen.queryByLabelText("Domain")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Domain" }),
+    ).not.toBeInTheDocument();
     resolveDomains({ domains: [{ id: "d", name: "example.com", apex: true }] });
-    expect(await screen.findByLabelText("Domain")).toHaveValue("example.com");
+    expect(
+      await screen.findByRole("button", { name: "Domain" }),
+    ).toHaveTextContent("example.com");
   });
   it("uploads a pasted PEM chain and key and closes the form on success", async () => {
     const user = setup();
@@ -166,7 +171,10 @@ describe("workspace certificates", () => {
     await user.click(
       screen.getByRole("button", { name: /Request Let’s Encrypt/ }),
     );
-    await user.selectOptions(screen.getByLabelText("Domain"), "");
+    await user.click(screen.getByRole("button", { name: "Domain" }));
+    await user.click(
+      screen.getByRole("option", { name: "Any hostname (Platform Admin)" }),
+    );
     await user.type(screen.getByLabelText("Hostname"), "*.example.com");
     await user.click(
       screen.getByRole("button", { name: "Request certificate" }),

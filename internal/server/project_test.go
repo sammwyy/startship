@@ -141,7 +141,8 @@ func TestProjectDeploymentSwitchesContainersTogether(t *testing.T) {
 		os.WriteFile(filepath.Join(repo, root, "index.html"), []byte("old "+root), 0600)
 	}
 	commitProjectFixture(t, repo)
-	p := Record{ID: randomID(), Kind: "projects", Owner: "owner", GitURL: "file://" + repo, Branch: "main", RootDir: ".", BuildType: "auto", Env: map[string]string{"MODE": "shared"}}
+	a.store.Save(Record{ID: "ws", Kind: "workspaces"})
+	p := Record{ID: randomID(), Kind: "projects", Owner: "owner", Parent: "ws", WorkspaceID: "ws", GitURL: "file://" + repo, Branch: "main", RootDir: ".", BuildType: "auto", Env: map[string]string{"MODE": "shared"}}
 	a.store.Save(p)
 	seedProduction(t, a, p.ID)
 	a.queues["project:"+p.ID] = make(chan string, 10)
@@ -170,7 +171,8 @@ func TestProjectDeploymentSwitchesContainersTogether(t *testing.T) {
 			t.Fatal(d, c)
 		}
 	}
-	a.store.Save(Record{ID: "route", Kind: "routes", Owner: p.Owner, ProjectID: p.ID, AppID: ids["a-web"], Host: "project.local", PathPrefix: "/"})
+	seedCoverage(t, a, "ws", "project.local", false)
+	seedClaimedRoute(t, a, Record{ID: "route", Kind: "routes", Owner: p.Owner, ProjectID: p.ID, AppID: ids["a-web"], Host: "project.local", PathPrefix: "/"})
 	a.refresh()
 	response := func() string {
 		w := httptest.NewRecorder()
@@ -345,7 +347,8 @@ func TestProjectDeploymentReadinessLog(t *testing.T) {
 func TestProjectDeploymentAPI(t *testing.T) {
 	a := testServer(t)
 	uid, _ := a.createUser("project-owner", "password123")
-	p := Record{ID: "project", Kind: "projects", Owner: uid, WorkspaceID: a.store.List("workspaces", uid)[0].ID, Name: "Project", GitURL: "file:///repo", GitToken: "private-token", Branch: "main", Env: map[string]string{"MODE": "snapshot"}}
+	ws := a.store.List("workspaces", uid)[0].ID
+	p := Record{ID: "project", Kind: "projects", Owner: uid, Parent: ws, WorkspaceID: ws, Name: "Project", GitURL: "file:///repo", GitToken: "private-token", Branch: "main", Env: map[string]string{"MODE": "snapshot"}}
 	a.store.Save(p)
 	seedProduction(t, a, p.ID)
 	a.queues["project:"+p.ID] = make(chan string, 10)
@@ -409,6 +412,7 @@ func TestProjectDeploymentAPI(t *testing.T) {
 	request("POST", "apps/container/deploy", `{}`, 405)
 	request("GET", "containers/other-container/logs", "", 200)
 	request("POST", "routes", `{"project_id":"project","container_id":"other-container","host":"bad.local"}`, 400)
+	seedCoverage(t, a, ws, "good.local", false)
 	body = request("POST", "routes", `{"project_id":"project","container_id":"container","host":"good.local"}`, 200)
 	if !strings.Contains(string(body), `"container_id":"container"`) {
 		t.Fatal(string(body))

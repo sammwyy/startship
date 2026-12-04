@@ -27,10 +27,11 @@ type transferResource struct {
 }
 
 type transferInput struct {
-	Resource    transferRef    `json:"resource"`
-	Destination string         `json:"destination_workspace_id"`
-	Include     *[]transferRef `json:"include"`
-	PlanID      string         `json:"plan_id"`
+	Resource     transferRef    `json:"resource"`
+	Destination  string         `json:"destination_workspace_id"`
+	Include      *[]transferRef `json:"include"`
+	PlanID       string         `json:"plan_id"`
+	DetachRoutes bool           `json:"detach_routes"`
 }
 
 type transferNode struct {
@@ -266,6 +267,12 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 	}
 	a.certMu.Lock()
 	defer a.certMu.Unlock()
+	refresh := false
+	defer func() {
+		if refresh {
+			a.refresh()
+		}
+	}()
 	a.store.Lock()
 	defer a.store.Unlock()
 	for i, n := range graph {
@@ -286,7 +293,7 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 			}
 		}
 	}
-	result, notes, err := a.transferResources(r.Context(), x, uid, root.workspace(), dst, graph, selected, move)
+	result, notes, err := a.transferResources(r.Context(), x, uid, root.workspace(), dst, graph, selected, move, in.DetachRoutes)
 	if err != nil {
 		var conflict transferConflict
 		if errors.As(err, &conflict) {
@@ -296,6 +303,7 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 		}
 		return true
 	}
+	refresh = move
 	for _, ws := range []string{root.workspace(), dst.ID} {
 		a.audit(r.Context(), uid, "workspace."+p[2], root.ID, scopeWorkspace, ws, map[string]string{"source": root.workspace(), "destination": dst.ID, "kind": root.Kind})
 	}
@@ -318,7 +326,7 @@ type transferVolume struct {
 	to   string
 }
 
-func (a *Server) transferResources(ctx context.Context, x *access, uid, source string, dst Record, graph, selected []transferNode, move bool) ([]transferResource, []string, error) {
+func (a *Server) transferResources(ctx context.Context, x *access, uid, source string, dst Record, graph, selected []transferNode, move, detachRoutes bool) ([]transferResource, []string, error) {
 	ids := map[transferRef]string{}
 	for _, n := range selected {
 		id := n.ID
@@ -333,6 +341,7 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 	result := []transferResource{}
 	notes := []string{}
 	detached := []Record{}
+	removedRoutes := []Record{}
 	if move {
 		var err error
 		records, detached, err = a.splitTransferLinks(x, graph, ids)
@@ -356,16 +365,18 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 		case "projects":
 			p := n.project
 			p.ID, p.WorkspaceID, p.Parent, p.Owner = id, dst.ID, dst.ID, dst.Owner
+			p.PreviewNamespace = ""
 			if p.GitHub != nil {
 				p.GitHub, p.GitURL, p.Branch, p.WebhookSecret = nil, "", "", ""
 				notes = append(notes, "GitHub sources stay with their workspace integration; select a repository from a destination workspace integration.")
 			}
 			if move {
-				child, err := a.transferProjectChildren(x, p, source)
+				child, removed, err := a.transferProjectChildren(x, p, source, detachRoutes)
 				if err != nil {
 					return nil, nil, err
 				}
 				records = append(records, child...)
+				removedRoutes = append(removedRoutes, removed...)
 				if slices.Contains(sourceStatus.Projects, id) {
 					removeStatus = true
 					sourceStatus.Projects = slices.DeleteFunc(sourceStatus.Projects, func(v string) bool { return v == id })
@@ -437,10 +448,12 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 			}
 			app.ID, app.WorkspaceID = id, dst.ID
 			if move {
-				for _, d := range app.Domains {
-					if err := a.transferRoute(x, dst.ID, d.Host, d.CertificateID); err != nil {
-						return nil, nil, err
+				if len(app.Domains) != 0 {
+					if !detachRoutes || !x.at(source, "")["workspace.domains"] {
+						return nil, nil, transferConflict("disconnect application routes before moving, or explicitly detach them with workspace domain permission")
 					}
+					app.Domains = []recipeDomain{}
+					notes = append(notes, "Application routes were detached.")
 				}
 			} else {
 				app.Running, app.Status, app.Error, app.Created = false, "stopped", "", now
@@ -506,7 +519,7 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 			}
 		}
 	}
-	if err := a.writeTransfer(ctx, records, source, sourceStatus.Projects, removeStatus, move); err != nil {
+	if err := a.writeTransfer(ctx, uid, records, removedRoutes, source, sourceStatus.Projects, removeStatus, move); err != nil {
 		return nil, nil, err
 	}
 	committed = true
@@ -522,8 +535,17 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 		a.store.Notify(row.record)
 	}
 	a.store.Notify(detached...)
+	if len(removedRoutes) > 0 {
+		notes = append(notes, "Project routes were detached.")
+		for _, route := range removedRoutes {
+			if a.store.OnChange != nil {
+				a.store.OnChange(route, true)
+			}
+		}
+	}
 	if move {
-		a.refresh()
+		a.publishDomains(source)
+		a.publishDomains(dst.ID)
 	}
 	slices.Sort(notes)
 	return result, slices.Compact(notes), nil
@@ -595,41 +617,15 @@ func (a *Server) splitTransferLinks(x *access, graph []transferNode, ids map[tra
 	return writes, projects, nil
 }
 
-func (a *Server) transferRoute(x *access, dst, host, certID string) error {
-	if !x.admin && !a.routeAllowed(dst, host) {
-		return transferConflict("domain " + host + " is not allowed in the destination; remove its route before moving")
-	}
-	if certID != "" {
-		c, err := a.certificate(certID)
-		if err != nil || c.WorkspaceID != dst {
-			return transferConflict("remove the certificate binding for " + host + " before moving")
-		}
-	}
-	return nil
-}
-
-func (a *Server) transferProjectChildren(x *access, p Record, source string) ([]transferWrite, error) {
+func (a *Server) transferProjectChildren(x *access, p Record, source string, detachRoutes bool) ([]transferWrite, []Record, error) {
 	if len(a.assignments("a.scope=? AND a.scope_id=?", scopeProject, p.ID))+len(a.overrides(scopeProject, p.ID)) > 0 &&
 		(!x.at(source, "")["members.manage"] || !x.at(p.WorkspaceID, "")["members.manage"]) {
-		return nil, transferConflict("moving a project with its own access rules requires permission to manage members in both workspaces")
+		return nil, nil, transferConflict("moving a project with its own access rules requires permission to manage members in both workspaces")
 	}
 	out := []transferWrite{}
-	for _, cert := range a.certificates(source) {
-		if cert.PreviewID == "" {
-			continue
-		}
-		preview, err := a.store.Get(cert.PreviewID)
-		if err != nil || preview.ProjectID != p.ID {
-			continue
-		}
-		if !x.at(source, "")["workspace.domains"] || !x.at(p.WorkspaceID, "")["workspace.domains"] || cert.Status == "issuing" {
-			return nil, transferConflict("moving preview certificates requires managing workspace domains in both workspaces and waiting for issuance to finish")
-		}
-		cert.WorkspaceID = p.WorkspaceID
-		out = append(out, transferWrite{"certificates", Record{ID: cert.ID, Kind: "certificates", WorkspaceID: p.WorkspaceID}, cert})
-	}
+	removed := []Record{}
 	if a.projectTransferBusy(p.ID) {
-		return nil, transferConflict("wait for project deployments to finish")
+		return nil, nil, transferConflict("wait for project deployments to finish")
 	}
 	for _, kind := range []string{"apps", "routes", "releases", "deployments", "previews"} {
 		for _, child := range a.store.List(kind, "") {
@@ -637,12 +633,11 @@ func (a *Server) transferProjectChildren(x *access, p Record, source string) ([]
 				continue
 			}
 			if kind == "routes" {
-				if !x.at(p.WorkspaceID, "")["domains.manage"] {
-					return nil, transferConflict("moving project routes requires domain management permission in the destination")
+				if !detachRoutes || !x.at(source, p.ID)["domains.manage"] {
+					return nil, nil, transferConflict("hostname ownership stays in the source workspace; disconnect routes before moving, or explicitly detach them with route management permission")
 				}
-				if err := a.transferRoute(x, p.WorkspaceID, child.Host, child.CertificateID); err != nil {
-					return nil, err
-				}
+				removed = append(removed, child)
+				continue
 			}
 			child.Owner = p.Owner
 			if child.WorkspaceID != "" {
@@ -651,7 +646,7 @@ func (a *Server) transferProjectChildren(x *access, p Record, source string) ([]
 			out = append(out, transferWrite{"records", child, child})
 		}
 	}
-	return out, nil
+	return out, removed, nil
 }
 
 func (a *Server) projectTransferBusy(id string) bool {
@@ -666,18 +661,43 @@ func (a *Server) projectTransferBusy(id string) bool {
 	return false
 }
 
-func (a *Server) writeTransfer(ctx context.Context, records []transferWrite, source string, statusProjects []string, removeStatus, move bool) error {
+func (a *Server) writeTransfer(ctx context.Context, uid string, records []transferWrite, removedRoutes []Record, source string, statusProjects []string, removeStatus, move bool) error {
 	tx, err := a.store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	for _, route := range removedRoutes {
+		if _, err := tx.Exec("DELETE FROM records WHERE id=? AND kind='routes'", route.ID); err != nil {
+			return err
+		}
+		var claimed bool
+		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM host_claims WHERE host=?)", route.Host).Scan(&claimed); err != nil {
+			return err
+		}
+		if !claimed {
+			scope := activityScope{kind: scopeProject, id: route.ProjectID, workspace: source}
+			if err := writeAudit(tx, requestSession(ctx), uid, "route.release", route.Host, "system", scope, nil); err != nil {
+				return err
+			}
+		}
+	}
 	for _, row := range records {
 		body, err := json.Marshal(row.body)
 		if err != nil {
 			return err
 		}
 		r := row.record
+		if move && row.table == "records" && r.Kind == "projects" {
+			if _, err := tx.Exec("DELETE FROM domain_grants WHERE project_id=? AND workspace_id=?", r.ID, source); err != nil {
+				return err
+			}
+		}
+		if move && row.table == "recipe_apps" {
+			if _, err := tx.Exec("DELETE FROM host_claims WHERE target_kind='recipe_app' AND target_id=? AND workspace_id=?", r.ID, source); err != nil {
+				return err
+			}
+		}
 		if row.table == "records" {
 			_, err = tx.Exec("INSERT INTO records VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,parent=excluded.parent,body=excluded.body", r.ID, r.Kind, r.Owner, r.Parent, string(body))
 		} else if row.table == "certificates" {

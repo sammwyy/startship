@@ -127,27 +127,30 @@ func (a *Server) acmeSettings() ACMESettings {
 	}
 	return s
 }
-func (a *Server) certificateDomainsAllowed(ws string, domains []string, admin bool) bool {
+func (a *Server) certificateDomainsAllowed(ws string, domains []string) bool {
 	if len(domains) == 0 {
 		return false
 	}
 	for _, d := range domains {
-		d = routing.NormalizeHost(d)
-		if admin {
-			continue
-		}
 		if strings.HasPrefix(d, "*.") {
+			base, valid := canonicalHostname(strings.TrimPrefix(d, "*."))
+			if !valid || len(base) > 251 {
+				return false
+			}
 			ok := false
 			for _, claim := range a.domains(ws) {
-				if claim.Subdomains && (strings.TrimPrefix(d, "*.") == claim.Name || strings.HasSuffix(strings.TrimPrefix(d, "*."), "."+claim.Name)) {
+				if claim.Subdomains && (base == claim.Name || descendant(base, claim.Name)) {
 					ok = true
 				}
 			}
 			if !ok {
 				return false
 			}
-		} else if !a.routeAllowed(ws, d) {
-			return false
+		} else {
+			host, valid := canonicalHostname(d)
+			if !valid || !a.routeAllowed(ws, host) {
+				return false
+			}
 		}
 	}
 	return true
@@ -232,7 +235,7 @@ func (a *Server) certificatesAPI(w http.ResponseWriter, r *http.Request, p []str
 				fail(w, 400, err.Error())
 				return true
 			}
-			if !a.certificateDomainsAllowed(ws.ID, c.Domains, x.admin) {
+			if !a.certificateDomainsAllowed(ws.ID, c.Domains) {
 				fail(w, 403, "certificate names are not permitted by workspace domains")
 				return true
 			}

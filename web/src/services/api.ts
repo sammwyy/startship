@@ -100,7 +100,14 @@ export async function request<T>(
       !signal?.aborted
     )
       window.dispatchEvent(new Event("session-expired"));
-    throw new ApiError(data?.error || "Request failed", response.status);
+    const hosts = data?.affected_hosts;
+    const message = data?.error || "Request failed";
+    throw new ApiError(
+      Array.isArray(hosts) && hosts.length
+        ? `${message}: ${hosts.join(", ")}`
+        : message,
+      response.status,
+    );
   }
   return data as T;
 }

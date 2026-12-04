@@ -1,7 +1,7 @@
 package store
 
 // Bump when the schema changes incompatibly.
-const schemaVersion = "2"
+const schemaVersion = "3"
 
 // schema is the complete database layout. Startship has no released installs
 // to carry forward, so tables are created in their final shape.
@@ -84,11 +84,52 @@ CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at TE
 CREATE INDEX IF NOT EXISTS audit_activity_actor ON audit_log(actor_id,id DESC);
 CREATE INDEX IF NOT EXISTS audit_activity_workspace ON audit_log(workspace_id,id DESC);
 CREATE INDEX IF NOT EXISTS audit_activity_scope ON audit_log(scope,scope_id,id DESC);
-CREATE TABLE IF NOT EXISTS workspace_domains(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL UNIQUE, apex INTEGER NOT NULL, subdomains INTEGER NOT NULL, created TEXT NOT NULL, created_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS workspace_domains(
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(id,workspace_id)
+);
+CREATE TABLE IF NOT EXISTS domain_policies(
+  domain_id TEXT NOT NULL REFERENCES workspace_domains(id) ON DELETE CASCADE,
+  coverage TEXT NOT NULL CHECK(coverage IN ('apex','descendants')),
+  policy TEXT NOT NULL CHECK(policy IN ('all','selected','restricted')),
+  PRIMARY KEY(domain_id,coverage)
+);
+CREATE TABLE IF NOT EXISTS domain_grants(
+  id TEXT PRIMARY KEY, domain_id TEXT NOT NULL, coverage TEXT NOT NULL,
+  workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, environment_id TEXT,
+  pattern_kind TEXT NOT NULL CHECK(pattern_kind IN ('zone','host','wildcard','namespace')),
+  pattern TEXT NOT NULL DEFAULT '',
+  FOREIGN KEY(domain_id,workspace_id) REFERENCES workspace_domains(id,workspace_id) ON DELETE CASCADE,
+  FOREIGN KEY(domain_id,coverage) REFERENCES domain_policies(domain_id,coverage) ON DELETE CASCADE,
+  FOREIGN KEY(project_id,workspace_id) REFERENCES records(id,parent) ON DELETE CASCADE,
+  FOREIGN KEY(environment_id,project_id) REFERENCES environments(id,project_id) ON DELETE CASCADE,
+  CHECK((pattern_kind='zone')=(pattern=''))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS domain_grant_key ON domain_grants(domain_id,coverage,project_id,coalesce(environment_id,''),pattern_kind,pattern);
+CREATE INDEX IF NOT EXISTS domain_grant_project ON domain_grants(project_id,workspace_id);
+CREATE TABLE IF NOT EXISTS host_claims(
+  host TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id),
+  target_kind TEXT NOT NULL CHECK(target_kind IN ('environment','recipe_app')),
+  target_id TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(host,target_id)
+);
+CREATE INDEX IF NOT EXISTS host_claim_target ON host_claims(target_id);
+CREATE TABLE IF NOT EXISTS environment_routes(
+  id TEXT PRIMARY KEY, source_route_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+  host TEXT NOT NULL, path_prefix TEXT NOT NULL,
+  FOREIGN KEY(host,environment_id) REFERENCES host_claims(host,target_id), UNIQUE(host,path_prefix)
+);
+CREATE TRIGGER IF NOT EXISTS environment_route_release AFTER DELETE ON environment_routes BEGIN
+  DELETE FROM host_claims WHERE host=OLD.host AND target_kind='environment' AND target_id=OLD.environment_id
+    AND NOT EXISTS (SELECT 1 FROM environment_routes WHERE host=OLD.host);
+END;
 CREATE TABLE IF NOT EXISTS certificates(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL, private_key TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS acme_accounts(directory TEXT PRIMARY KEY, private_key TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS services(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS recipe_apps(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS recipe_app_release AFTER DELETE ON recipe_apps BEGIN
+  DELETE FROM host_claims WHERE target_kind='recipe_app' AND target_id=OLD.id;
+END;
 CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS networks(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS volumes(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);

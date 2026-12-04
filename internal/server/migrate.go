@@ -12,6 +12,7 @@ import (
 	"github.com/sammwyy/startship/internal/catalog"
 	"github.com/sammwyy/startship/internal/migrate"
 	"github.com/sammwyy/startship/internal/routing"
+	"github.com/sammwyy/startship/internal/store"
 )
 
 const (
@@ -738,18 +739,10 @@ func (a *Server) migrateSingleProject(
 	domainsAdded := false
 	if importDomains {
 		for _, dom := range pp.source.Domains {
-			hostNorm := routing.NormalizeHost(dom.Host)
-			if hostNorm == "" || !domainPattern.MatchString(hostNorm) {
+			hostNorm, valid := canonicalHostname(dom.Host)
+			if !valid {
 				res.Warnings = append(res.Warnings, fmt.Sprintf("skipped invalid domain %q", dom.Host))
 				continue
-			}
-			if err := a.ensureWorkspaceDomain(wsID, hostNorm, uid); err != nil {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("skipped domain %s: %v", hostNorm, err))
-				continue
-			}
-			pathPrefix := dom.PathPrefix
-			if pathPrefix == "" {
-				pathPrefix = "/"
 			}
 			route := Record{
 				ID:          randomID(),
@@ -759,12 +752,12 @@ func (a *Server) migrateSingleProject(
 				WorkspaceID: wsID,
 				ProjectID:   proj.ID,
 				Host:        hostNorm,
-				PathPrefix:  pathPrefix,
+				PathPrefix:  routing.NormalizePrefix(dom.PathPrefix),
 				StripPrefix: dom.StripPrefix,
 				ForceHTTPS:  dom.HTTPS,
 				Created:     now,
 			}
-			if err := a.store.Save(route); err != nil {
+			if err := a.importDomainRoute(ctx, wsID, uid, route); err != nil {
 				res.Warnings = append(res.Warnings, fmt.Sprintf("failed to save route %s: %v", hostNorm, err))
 				continue
 			}
@@ -843,32 +836,33 @@ func (a *Server) migrateSingleProject(
 	return res, domainsAdded, linkedSrcSvcs
 }
 
-func (a *Server) ensureWorkspaceDomain(wsID, host, uid string) error {
-	if a.routeAllowed(wsID, host) {
-		return nil
-	}
-	if a.dashboardDomain != "" && strings.EqualFold(routing.NormalizeHost(a.dashboardDomain), host) {
-		return fmt.Errorf("conflicts with dashboard domain")
-	}
-	cand := WorkspaceDomain{
-		ID:          randomID(),
-		WorkspaceID: wsID,
-		Name:        host,
-		Apex:        true,
-		Subdomains:  false,
-		Created:     time.Now().UTC().Format(time.RFC3339),
-		CreatedBy:   uid,
-	}
-	for _, existing := range a.domains("") {
-		if existing.WorkspaceID != wsID && existing.overlaps(cand) {
-			return fmt.Errorf("domain already claimed by another workspace")
+func (a *Server) importDomainRoute(ctx context.Context, wsID, uid string, route Record) error {
+	return a.store.Tx(func(tx *store.Tx) error {
+		domains, err := readDomains(tx, wsID)
+		if err != nil {
+			return err
 		}
-	}
-	_, err := a.store.DB.Exec(
-		`INSERT INTO workspace_domains(id,workspace_id,name,apex,subdomains,created,created_by) VALUES(?,?,?,?,?,?,?)`,
-		cand.ID, cand.WorkspaceID, cand.Name, cand.Apex, cand.Subdomains, cand.Created, cand.CreatedBy,
-	)
-	return err
+		if _, zone := effectiveDomain(domains, route.Host); zone == "" {
+			d, _ := parseDomain(route.Host, false)
+			d.ID, d.WorkspaceID, d.Created, d.CreatedBy = randomID(), wsID, nowStamp(), uid
+			if err := a.insertDomain(tx, d); err != nil {
+				return err
+			}
+			grant := domainGrant{ID: randomID(), Coverage: coverageApex, ProjectID: route.ProjectID, PatternKind: "host", Pattern: route.Host}
+			if _, err := tx.Exec(`INSERT INTO domain_grants(id,domain_id,coverage,workspace_id,project_id,pattern_kind,pattern)
+				VALUES(?,?,?,?,?,?,?)`, grant.ID, d.ID, grant.Coverage, wsID, grant.ProjectID, grant.PatternKind, grant.Pattern); err != nil {
+				return err
+			}
+			scope := activityScope{kind: scopeWorkspace, id: wsID, workspace: wsID}
+			if err := writeAudit(tx, requestSession(ctx), uid, "domain.create", d.Name, "system", scope, d.Policies); err != nil {
+				return err
+			}
+			if err := writeAudit(tx, requestSession(ctx), uid, "domain.grant.add", d.Name, "system", scope, grant); err != nil {
+				return err
+			}
+		}
+		return a.saveEnvironmentRoute(ctx, tx, uid, route, "")
+	})
 }
 
 func (a *Server) uniqueServiceName(wsID, base string) string {

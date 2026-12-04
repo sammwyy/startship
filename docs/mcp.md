@@ -47,4 +47,5 @@ Tools run as the token's owner through the regular API, so they obey the same pe
 | `list_environments` | Production and preview environments for a project |
 | `deploy_project`, `redeploy_project`, `list_deployments`, `get_deployment` | deployments and build logs |
 | `list_containers`, `container_logs`, `list_routes`, `project_activity` | deployment outputs, routes and activity |
+| `list_eligible_domains`, `create_environment_route`, `detach_environment_route` | delegated hostnames and scoped route changes |
 | `api_request` | any other API call, such as services, volumes, backups or firewall |

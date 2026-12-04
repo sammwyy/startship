@@ -26,6 +26,7 @@ export type LiveSubscription =
     }
   | { topic: "recipe_apps"; workspace_id: string }
   | { topic: "certificates"; workspace_id: string }
+  | { topic: "domain_grants"; workspace_id: string }
   | { topic: "firewall"; workspace_id: string }
   | { topic: "integrations"; workspace_id: string }
   | { topic: "project"; project_id: string }
@@ -264,6 +265,12 @@ export function applyLiveMessage(
   }
   if (spec.topic === "recipe_apps" && event.type === "snapshot") {
     const queryKey = [`workspaces/${spec.workspace_id}/apps`];
+    void client.cancelQueries({ queryKey, exact: true });
+    client.setQueryData(queryKey, event.data);
+    return;
+  }
+  if (spec.topic === "domain_grants" && event.type === "snapshot") {
+    const queryKey = [`workspaces/${spec.workspace_id}/domains`];
     void client.cancelQueries({ queryKey, exact: true });
     client.setQueryData(queryKey, event.data);
     return;

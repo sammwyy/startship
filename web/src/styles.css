@@ -587,7 +587,7 @@
 .route-editor .host-composer > * {
   min-width: 0;
 }
-.route-editor .host-composer [name="domain"] {
+.route-editor .host-composer .service-picker {
   flex-basis: 55%;
 }
 .route-editor .host-composer [name="host"] {

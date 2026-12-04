@@ -61,7 +61,7 @@ func (a *Server) accessAPI(w http.ResponseWriter, r *http.Request, p []string, u
 		}
 		reply(w, 200, map[string]any{"user_id": target, "permissions": a.access(target).list(wid, pid)})
 	case "workspaces":
-		if len(p) < 4 || p[3] != "members" && p[3] != "domains" && p[3] != "integrations" || p[3] == "members" && len(p) != 4 || p[3] == "domains" && len(p) > 5 || len(p) > 7 {
+		if len(p) < 4 || p[3] != "members" && p[3] != "domains" && p[3] != "integrations" || p[3] == "members" && len(p) != 4 || len(p) > 7 {
 			return false
 		}
 		ws, err := a.store.Get(p[2])

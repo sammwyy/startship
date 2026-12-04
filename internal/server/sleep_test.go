@@ -215,7 +215,11 @@ func TestRequestDuringSleepWakes(t *testing.T) {
 	for _, id := range []string{"one", "two"} {
 		a.store.Update(id, func(r *Record) { r.Port = port; r.IP = "127.0.0.1" })
 	}
-	a.store.Save(Record{ID: "route", Kind: "routes", AppID: "app", ProjectID: "project", Host: "app.test", PathPrefix: "/", Port: port})
+	a.store.Save(Record{ID: "ws", Kind: "workspaces"})
+	a.store.Update("project", func(p *Record) { p.Parent, p.WorkspaceID = "ws", "ws" })
+	seedProduction(t, a, "project")
+	seedCoverage(t, a, "ws", "app.test", false)
+	seedClaimedRoute(t, a, Record{ID: "route", Kind: "routes", AppID: "app", ProjectID: "project", Host: "app.test", PathPrefix: "/", Port: port})
 	a.refresh()
 	slept := make(chan error, 1)
 	go func() { slept <- a.sleepProject("project", false) }()

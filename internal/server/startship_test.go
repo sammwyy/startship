@@ -208,13 +208,16 @@ func TestRouteNormalizationAPI(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	cookie := w.Result().Cookies()[0]
-	project := Record{ID: randomID(), Kind: "projects", Owner: uid}
+	workspace := a.store.List("workspaces", uid)[0]
+	project := Record{ID: randomID(), Kind: "projects", Owner: uid, Parent: workspace.ID, WorkspaceID: workspace.ID}
 	app := Record{ID: randomID(), Kind: "apps", Owner: uid, ProjectID: project.ID}
 	for _, record := range []Record{project, app} {
 		if err := a.store.Save(record); err != nil {
 			t.Fatal(err)
 		}
 	}
+	seedProduction(t, a, project.ID)
+	seedCoverage(t, a, workspace.ID, "example.com", false)
 	request := func(method, path, prefix string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{"project_id": project.ID, "app_id": app.ID, "host": "example.com", "path_prefix": prefix})
 		r := httptest.NewRequest(method, path, strings.NewReader(string(body)))
@@ -416,7 +419,11 @@ func TestSecureCookiesBehindTLSProxy(t *testing.T) {
 func TestDashboardDomainHTTPS(t *testing.T) {
 	a := testServer(t)
 	a.dashboardDomain = "Dash.Example.com"
-	a.store.Save(Record{ID: "r1", Kind: "routes", Owner: "u", Host: "app.example.com", PathPrefix: "/"})
+	a.store.Save(Record{ID: "ws", Kind: "workspaces"})
+	a.store.Save(Record{ID: "project", Kind: "projects", Parent: "ws", WorkspaceID: "ws"})
+	seedProduction(t, a, "project")
+	seedCoverage(t, a, "ws", "app.example.com", false)
+	seedClaimedRoute(t, a, Record{ID: "r1", Kind: "routes", Parent: "project", ProjectID: "project", Host: "app.example.com", PathPrefix: "/"})
 	for host, want := range map[string]bool{"dash.example.com": true, "app.example.com": true, "other.example.com": false, "": false} {
 		if a.certAllowed(host) != want {
 			t.Fatal(host, want)

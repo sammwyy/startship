@@ -17,14 +17,18 @@ import (
 )
 
 func TestPreviewHost(t *testing.T) {
-	for _, tc := range []struct{ branch, host, want string }{
-		{"Feature/X", "demo.example.com", "feature-x--demo.example.com"},
-		{"Fix", "localhost", "fix.localhost"},
-		{"!!!", "demo.localhost", "branch--demo.localhost"},
-		{strings.Repeat("x", 60), "a.b", strings.Repeat("x", 40) + "--a.b"},
+	p := Record{ID: "project", PreviewNamespace: "preview.example.com"}
+	for _, tc := range []struct{ branch, label string }{
+		{"Feature/X", "feature-x"},
+		{"Fix", "fix"},
+		{"!!!", "branch"},
+		{strings.Repeat("x", 60), strings.Repeat("x", 40)},
 	} {
-		if got := previewHost(previewSlug(tc.branch), tc.host); got != tc.want {
-			t.Fatalf("%q != %q", got, tc.want)
+		preview := Record{ID: "preview", HostSlug: previewSlug(tc.branch)}
+		got := previewHost(p, preview, "demo.example.com")
+		if !strings.HasPrefix(got, tc.label+"-") || !strings.HasSuffix(got, ".preview.example.com") ||
+			got == previewHost(p, preview, "other.example.com") {
+			t.Fatal(got)
 		}
 	}
 }
@@ -83,9 +87,9 @@ func TestPreviewRoutingKeepsLive(t *testing.T) {
 	a := testServer(t)
 	// Static releases exercise the same target selection without Docker.
 	for _, r := range []Record{
-		{ID: "p", Kind: "projects", Parent: "ws", WorkspaceID: "ws", Active: "live-release"},
+		{ID: "ws", Kind: "workspaces"},
+		{ID: "p", Kind: "projects", Parent: "ws", WorkspaceID: "ws", Active: "live-release", Previews: true, PreviewNamespace: "preview.example.com"},
 		{ID: "app", Kind: "apps", ProjectID: "p", Active: "live-deploy"},
-		{ID: "route", Kind: "routes", ProjectID: "p", AppID: "app", Host: "demo.localhost", PathPrefix: "/"},
 		{ID: "preview", Kind: "previews", ProjectID: "p", Branch: "feature", HostSlug: "feature", Active: "preview-release"},
 		{ID: "preview-release", Kind: "releases", Status: "running", ContainerReleases: []string{"preview-deploy"}},
 		{ID: "live-deploy", Kind: "deployments", Status: "running", StaticDir: writePreviewStatic(t, "live")},
@@ -98,12 +102,13 @@ func TestPreviewRoutingKeepsLive(t *testing.T) {
 	seedProduction(t, a, "p")
 	seedPreview(t, a, "preview")
 	seedProjectOutput(t, a, "p", "preview", "preview-release", "preview-deploy", "", true)
-	_, err := a.store.DB.Exec("INSERT INTO workspace_domains VALUES(?,?,?,?,?,?,?)", "domain", "ws", "localhost", false, true, "now", "owner")
-	if err != nil {
-		t.Fatal(err)
-	}
+	seedCoverage(t, a, "ws", "demo.localhost", false)
+	seedCoverage(t, a, "ws", "*.preview.example.com", false)
+	seedClaimedRoute(t, a, Record{ID: "route", Kind: "routes", ProjectID: "p", AppID: "app", Host: "demo.localhost", PathPrefix: "/"})
+	project, _ := a.store.Get("p")
+	preview, _ := a.store.Get("preview")
 	a.refresh()
-	for host, want := range map[string]string{"demo.localhost": "live", "feature--demo.localhost": "preview"} {
+	for host, want := range map[string]string{"demo.localhost": "live", previewHost(project, preview, "demo.localhost"): "preview"} {
 		req := httptest.NewRequest("GET", "http://"+host+"/", nil)
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, req)
@@ -219,8 +224,10 @@ func TestPreviewSlugCollisions(t *testing.T) {
 	for _, branches := range [][2]string{{"feature/x", "feature-x"}, {strings.Repeat("x", 50) + "a", strings.Repeat("x", 50) + "b"}} {
 		t.Run(branches[1], func(t *testing.T) {
 			a := testServer(t)
-			project := Record{ID: "p", Kind: "projects", WorkspaceID: "ws"}
+			project := Record{ID: "p", Kind: "projects", Parent: "ws", WorkspaceID: "ws", Previews: true, PreviewNamespace: "preview.example.com"}
+			a.store.Save(Record{ID: "ws", Kind: "workspaces"})
 			a.store.Save(project)
+			seedProduction(t, a, project.ID)
 			first, err := a.previewForBranch(project, branches[0])
 			if err != nil {
 				t.Fatal(err)
@@ -238,8 +245,8 @@ func TestPreviewSlugCollisions(t *testing.T) {
 			}
 			a.store.Save(Record{ID: "app", Kind: "apps", ProjectID: "p"})
 			host := strings.Repeat("a", 63) + ".example.com"
-			a.store.Save(Record{ID: "route", Kind: "routes", ProjectID: "p", AppID: "app", Host: host, PathPrefix: "/"})
-			a.store.DB.Exec("INSERT INTO workspace_domains VALUES(?,?,?,?,?,?,?)", "domain", "ws", "example.com", false, true, "now", "owner")
+			seedCoverage(t, a, "ws", "*.example.com", false)
+			seedClaimedRoute(t, a, Record{ID: "route", Kind: "routes", ProjectID: "p", AppID: "app", Host: host, PathPrefix: "/"})
 			hosts := map[string]bool{}
 			for _, p := range []Record{first, second} {
 				d := Record{ID: p.ID + "-deploy", Kind: "deployments", AppID: "app", Status: "running", StaticDir: writePreviewStatic(t, p.Branch)}
@@ -249,7 +256,7 @@ func TestPreviewSlugCollisions(t *testing.T) {
 					a.store.Save(r)
 				}
 				seedProjectOutput(t, a, "p", p.ID, release.ID, d.ID, "", true)
-				address := previewHost(p.HostSlug, host)
+				address := previewHost(project, p, host)
 				label, _, _ := strings.Cut(address, ".")
 				if len(label) > 63 || hosts[address] {
 					t.Fatal(address)
@@ -259,7 +266,7 @@ func TestPreviewSlugCollisions(t *testing.T) {
 			a.refresh()
 			for _, p := range []Record{first, second} {
 				w := httptest.NewRecorder()
-				a.ServeHTTP(w, httptest.NewRequest("GET", "http://"+previewHost(p.HostSlug, host)+"/", nil))
+				a.ServeHTTP(w, httptest.NewRequest("GET", "http://"+previewHost(project, p, host)+"/", nil))
 				if w.Code != 200 || strings.TrimSpace(w.Body.String()) != p.Branch {
 					t.Fatal(w.Code, w.Body.String())
 				}
@@ -274,18 +281,24 @@ func TestPreviewTLS(t *testing.T) {
 	t.Setenv("STARTSHIP_HTTPS_ADDR", "127.0.0.1:18443")
 	a := testServer(t)
 	for _, r := range []Record{
-		{ID: "p", Kind: "projects", WorkspaceID: "ws"},
+		{ID: "ws", Kind: "workspaces"},
+		{ID: "p", Kind: "projects", Parent: "ws", WorkspaceID: "ws", Previews: true, PreviewNamespace: "preview.example.com"},
 		{ID: "app", Kind: "apps", ProjectID: "p"},
-		{ID: "route", Kind: "routes", ProjectID: "p", AppID: "app", Host: "demo.localhost", PathPrefix: "/", ForceHTTPS: true},
 		{ID: "preview", Kind: "previews", ProjectID: "p", Branch: "feature", HostSlug: "feature", Active: "release"},
 		{ID: "release", Kind: "releases", Status: "running", ContainerReleases: []string{"deploy"}},
 		{ID: "deploy", Kind: "deployments", AppID: "app", Status: "running", StaticDir: writePreviewStatic(t, "preview")},
 	} {
 		a.store.Save(r)
 	}
+	seedProduction(t, a, "p")
 	seedPreview(t, a, "preview")
 	seedProjectOutput(t, a, "p", "preview", "release", "deploy", "", true)
-	a.store.DB.Exec("INSERT INTO workspace_domains VALUES(?,?,?,?,?,?,?)", "domain", "ws", "localhost", false, true, "now", "owner")
+	seedCoverage(t, a, "ws", "demo.localhost", false)
+	seedCoverage(t, a, "ws", "*.preview.example.com", false)
+	seedClaimedRoute(t, a, Record{ID: "route", Kind: "routes", ProjectID: "p", AppID: "app", Host: "demo.localhost", PathPrefix: "/", ForceHTTPS: true})
+	proj, _ := a.store.Get("p")
+	preview, _ := a.store.Get("preview")
+	host := previewHost(proj, preview, "demo.localhost")
 	assertRoute := func(scheme string, code int) {
 		t.Helper()
 		a.refresh()
@@ -294,17 +307,17 @@ func TestPreviewTLS(t *testing.T) {
 		if scheme == "https" {
 			port = "18443"
 		}
-		if len(p.Addresses) != 1 || p.Addresses[0] != scheme+"://feature--demo.localhost:"+port+"/" {
+		if len(p.Addresses) != 1 || p.Addresses[0] != scheme+"://"+host+":"+port+"/" {
 			t.Fatal(p.Addresses)
 		}
 		w := httptest.NewRecorder()
-		a.ServeHTTP(w, httptest.NewRequest("GET", "http://feature--demo.localhost/", nil))
+		a.ServeHTTP(w, httptest.NewRequest("GET", "http://"+host+"/", nil))
 		if w.Code != code {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
 	assertRoute("http", 200)
-	cert, key := testPEM(t, []string{"*.localhost"}, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	cert, key := testPEM(t, []string{"*.preview.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
 	c, err := parseCertificate(cert, key)
 	if err != nil {
 		t.Fatal(err)
@@ -312,25 +325,25 @@ func TestPreviewTLS(t *testing.T) {
 	c.ID, c.WorkspaceID, c.Source = "wildcard", "ws", "upload"
 	a.saveCertificate(c)
 	assertRoute("https", 301)
-	if pair, err := a.tlsCertificate(&tls.ClientHelloInfo{ServerName: "feature--demo.localhost"}); err != nil || len(pair.Certificate) == 0 {
+	if pair, err := a.tlsCertificate(&tls.ClientHelloInfo{ServerName: host}); err != nil || len(pair.Certificate) == 0 {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	a.ServeHTTP(w, httptest.NewRequest("GET", "https://feature--demo.localhost/", nil))
+	a.ServeHTTP(w, httptest.NewRequest("GET", "https://"+host+"/", nil))
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != "preview" {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	c.NotAfter = time.Now().Add(-time.Second)
 	a.saveCertificate(c)
 	assertRoute("http", 200)
-	id := "preview:preview:feature--demo.localhost"
+	id := "preview:preview:" + host
 	a.issuing.Store(id, true)
-	a.ensurePreviewCertificate("preview", "ws", "feature--demo.localhost")
+	a.ensurePreviewCertificate("preview", "ws", host)
 	owned, err := a.certificate(id)
 	if err != nil || owned.PreviewID != "preview" || owned.Status != "pending" || !owned.AutoRenew {
 		t.Fatal(owned, err)
 	}
-	a.ensurePreviewCertificate("preview", "ws", "feature--demo.localhost")
+	a.ensurePreviewCertificate("preview", "ws", host)
 	if len(a.certificates("ws")) != 2 {
 		t.Fatal(a.certificates("ws"))
 	}
@@ -338,7 +351,7 @@ func TestPreviewTLS(t *testing.T) {
 	if err := a.removePreview(p); err != nil {
 		t.Fatal(err)
 	}
-	a.ensurePreviewCertificate("preview", "ws", "feature--demo.localhost")
+	a.ensurePreviewCertificate("preview", "ws", host)
 	if _, err := a.certificate(id); err == nil {
 		t.Fatal("preview certificate retained or recreated")
 	}

@@ -185,6 +185,7 @@ def run():
 
             path = f"{base}/{one}"
             host = "recipes.localtest.me"
+            request(f"workspaces/{ws}/domains", {"name": host})
             request(path + "/domains", {"endpoint": "http", "host": host})
             assert wait(lambda: proxy_get(host))["message"] == "recipe app working"
             file_path = path + "/files/settings"

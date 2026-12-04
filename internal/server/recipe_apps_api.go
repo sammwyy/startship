@@ -1,16 +1,16 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/sammwyy/startship/internal/recipes"
-	"github.com/sammwyy/startship/internal/routing"
+	"github.com/sammwyy/startship/internal/store"
 )
 
 func publicRecipeApp(app recipeApp, manage bool) recipeApp {
@@ -33,9 +33,17 @@ func (a *Server) recipeApps(ws string, manage bool) map[string]any {
 }
 
 func (a *Server) publicRouteRecords() []Record {
-	out := a.store.List("routes", "")
+	out := []Record{}
+	for _, route := range a.store.List("routes", "") {
+		if a.committedEnvironmentRoute(route) {
+			out = append(out, route)
+		}
+	}
 	for _, app := range listResources[recipeApp](a, "recipe_apps", "") {
 		for _, d := range app.Domains {
+			if !a.committedRecipeRoute(app, d.Host) {
+				continue
+			}
 			out = append(out, Record{ID: d.ID, Host: d.Host, PathPrefix: "/", WorkspaceID: app.WorkspaceID, CertificateID: d.CertificateID, ForceHTTPS: d.ForceHTTPS})
 		}
 	}
@@ -144,6 +152,7 @@ func (a *Server) recipeAppsAPI(w http.ResponseWriter, r *http.Request, p []strin
 			return true
 		}
 		a.store.Notify(Record{ID: id, Kind: "recipe_apps", WorkspaceID: ws.ID})
+		a.publishDomains(ws.ID)
 		a.refresh()
 		a.audit(r.Context(), uid, "app.delete", id, scopeWorkspace, ws.ID, nil)
 		reply(w, 200, map[string]bool{"ok": true})
@@ -189,7 +198,11 @@ func (a *Server) recipeAppsAPI(w http.ResponseWriter, r *http.Request, p []strin
 		}
 		action = "restart"
 	case len(p) >= 6 && p[5] == "domains":
-		a.recipeAppDomainsAPI(w, r, p, app, uid, x.admin)
+		if r.Method != "GET" && !x.at(ws.ID, "")["workspace.domains"] {
+			forbidden(w)
+			return true
+		}
+		a.recipeAppDomainsAPI(w, r, p, app, uid)
 		return true
 	default:
 		fail(w, 405, "method not allowed")
@@ -311,7 +324,7 @@ func (a *Server) recipeAppFileAPI(w http.ResponseWriter, r *http.Request, app re
 	return false
 }
 
-func (a *Server) recipeAppDomainsAPI(w http.ResponseWriter, r *http.Request, p []string, app recipeApp, uid string, admin bool) {
+func (a *Server) recipeAppDomainsAPI(w http.ResponseWriter, r *http.Request, p []string, app recipeApp, uid string) {
 	a.certMu.Lock()
 	defer a.certMu.Unlock()
 	action := "add"
@@ -325,13 +338,10 @@ func (a *Server) recipeAppDomainsAPI(w http.ResponseWriter, r *http.Request, p [
 			fail(w, 400, "invalid HTTP endpoint")
 			return
 		}
-		domain.Host = routing.NormalizeHost(strings.TrimSpace(domain.Host))
-		if len(domain.Host) > 253 || !domainPattern.MatchString(domain.Host) {
+		var valid bool
+		domain.Host, valid = canonicalHostname(domain.Host)
+		if !valid {
 			fail(w, 400, "enter a hostname like app.example.com")
-			return
-		}
-		if !admin && !a.routeAllowed(app.WorkspaceID, domain.Host) {
-			fail(w, 403, domain.Host+" is not one of this workspace's domains")
 			return
 		}
 		if domain.CertificateID != "" {
@@ -341,7 +351,7 @@ func (a *Server) recipeAppDomainsAPI(w http.ResponseWriter, r *http.Request, p [
 				return
 			}
 		}
-		if domain.Host == routing.NormalizeHost(a.dashboardDomain) || slices.ContainsFunc(a.publicRouteRecords(), func(route Record) bool { return route.Host == domain.Host && route.PathPrefix == "/" }) {
+		if slices.ContainsFunc(app.Domains, func(d recipeDomain) bool { return d.Host == domain.Host }) {
 			fail(w, 409, "route already exists")
 			return
 		}
@@ -359,10 +369,37 @@ func (a *Server) recipeAppDomainsAPI(w http.ResponseWriter, r *http.Request, p [
 		fail(w, 405, "method not allowed")
 		return
 	}
-	if err := a.saveRecipeApp(app); err != nil {
-		fail(w, 500, "save failed")
+	scope := activityScope{kind: scopeWorkspace, id: app.WorkspaceID, workspace: app.WorkspaceID}
+	err := a.store.Tx(func(tx *store.Tx) error {
+		if action == "add" {
+			if _, err := a.claimHost(tx, app.WorkspaceID, targetRecipeApp, app.ID, domain.Host); err != nil {
+				return err
+			}
+			if err := writeAudit(tx, requestSession(r.Context()), uid, "route.claim", domain.Host, "system", scope, map[string]string{"app_id": app.ID}); err != nil {
+				return err
+			}
+		}
+		body, err := json.Marshal(app)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE recipe_apps SET body=? WHERE id=? AND workspace_id=?", string(body), app.ID, app.WorkspaceID); err != nil {
+			return err
+		}
+		if action == "remove" {
+			if _, err := tx.Exec("DELETE FROM host_claims WHERE host=? AND target_kind=? AND target_id=?", domain.Host, targetRecipeApp, app.ID); err != nil {
+				return err
+			}
+			return auditRouteRelease(r.Context(), tx, uid, domain.Host, scope)
+		}
+		return nil
+	})
+	if err != nil {
+		reportDomainError(w, err, "save failed")
 		return
 	}
+	a.store.Notify(Record{ID: app.ID, Kind: "recipe_apps", WorkspaceID: app.WorkspaceID})
+	a.publishDomains(app.WorkspaceID)
 	a.refresh()
 	a.audit(r.Context(), uid, "app.domain."+action, app.ID, scopeWorkspace, app.WorkspaceID, map[string]string{"host": domain.Host})
 	if action == "add" {

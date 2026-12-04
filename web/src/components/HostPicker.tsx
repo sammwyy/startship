@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { WorkspaceDomain } from "../services/types";
+import { ServicePicker } from "./ServiceUI";
 
 export const domainPatterns = (domain: WorkspaceDomain) =>
   [
@@ -85,20 +86,24 @@ export function HostPicker({
           autoComplete="off"
         />
         <span className="host-dot">.</span>
-        <select
-          name="domain"
-          aria-label="Domain"
+        <input type="hidden" name="domain" value={selected} />
+        <ServicePicker
+          label="Domain"
           value={selected}
-          onChange={(e) => change(e.target.value)}
-        >
-          {existingOnly && (
-            <option value={host}>{host} (existing route)</option>
-          )}
-          {domains.flatMap(domainPatterns).map((p) => (
-            <option key={p}>{p}</option>
-          ))}
-          {admin && <option value="">Any hostname (Platform Admin)</option>}
-        </select>
+          onChange={change}
+          options={[
+            ...(existingOnly
+              ? [{ value: host, label: `${host} (existing route)` }]
+              : []),
+            ...domains.flatMap(domainPatterns).map((pattern) => ({
+              value: pattern,
+              label: pattern,
+            })),
+            ...(admin
+              ? [{ value: "", label: "Any hostname (Platform Admin)" }]
+              : []),
+          ]}
+        />
         <input
           name="host"
           aria-label="Hostname"

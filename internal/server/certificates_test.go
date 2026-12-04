@@ -98,7 +98,7 @@ func TestCertificateAPIAndLive(t *testing.T) {
 	f.assign(t, f.alice, f.bobID, "contributor", scopeWorkspace, f.workspace.ID, 201)
 	accountRequest(t, f.h, "GET", base, "", f.bob, 403)
 	accountRequest(t, f.h, "POST", base, string(body), f.alice, 403)
-	accountRequest(t, f.h, "POST", "workspaces/"+f.workspace.ID+"/domains", `{"name":"example.com","subdomains":true}`, f.alice, 201)
+	accountRequest(t, f.h, "POST", "workspaces/"+f.workspace.ID+"/domains", `{"name":"example.com","subdomains":true,"policies":{"descendants":"all"}}`, f.alice, 201)
 	f.a.initLive()
 	w := accountRequest(t, f.h, "POST", base, string(body), f.alice, 201)
 	if strings.Contains(w.Body.String(), "PRIVATE KEY") || strings.Contains(w.Body.String(), "key_pem") {
@@ -153,7 +153,11 @@ func TestCertificateSelection(t *testing.T) {
 	bound.ID = "b"
 	bound.WorkspaceID = "ws"
 	a.saveCertificate(bound)
-	a.store.Save(Record{ID: "route", Kind: "routes", Host: "www.example.com", CertificateID: "b"})
+	a.store.Save(Record{ID: "ws", Kind: "workspaces"})
+	a.store.Save(Record{ID: "project", Kind: "projects", Parent: "ws", WorkspaceID: "ws"})
+	seedProduction(t, a, "project")
+	seedCoverage(t, a, "ws", "www.example.com", false)
+	seedClaimedRoute(t, a, Record{ID: "route", Kind: "routes", ProjectID: "project", Host: "www.example.com", PathPrefix: "/", CertificateID: "b"})
 	if got := a.storedCertificate("WWW.EXAMPLE.COM."); got == nil || got.ID != "b" {
 		t.Fatal(got)
 	}
