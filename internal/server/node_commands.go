@@ -33,6 +33,22 @@ func (a *Server) nodeWork(w http.ResponseWriter, r *http.Request, cert *x509.Cer
 		if err = json.Unmarshal([]byte(c.Payload), &response); err != nil {
 			return err
 		}
+		if c.Operation == "upgrade" {
+			if response.Upgrade == nil || req.Protocol != node.Protocol {
+				return errNoNodeWork
+			}
+			key := agent.UpgradeKey()
+			manifest, err := agent.VerifyUpgrade(*response.Upgrade, key)
+			if err != nil {
+				return errNoNodeWork
+			}
+			if err := checkNodeUpgrade(tx, node, manifest, key); errors.Is(err, store.ErrConflict) {
+				return errNoNodeWork
+			} else if err != nil {
+				return err
+			}
+			return tx.MarkNodeCommandSent(c.ID)
+		}
 		p, err := tx.DeploymentPlacement(response.DeploymentID)
 		if err != nil {
 			return err
@@ -78,7 +94,8 @@ func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.C
 		switch result.Code {
 		case "invalid_command", "journal_error", "interrupted", "expired", "invalid_context", "invalid_environment",
 			"environment_file_failed", "build_failed", "image_unavailable", "network_failed", "start_failed",
-			"unhealthy", "stop_failed", "runtime_identity_mismatch", "docker_unavailable":
+			"unhealthy", "stop_failed", "runtime_identity_mismatch", "docker_unavailable",
+			"upgrade_untrusted", "upgrade_download_failed", "upgrade_install_failed", "upgrade_digest_mismatch":
 		default:
 			fail(w, 400, "invalid command result code")
 			return
@@ -111,12 +128,15 @@ func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.C
 		if c.State == "completed" || c.State == "failed" {
 			return nil
 		}
-		p, err := tx.DeploymentPlacement(command.DeploymentID)
-		if err != nil {
-			return err
-		}
-		if p.ID != c.PlacementID || p.NodeID != node.ID || p.WorkspaceID != command.WorkspaceID {
-			return errNodeAuth
+		var p store.WorkloadPlacement
+		if c.Operation != "upgrade" {
+			p, err = tx.DeploymentPlacement(command.DeploymentID)
+			if err != nil {
+				return err
+			}
+			if p.ID != c.PlacementID || p.NodeID != node.ID || p.WorkspaceID != command.WorkspaceID {
+				return errNodeAuth
+			}
 		}
 		state := "completed"
 		if !result.OK {
@@ -132,6 +152,10 @@ func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.C
 			}
 		}
 		observed = true
+		if c.Operation == "upgrade" {
+			return writeAudit(tx, sessionIdentity{}, "", "node.upgrade."+state, node.ID, "agent", scope,
+				map[string]string{"command_id": c.ID, "code": result.Code})
+		}
 		return writeAudit(tx, sessionIdentity{}, "", "node.command."+state, c.ID, "agent", scope,
 			map[string]any{"node_id": node.ID, "deployment_id": p.TargetID, "operation": c.Operation, "code": result.Code})
 	})

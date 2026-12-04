@@ -46,8 +46,9 @@ func docker(ctx context.Context, in io.Reader, args ...string) ([]byte, error) {
 
 func (e executor) execute(parent context.Context, c Command) Result {
 	result := Result{ID: c.ID, Generation: c.Generation, Code: "invalid_command"}
-	if !ValidID(c.ID) || !ValidID(c.DeploymentID) || !ValidID(c.WorkspaceID) || c.Generation < 1 ||
-		c.Deadline-time.Now().Unix() > 25*60 || c.Operation != "deploy" && c.Operation != "stop" {
+	placementCommand := (c.Operation == "deploy" || c.Operation == "stop") && ValidID(c.DeploymentID) && ValidID(c.WorkspaceID) && c.Upgrade == nil
+	upgradeCommand := c.Operation == "upgrade" && c.Upgrade != nil && c.DeploymentID == "" && c.WorkspaceID == ""
+	if !ValidID(c.ID) || c.Generation < 1 || c.Deadline-time.Now().Unix() > 25*60 || !placementCommand && !upgradeCommand {
 		return result
 	}
 	path := filepath.Join(e.dir, "command-"+c.ID+".json")
@@ -78,6 +79,8 @@ func (e executor) execute(parent context.Context, c Command) Result {
 		result.ImageID, result.Code = e.deploy(ctx, c)
 	case "stop":
 		result.Code = e.stop(ctx, c)
+	case "upgrade":
+		result.Code = installUpgrade(ctx, *c.Upgrade)
 	}
 	result.OK = result.Code == ""
 	if !saveJSON(path, result) {

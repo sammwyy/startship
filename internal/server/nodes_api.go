@@ -129,6 +129,12 @@ func (a *Server) nodesAPI(w http.ResponseWriter, r *http.Request, p []string, ui
 		} else if !agentMutationError(w, err) {
 			reply(w, 200, n)
 		}
+	case len(p) == 5 && r.Method == http.MethodPost && p[4] == "upgrade":
+		if !x.platform("nodes.upgrade") {
+			fail(w, 403, "forbidden")
+			break
+		}
+		a.upgradeNode(w, r, uid, p[3])
 	case len(p) == 4 && (r.Method == http.MethodPatch || r.Method == http.MethodDelete),
 		len(p) == 5 && r.Method == http.MethodPost && (p[4] == "drain" || p[4] == "revoke"):
 		if !x.platform("nodes.manage") {

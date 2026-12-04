@@ -83,4 +83,14 @@ startship nodes drain NODE_ID --yes
 startship nodes revoke NODE_ID --yes
 ```
 
-For now, upgrade agents by replacing the verified binary and restarting the systemd unit; retain the identity and journal. Upgrade one node first, check its protocol/version and routes, then roll out to the remaining nodes. An incompatible agent does not receive new work. Managed remote upgrades and stateful failover are not available.
+### Managed upgrades
+
+An operator may still replace the verified binary manually and restart the systemd unit. For managed upgrades, provision the same trusted Ed25519 public key (base64 of the raw 32-byte key) as `STARTSHIP_AGENT_UPGRADE_PUBLIC_KEY` in both the controller and agent service environments. Keep the signing key offline. The agent must have permission to replace its own executable and run under a supervisor configured to restart it on failure, as in the systemd example.
+
+Sign the exact UTF-8 bytes of a JSON manifest containing `from_version`, `from_protocol`, `version`, `protocol`, `architecture` (`amd64` or `arm64`), the HTTPS binary `url`, its hex `sha256`, and its byte `size`. Wrap the bytes and raw Ed25519 signature as base64 JSON properties `manifest` and `signature`. Publish the binary at the signed URL without redirects. Submit the envelope to `POST /api/system/nodes/{id}/upgrade` or run:
+
+```sh
+startship nodes upgrade NODE_ID signed-upgrade.json --yes
+```
+
+Only a Platform Admin with `nodes.upgrade` can request this operation. The controller accepts current and previous wire versions (2 and 1); both the source and target protocol must be supported and the source version, protocol, architecture and trusted key must match the node. Older agents that do not advertise managed upgrades can still receive workload commands on a compatible protocol; upgrade them manually. The agent verifies the signature and digest again, replaces its binary atomically, and restarts without deleting workloads. Upgrade one node first, verify its new version and routes, then upgrade the remaining nodes. No stateful failover is performed.

@@ -3,9 +3,13 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
+
+	"github.com/sammwyy/startship/internal/agent"
 )
 
 func (c *cli) runNodes(args []string) error {
@@ -52,6 +56,24 @@ func (c *cli) runNodes(args []string) error {
 			return err
 		}
 		method, path, body = http.MethodPatch, path+"/"+url.PathEscape(args[1]), value
+	case "upgrade":
+		if len(args) != 4 || args[3] != "--yes" {
+			return errors.New("expected nodes upgrade NODE SIGNED_MANIFEST_FILE --yes")
+		}
+		file, err := os.Open(args[2])
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		raw, err := io.ReadAll(io.LimitReader(file, 32<<10))
+		if err != nil {
+			return err
+		}
+		var envelope agent.UpgradeEnvelope
+		if len(raw) == 32<<10 || json.Unmarshal(raw, &envelope) != nil {
+			return errors.New("invalid signed upgrade manifest file")
+		}
+		method, path, body = http.MethodPost, path+"/"+url.PathEscape(args[1])+"/upgrade", envelope
 	case "drain", "revoke", "delete":
 		if len(args) != 3 || args[2] != "--yes" {
 			return errors.New("expected nodes drain|revoke|delete NODE --yes")
@@ -63,7 +85,7 @@ func (c *cli) runNodes(args []string) error {
 			method, path = http.MethodPost, path+"/"+args[0]
 		}
 	default:
-		return errors.New("expected nodes list|show|enroll|update|drain|revoke|delete")
+		return errors.New("expected nodes list|show|enroll|update|drain|revoke|delete|upgrade")
 	}
 	result, err := c.request(method, path, body)
 	if err != nil || result == nil {

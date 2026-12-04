@@ -470,7 +470,7 @@ const usage = `startship [--json] COMMAND
   router disable | router enable  apply and save changes without a restart (Platform Admin)
   system telemetry               stream host and Docker telemetry (Platform Admin)
   system prune [--yes]           prune dangling images and unused build cache (Platform Admin)
-  nodes list|show|enroll|update|drain|revoke|delete
+  nodes list|show|enroll|update|drain|revoke|delete|upgrade
   placement options|environment|service
   github app [test]              show or test the instance GitHub App (Platform Admin)
   github app set --app-id ID --slug SLUG --client-id ID --private-key-file FILE

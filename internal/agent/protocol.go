@@ -50,7 +50,8 @@ type WorkRequest struct {
 const MaxInventory = 4096
 
 type Inventory struct {
-	Entries []InventoryEntry `json:"entries"`
+	Entries      []InventoryEntry `json:"entries"`
+	UpgradeKeyID string           `json:"upgrade_key_id,omitempty"`
 }
 
 type InventoryEntry struct {
@@ -73,6 +74,7 @@ type Command struct {
 	SourceDigest string            `json:"source_digest,omitempty"`
 	Context      []byte            `json:"context,omitempty"`
 	Variables    map[string]string `json:"variables,omitempty"`
+	Upgrade      *UpgradeEnvelope  `json:"upgrade,omitempty"`
 }
 
 type Result struct {

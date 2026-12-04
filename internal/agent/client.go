@@ -190,6 +190,9 @@ func Run(ctx context.Context, dir string) error {
 			if err != nil {
 				return err
 			}
+			if key := UpgradeKey(); key != nil {
+				snapshot.UpgradeKeyID = Digest(key)
+			}
 			if err := call(ctx, client, id.URL, "/inventory", snapshot, nil, 204); err != nil && !errors.Is(err, errInventoryUnsupported) {
 				return err
 			}
@@ -208,6 +211,7 @@ func Run(ctx context.Context, dir string) error {
 	}
 	connections := make(chan connection, 1)
 	relayConnections := make(chan connection, 1)
+	upgradeRestart := make(chan struct{}, 1)
 	go func() {
 		ex := executor{dir}
 		current := <-connections
@@ -220,7 +224,10 @@ func Run(ctx context.Context, dir string) error {
 			err := call(workCtx, current.client, current.url, "/work", WorkRequest{Protocol: Protocol}, &cmd, 200)
 			if err == nil && cmd.ID != "" {
 				result := ex.execute(workCtx, cmd)
-				_ = call(workCtx, current.client, current.url, "/result", result, nil, 204)
+				if err := call(workCtx, current.client, current.url, "/result", result, nil, 204); err == nil && cmd.Operation == "upgrade" && result.OK {
+					upgradeRestart <- struct{}{}
+					return
+				}
 			}
 			select {
 			case <-workCtx.Done():
@@ -279,6 +286,8 @@ func Run(ctx context.Context, dir string) error {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-upgradeRestart:
+			return ErrUpgradeRestart
 		case <-ticker.C:
 		}
 	}

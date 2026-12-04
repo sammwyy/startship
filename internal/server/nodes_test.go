@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -235,4 +236,77 @@ func TestNodeInventoryFencesMissingAndForeignGenerations(t *testing.T) {
 	assert(false, false, 0)
 	cert.NotAfter = time.Now().Add(-time.Second)
 	report([]agent.InventoryEntry{d}, 401)
+}
+
+func TestNodeUpgradeAuthorizationAndDelivery(t *testing.T) {
+	a := testServer(t)
+	a.agents = &nodeTransport{}
+	pub, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(agent.UpgradeKeyEnv, base64.StdEncoding.EncodeToString(pub))
+	nodeID := store.RandomID()
+	now := time.Now()
+	cert := &x509.Certificate{Subject: pkix.Name{CommonName: nodeID}, RawSubjectPublicKeyInfo: pub, NotAfter: now.Add(time.Hour)}
+	manifest := agent.UpgradeManifest{FromVersion: "v0.18.0", FromProtocol: agent.OldestProtocol, Version: "v0.19.0", Protocol: agent.Protocol,
+		Architecture: "amd64", URL: "https://downloads.example.com/agent", SHA256: agent.Digest([]byte("agent")), Size: 5}
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		node := store.Node{ID: nodeID, Name: "worker", Labels: json.RawMessage("{}"), Generation: 1}
+		if err := tx.PlanNode(node, "digest", "", 1, 10); err != nil {
+			return err
+		}
+		if err := tx.EnrollNode(node.ID, "digest", agent.Digest(pub), 2, cert.NotAfter.Unix()); err != nil {
+			return err
+		}
+		return tx.ObserveNode(node, now.Unix(), manifest.FromProtocol, manifest.FromVersion, `{"os":"linux","architecture":"amd64"}`, "{}")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	post := func(value any) (*httptest.ResponseRecorder, *http.Request) {
+		t.Helper()
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return httptest.NewRecorder(), httptest.NewRequest("POST", "/", bytes.NewReader(raw))
+	}
+	send := func(upgrade bool, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, _ := json.Marshal(manifest)
+		out, req := post(agent.UpgradeEnvelope{Manifest: raw, Signature: ed25519.Sign(private, raw)})
+		x := &access{a: a, cache: map[string]map[string]bool{"/": {"nodes.upgrade": upgrade}}}
+		a.nodesAPI(out, req, []string{"api", "system", "nodes", nodeID, "upgrade"}, "", x)
+		if out.Code != status {
+			t.Fatalf("upgrade HTTP %d, want %d: %s", out.Code, status, out.Body)
+		}
+		return out
+	}
+	send(false, 403)
+	send(true, 409)
+	out, req := post(agent.Inventory{Entries: []agent.InventoryEntry{}, UpgradeKeyID: agent.Digest(pub)})
+	a.observeNodeInventory(out, req, cert)
+	if out.Code != 204 {
+		t.Fatalf("inventory HTTP %d: %s", out.Code, out.Body)
+	}
+	send(true, 202)
+	send(true, 409)
+	out, req = post(agent.WorkRequest{Protocol: agent.Protocol})
+	a.nodeWork(out, req, cert)
+	var command agent.Command
+	if err := json.Unmarshal(out.Body.Bytes(), &command); err != nil || command.ID != "" {
+		t.Fatalf("mismatched protocol received command: %s", out.Body)
+	}
+	out, req = post(agent.WorkRequest{Protocol: agent.OldestProtocol})
+	a.nodeWork(out, req, cert)
+	if err := json.Unmarshal(out.Body.Bytes(), &command); err != nil || command.Operation != "upgrade" || command.Upgrade == nil {
+		t.Fatalf("compatible worker did not receive upgrade: %s", out.Body)
+	}
+	for range 2 {
+		out, req = post(agent.Result{ID: command.ID, Generation: command.Generation, OK: true})
+		a.nodeResult(out, req, cert)
+		if out.Code != 204 {
+			t.Fatalf("result HTTP %d: %s", out.Code, out.Body)
+		}
+	}
 }

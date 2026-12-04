@@ -89,7 +89,7 @@ type NodeCommand struct {
 
 func (tx *Tx) InsertNodeCommand(c NodeCommand) error {
 	_, err := tx.Exec(`INSERT INTO node_commands(id,node_id,placement_id,node_generation,operation,payload,state,created_at,deadline_at)
-		VALUES(?,?,?,?,?,?,'queued',unixepoch(),?)`, c.ID, c.NodeID, c.PlacementID, c.Generation, c.Operation, c.Payload, c.Deadline)
+		VALUES(?,?,NULLIF(?,''),?,?,?,'queued',unixepoch(),?)`, c.ID, c.NodeID, c.PlacementID, c.Generation, c.Operation, c.Payload, c.Deadline)
 	return err
 }
 
