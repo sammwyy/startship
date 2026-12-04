@@ -32,6 +32,15 @@ export function useRuntimeLog(containerId?: string) {
   );
 }
 
+export function useCronRunLog(projectId?: string, runId?: string) {
+  return useLogQuery<{ log: string }>(
+    `projects/${projectId}/cron/runs/${runId}`,
+    projectId && runId
+      ? { topic: "cron_run_log", project_id: projectId, run_id: runId }
+      : null,
+  );
+}
+
 export function LogPanel({
   log,
   status,

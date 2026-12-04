@@ -413,6 +413,12 @@ const usage = `startship [--json] COMMAND
   workspaces domains ...         alias for domains; quote wildcard names
   traffic PROJECT | detect JSON | version
   uptime PROJECT [enable|disable] project health history and incidents
+  cron list PROJECT              list scheduled jobs for a project
+  cron create PROJECT --name NAME --schedule EXPR --command CMD [--container ID] [--timezone TZ] [--timeout SEC] [--disable]
+  cron update PROJECT JOB [--name NAME] [--schedule EXPR] [--command CMD] [--container ID] [--timezone TZ] [--timeout SEC] [--enable|--disable]
+  cron enable|disable|delete|run PROJECT JOB
+  cron runs PROJECT JOB [--limit N]
+  cron logs PROJECT RUN_ID       inspect stdout/stderr logs for a scheduled job run
   notifications list|log WORKSPACE
   notifications add WORKSPACE --name NAME --kind discord|slack|webhook --url URL [--events EVENT,...] [--enable]
   notifications update WORKSPACE CHANNEL_ID [--name NAME] [--kind KIND] [--url URL] [--events EVENT,...] [--enable|--disable]
@@ -662,6 +668,8 @@ func (c *cli) run(args []string) error {
 		method, path, body = "PATCH", "me", map[string]string{"current_password": p, "new_password": n}
 	case "uptime":
 		return c.runUptime(a)
+	case "cron":
+		return c.runCron(a)
 	case "status-page":
 		return c.runStatusPage(a)
 	case "notifications":

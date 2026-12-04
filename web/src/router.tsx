@@ -339,6 +339,13 @@ export const router = createHashRouter([
                     .UptimeView,
                 }),
               },
+              {
+                path: "cron",
+                lazy: async () => ({
+                  Component: (await import("./views/project/CronView"))
+                    .CronView,
+                }),
+              },
               { path: "git", element: <Navigate to="../source" replace /> },
               { path: "webhook", element: <Navigate to="../source" replace /> },
               { path: "*", element: <Navigate to="../overview" replace /> },

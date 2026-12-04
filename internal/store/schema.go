@@ -71,4 +71,20 @@ CREATE TRIGGER IF NOT EXISTS status_project_delete AFTER DELETE ON records WHEN 
     WHERE workspace_id=json_extract(OLD.body,'$.workspace_id')
         AND EXISTS (SELECT 1 FROM json_each(projects) WHERE value=OLD.id);
 END;
+CREATE TABLE IF NOT EXISTS cron_jobs(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL, schedule TEXT NOT NULL, command TEXT NOT NULL, container_id TEXT NOT NULL DEFAULT '', timezone TEXT NOT NULL DEFAULT 'UTC', timeout_seconds INTEGER NOT NULL DEFAULT 300, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS cron_jobs_project ON cron_jobs(project_id);
+CREATE TABLE IF NOT EXISTS cron_runs(id TEXT PRIMARY KEY, job_id TEXT NOT NULL, project_id TEXT NOT NULL, trigger TEXT NOT NULL CHECK(trigger IN ('schedule','manual')), status TEXT NOT NULL CHECK(status IN ('running','succeeded','failed','timed_out')), exit_code INTEGER, started_at TEXT NOT NULL, finished_at TEXT, duration_ms INTEGER NOT NULL DEFAULT 0, image TEXT NOT NULL DEFAULT '', command TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', log TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS cron_runs_job ON cron_runs(job_id,started_at DESC);
+CREATE INDEX IF NOT EXISTS cron_runs_project ON cron_runs(project_id,started_at DESC);
+CREATE TRIGGER IF NOT EXISTS cron_job_delete AFTER DELETE ON cron_jobs BEGIN
+    DELETE FROM cron_runs WHERE job_id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS cron_project_delete AFTER DELETE ON records WHEN OLD.kind='projects' BEGIN
+    DELETE FROM cron_jobs WHERE project_id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS cron_runs_prune AFTER INSERT ON cron_runs BEGIN
+    DELETE FROM cron_runs WHERE job_id=NEW.job_id AND rowid < (
+        SELECT rowid FROM cron_runs WHERE job_id=NEW.job_id ORDER BY rowid DESC LIMIT 1 OFFSET 49
+    );
+END;
 `

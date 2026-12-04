@@ -28,6 +28,8 @@ export type LiveSubscription =
   | { topic: "firewall"; workspace_id: string }
   | { topic: "project"; project_id: string }
   | { topic: "uptime"; project_id: string }
+  | { topic: "cron"; project_id: string }
+  | { topic: "cron_run_log"; project_id: string; run_id: string }
   | { topic: "status_page" | "notifications"; workspace_id: string }
   | { topic: "workspace"; workspace_id: string }
   | { topic: "release_log"; release_id: string }
@@ -350,6 +352,17 @@ export function applyLiveMessage(
       );
     else
       client.setQueryData<Project[]>(key, (old) => replaceRecord(old, event));
+  } else if (spec.topic === "cron_run_log") {
+    const key = [`projects/${spec.project_id}/cron/runs/${spec.run_id}`];
+    void client.cancelQueries({ queryKey: key, exact: true });
+    if (event.type === "snapshot") client.setQueryData(key, event.data);
+    else if (event.type === "log")
+      client.setQueryData<{ log?: string }>(key, (old) => ({
+        ...old,
+        log: event.reset
+          ? String(event.data ?? "")
+          : (old?.log || "") + String(event.data ?? ""),
+      }));
   } else if (spec.topic === "release_log" || spec.topic === "container_log") {
     const key = [
       spec.topic === "release_log"
