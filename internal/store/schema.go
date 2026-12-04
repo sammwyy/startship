@@ -324,4 +324,49 @@ CREATE TABLE IF NOT EXISTS execution_locks (
   resource_id TEXT NOT NULL, operation_id TEXT NOT NULL, fencing_generation INTEGER NOT NULL,
   acquired_at INTEGER NOT NULL, lease_until INTEGER NOT NULL, PRIMARY KEY(resource_kind,resource_id)
 );
+CREATE TABLE IF NOT EXISTS observability_policies (
+  scope_kind TEXT NOT NULL CHECK(scope_kind IN ('platform','workspace')),
+  scope_id TEXT NOT NULL, settings TEXT NOT NULL, version INTEGER NOT NULL,
+  export_secret_id TEXT REFERENCES secret_versions(id), PRIMARY KEY(scope_kind,scope_id)
+);
+CREATE TABLE IF NOT EXISTS metric_series (
+  id INTEGER PRIMARY KEY, scope_kind TEXT NOT NULL CHECK(scope_kind IN ('environment','service','node')),
+  scope_id TEXT NOT NULL, workspace_id TEXT REFERENCES records(id) ON DELETE CASCADE,
+  metric TEXT NOT NULL, labels_key TEXT NOT NULL, labels TEXT NOT NULL, last_at INTEGER NOT NULL,
+  UNIQUE(scope_kind,scope_id,metric,labels_key), CHECK((scope_kind='node')=(workspace_id IS NULL))
+);
+CREATE TABLE IF NOT EXISTS metric_rollups (
+  series_id INTEGER NOT NULL REFERENCES metric_series(id) ON DELETE CASCADE,
+  resolution_s INTEGER NOT NULL CHECK(resolution_s IN (60,3600)), start_at INTEGER NOT NULL,
+  n INTEGER NOT NULL, sum REAL NOT NULL, min REAL, max REAL, histogram BLOB,
+  partial INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(series_id,resolution_s,start_at)
+);
+CREATE INDEX IF NOT EXISTS metric_expiry ON metric_rollups(resolution_s,start_at,series_id);
+CREATE TABLE IF NOT EXISTS metric_watermarks (
+  producer_id TEXT NOT NULL, generation INTEGER NOT NULL, sequence INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL, PRIMARY KEY(producer_id,generation)
+);
+CREATE TABLE IF NOT EXISTS metric_rollup_progress (
+  series_id INTEGER NOT NULL REFERENCES metric_series(id) ON DELETE CASCADE,
+  resolution_s INTEGER NOT NULL, complete_before INTEGER NOT NULL, PRIMARY KEY(series_id,resolution_s)
+);
+CREATE TABLE IF NOT EXISTS log_streams (
+  id TEXT PRIMARY KEY, workspace_id TEXT REFERENCES records(id) ON DELETE CASCADE,
+  environment_id TEXT REFERENCES environments(id) ON DELETE CASCADE,
+  deployment_id TEXT REFERENCES environment_deployments(id) ON DELETE CASCADE,
+  hook_run_id TEXT REFERENCES deployment_hook_runs(id), service_id TEXT,
+  node_id TEXT, source TEXT NOT NULL, logical_key TEXT, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS log_stream_target ON log_streams(environment_id,deployment_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS log_chunks (
+  stream_id TEXT NOT NULL REFERENCES log_streams(id) ON DELETE CASCADE,
+  sequence INTEGER NOT NULL, first_at_ms INTEGER NOT NULL, last_at_ms INTEGER NOT NULL,
+  byte_count INTEGER NOT NULL, payload BLOB NOT NULL, truncated INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(stream_id,sequence)
+);
+CREATE INDEX IF NOT EXISTS log_expiry ON log_chunks(last_at_ms,stream_id);
+CREATE TRIGGER IF NOT EXISTS observability_workspace_delete AFTER DELETE ON records WHEN OLD.kind='workspaces'
+BEGIN
+  DELETE FROM observability_policies WHERE scope_kind='workspace' AND scope_id=OLD.id;
+END;
 `

@@ -18,6 +18,7 @@ import {
   validServiceName,
 } from "../../services/services";
 import { Heading } from "../../components/Heading";
+import { ObservabilityHistory } from "../../components/ObservabilityHistory";
 import { Icon } from "../../components/Icon";
 import { EngineIcon } from "../../components/EngineIcon";
 import {
@@ -157,6 +158,7 @@ export function ServiceDetailView() {
       <nav className="service-tabs" aria-label="Service sections">
         {[
           "connection",
+          ...(can("services.metrics.view", workspace) ? ["resources"] : []),
           "logs",
           ...(s.volume_id ? ["backups"] : []),
           ...(allowed ? ["settings"] : []),
@@ -170,6 +172,13 @@ export function ServiceDetailView() {
           </button>
         ))}
       </nav>
+      {tab === "resources" && can("services.metrics.view", workspace) && (
+        <ObservabilityHistory
+          kind="service"
+          path={`services/${s.id}/metrics`}
+          subscription={{ topic: "metrics", service_id: s.id }}
+        />
+      )}
       {tab === "connection" && (
         <div className="service-detail-grid">
           <div className="service-detail-main">

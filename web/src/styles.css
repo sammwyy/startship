@@ -1530,6 +1530,16 @@
   flex-wrap: wrap;
   font-size: 11px;
 }
+.logs-toolbar.logs-filters {
+  justify-content: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.traffic-recent .traffic-table-wrap {
+  max-height: 18rem;
+  overflow: auto;
+}
 .logs-toolbar .runtime-selector select {
   min-height: var(--logs-control-height);
 }

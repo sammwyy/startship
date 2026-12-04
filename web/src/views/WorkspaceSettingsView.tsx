@@ -7,6 +7,7 @@ import { request } from "../services/api";
 import { queries } from "../services/queries";
 import { text } from "../lib/project";
 import { Heading } from "../components/Heading";
+import { ObservabilitySettings } from "../components/ObservabilitySettings";
 import { AsyncForm, ErrorMessage, Field, Loading } from "../components/ui";
 import { useLiveFeed, useLiveSubscription } from "../providers/LiveProvider";
 import type { Project } from "../services/types";
@@ -176,6 +177,9 @@ export function WorkspaceSettingsView() {
         />
         <button className="primary">Save changes</button>
       </AsyncForm>
+      {can("observability.manage", workspace) && (
+        <ObservabilitySettings workspace={id} />
+      )}
       {can("workspace.manage", workspace) && (
         <>
           <StatusPageSettings id={id} />

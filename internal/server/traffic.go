@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sammwyy/startship/internal/metrics"
 )
 
 // One hour of five-second buckets, plus the current bucket. No request URLs,
@@ -260,18 +262,31 @@ func (a *Server) sampleTrafficResources(ctx context.Context) {
 func (a *Server) collectTrafficResources(ctx context.Context) {
 	projects := a.store.List("projects", "")
 	apps := a.store.List("apps", "")
-	type activeContainer struct{ project, name, container string }
+	type activeContainer struct{ project, name, container, environment string }
 	active := []activeContainer{}
 	args := []string{"stats", "--no-stream", "--format", "{{json .}}"}
 	for _, app := range apps {
 		d, err := a.store.Get(app.Active)
 		if err == nil && d.Status == "running" && d.Container != "" {
-			active = append(active, activeContainer{app.ProjectID, app.Name, d.Container})
+			environment := app.EnvironmentID
+			if d.PreviewID != "" {
+				environment = d.PreviewID
+			}
+			active = append(active, activeContainer{app.ProjectID, app.Name, d.Container, environment})
 			args = append(args, d.Container)
 		}
 	}
 	samples := map[string]containerUsage{}
-	if len(active) > 0 {
+	var services []Service
+	if a.metrics != nil {
+		services = listResources[Service](a, "services", "")
+		for _, service := range services {
+			if service.Container != "" {
+				args = append(args, service.Container)
+			}
+		}
+	}
+	if len(args) > 4 {
 		commandCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		out, _ := exec.CommandContext(commandCtx, "docker", args...).Output()
 		cancel()
@@ -282,6 +297,36 @@ func (a *Server) collectTrafficResources(ctx context.Context) {
 		}
 	}
 	now := time.Now().UTC()
+	if a.metrics != nil {
+		for _, service := range services {
+			if sample, ok := samples[service.Container]; ok {
+				a.observeResources(metrics.Scope{Kind: "service", ID: service.ID, Workspace: service.WorkspaceID}, now, sample.CPU, sample.Memory)
+			}
+		}
+		workspaces := make(map[string]string, len(projects))
+		for _, project := range projects {
+			workspaces[project.ID] = projectWorkspace(project)
+		}
+		type total struct {
+			cpu, memory float64
+			missing     bool
+		}
+		totals := map[metrics.Scope]total{}
+		for _, c := range active {
+			scope := trafficMetricScope(workspaces[c.project], c.project, c.environment)
+			sample, ok := samples[c.container]
+			sum := totals[scope]
+			sum.cpu += sample.CPU
+			sum.memory += sample.Memory
+			sum.missing = sum.missing || !ok
+			totals[scope] = sum
+		}
+		for scope, sum := range totals {
+			if !sum.missing {
+				a.observeResources(scope, now, sum.cpu, sum.memory)
+			}
+		}
+	}
 	a.traffic.mu.Lock()
 	defer a.traffic.mu.Unlock()
 	live := make(map[string]bool, len(projects))

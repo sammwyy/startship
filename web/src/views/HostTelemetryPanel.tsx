@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ErrorMessage } from "../components/ui";
+import { ObservabilityHistory } from "../components/ObservabilityHistory";
 import { useLiveFeed } from "../providers/LiveProvider";
 import { useUI } from "../providers/UIProvider";
 import { request } from "../services/api";
@@ -195,6 +196,11 @@ export function HostTelemetryPanel() {
           series={history.map((point) => utilization(point.disk))}
         />
       </div>
+      <ObservabilityHistory
+        kind="node"
+        path="system/nodes/local/metrics"
+        subscription={{ topic: "metrics", node_id: "local" }}
+      />
       <div className="telemetry-docker">
         <section
           className="panel panel-pad telemetry-storage"

@@ -25,6 +25,7 @@ interface ProjectContext {
   releases: Release[];
   routes: DomainRoute[];
   environments: DeploymentEnvironment[];
+  environmentsPending: boolean;
   environment?: DeploymentEnvironment;
   setEnvironment: (id: string) => void;
   strategy?: ProjectStrategy;
@@ -36,7 +37,9 @@ export function ProjectLayout() {
     client = useQueryClient();
   useLiveSubscription({ topic: "project", project_id: id });
   useLiveSubscription({ topic: "environments", project_id: id });
-  const { data: environments = [] } = useQuery(queries.environments(id));
+  const { data: environments = [], isPending: environmentsPending } = useQuery(
+    queries.environments(id),
+  );
   const { data: strategy } = useQuery(queries.strategy(id));
   const [selected, setSelected] = useState<{ project: string; id: string }>();
   const environment =
@@ -89,6 +92,7 @@ export function ProjectLayout() {
           releases,
           routes,
           environments,
+          environmentsPending,
           environment,
           setEnvironment: (env) => setSelected({ project: id, id: env }),
           strategy,

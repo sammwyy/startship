@@ -82,6 +82,7 @@ func (a *Server) publicRouter() *router.Router {
 			Activity: a.projectRequest,
 			Traffic: func(t router.Traffic) {
 				a.projectActivity(t.ProjectID)
+				a.observeTraffic(t)
 				a.traffic.record(t.ProjectID, t.Method, t.Route, t.Status, t.Duration, t.Time)
 			},
 			Event:   a.recordFirewallEvent,
@@ -161,6 +162,7 @@ func (a *Server) refreshLocked() error {
 				}
 				pr := r
 				pr.ID, pr.ProjectID = r.ID+":"+preview.ID, preview.ID
+				pr.EnvironmentID = preview.ID
 				pr.Host = previewHost(project, preview, r.Host)
 				pr.CertificateID, pr.ForceHTTPS = "", false
 				if _, ok := canonicalHostname(pr.Host); !ok {

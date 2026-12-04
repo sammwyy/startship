@@ -348,6 +348,14 @@ var notificationReservedNetworks = []netip.Prefix{
 }
 
 func dialNotification(ctx context.Context, network, addr string) (net.Conn, error) {
+	return dialPublicAddress(ctx, network, addr, addr == os.Getenv("STARTSHIP_NOTIFICATION_LOCAL_HOST"))
+}
+
+func dialPublicDestination(ctx context.Context, network, addr string) (net.Conn, error) {
+	return dialPublicAddress(ctx, network, addr, false)
+}
+
+func dialPublicAddress(ctx context.Context, network, addr string, local bool) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
@@ -356,7 +364,6 @@ func dialNotification(ctx context.Context, network, addr string) (net.Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	local := addr == os.Getenv("STARTSHIP_NOTIFICATION_LOCAL_HOST")
 	dialer := net.Dialer{}
 	for _, address := range addresses {
 		ip := address.Unmap()

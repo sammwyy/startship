@@ -44,13 +44,22 @@ function renderPanel() {
     </QueryClientProvider>,
   );
   act(() => socket.receive({ type: "ready" }));
-  const [{ id, topic, type }] = socket!.send.mock.calls.map(([msg]) =>
-    JSON.parse(msg as string),
-  );
+  const { id, topic, type } = socket!.send.mock.calls
+    .map(([msg]) => JSON.parse(msg as string))
+    .find((message) => message.topic === "system_telemetry");
   expect({ type, topic }).toEqual({
     type: "subscribe",
     topic: "system_telemetry",
   });
+  expect(
+    socket!.send.mock.calls.map(([msg]) => JSON.parse(msg as string)),
+  ).toContainEqual(
+    expect.objectContaining({
+      type: "subscribe",
+      topic: "metrics",
+      node_id: "local",
+    }),
+  );
   return (data: object) =>
     act(() => socket.receive({ id, topic, type: "snapshot", data }));
 }

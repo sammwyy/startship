@@ -749,9 +749,16 @@ func (c *cli) run(args []string) error {
 		return c.runStatusPage(a)
 	case "notifications":
 		return c.runNotifications(a)
+	case "metrics":
+		return c.runMetrics(a)
+	case "observability":
+		return c.runObservability(a)
 	case "deploy", "redeploy", "traffic", "logs":
 		if len(a) == 0 {
 			return errors.New("project or log target required")
+		}
+		if cmd == "logs" && slices.Contains(a, "--environment") {
+			return c.runEnvironmentLogs(a)
 		}
 		if cmd == "deploy" && len(a) == 3 && a[1] == "--environment" {
 			env, err := c.environmentPath(a[0], a[2])

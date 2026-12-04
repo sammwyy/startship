@@ -179,7 +179,7 @@ func (a *Server) mutateEnvironmentAPI(w http.ResponseWriter, r *http.Request, x 
 	}
 	a.publishActivity(x.uid, activityScope{kind: scopeProject, id: project.ID, workspace: project.Parent})
 	a.live.publish(liveEvent{changeKey: "environments:" + project.ID})
-	reply(w, 200, readEnvironment(env))
+	reply(w, 200, readEnvironment(env, x.can(project, "traffic.view") && x.environmentAllows(a.store.DB, project, env.ID, "traffic.view")))
 }
 
 func environmentWriteResult(w http.ResponseWriter, err, bad error) bool {

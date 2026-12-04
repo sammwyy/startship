@@ -18,7 +18,7 @@ const (
 
 // tokenOperatePermissions is what an "operate" token keeps of its owner's permissions:
 // reading, deploying and configuring projects, never members, roles or workspace settings.
-var tokenOperatePermissions = []string{"project.view", "logs.view", "traffic.view", "activity.view", "firewall.view", "backups.view",
+var tokenOperatePermissions = []string{"project.view", "logs.view", "traffic.view", "activity.view", "firewall.view", "backups.view", "services.metrics.view",
 	"projects.create", "deploy", "project.settings", "project.environment", "project.source", "domains.manage"}
 
 // tokenScope narrows its owner's permissions to the workspaces and access level chosen at creation.
@@ -35,7 +35,7 @@ func (t *tokenScope) reaches(workspaceID string) bool {
 
 func (t *tokenScope) allows(perm, workspaceID string) bool {
 	if permissionByKey[perm].Scope == scopePlatform {
-		return workspaceID == "" && perm == "workspaces.create" && t.all && t.admin
+		return workspaceID == "" && t.all && t.admin && (perm == "workspaces.create" || perm == "nodes.view" || perm == "system.observability.manage")
 	}
 	return t.reaches(workspaceID) && (t.admin || slices.Contains(tokenOperatePermissions, perm))
 }
@@ -282,7 +282,10 @@ func tokenDenied(r *http.Request, p []string, t *tokenScope) string {
 		return "backup downloads and destination credentials are not available through MCP"
 	}
 	switch {
-	case p[1] == "live":
+	case viaMCP && (p[1] == "system" && len(p) >= 3 && p[2] == "observability" ||
+		p[1] == "workspaces" && len(p) >= 4 && p[3] == "observability"):
+		return "observability controls are not available through MCP"
+	case p[1] == "live" && (r.URL.Query().Get("topic") != "log_tail" || viaMCP):
 		return "live updates need a signed-in session"
 	case p[1] == "me" && (len(p) == 2 && r.Method != "GET" || len(p) > 2 && (p[2] == "sessions" || p[2] == "tokens")):
 		return "managing your account needs a signed-in session"

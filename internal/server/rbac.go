@@ -36,6 +36,10 @@ var permissionCatalog = []Permission{
 	{"backups.restore", "Restore backups", "Replace a service's data with a backup. Also needs Manage services.", "Backups", scopeWorkspace},
 	{"backups.download", "Download backups", "Download backup bundles, which contain the backed-up data.", "Backups", scopeWorkspace},
 	{"services.manage", "Manage services", "Deploy services from the catalog, manage volumes and their credentials.", "Workspace", scopeWorkspace},
+	{"services.metrics.view", "View service metrics", "Read resource utilization history for workspace services.", "Workspace", scopeWorkspace},
+	{"observability.manage", "Manage observability", "Set retention for metrics and logs in this workspace.", "Workspace", scopeWorkspace},
+	{"nodes.view", "View node metrics", "Read host resource usage history.", "Platform", scopePlatform},
+	{"system.observability.manage", "Manage system observability", "Set platform retention caps and manage metrics export.", "Platform", scopePlatform},
 	{"networks.manage", "Manage networks", "Create workspace networks and choose which projects, apps and services join them.", "Workspace", scopeWorkspace},
 	{"apps.manage", "Manage apps", "Install and operate isolated recipe apps and manage their configuration and domains.", "Workspace", scopeWorkspace},
 	{"workspaces.create", "Create workspaces", "Create new workspaces and administer them.", "Platform", scopePlatform},
@@ -125,8 +129,8 @@ var (
 	projectPermissions = []string{"project.view", "logs.view", "traffic.view", "deploy", "project.settings", "project.environment", "environments.manage", "environment.promote", "environment.secrets.manage", "project.source", "domains.manage"}
 	builtinRoles       = []Role{
 		{ID: platformAdminRole, Name: "Platform Admin", Color: "#f5a524", Icon: "crown", Permissions: allPermissionKeys(), Fixed: true},
-		{ID: "administrator", Name: "Administrator", Color: "#e5484d", Icon: "shield", Permissions: append([]string{"activity.view", "firewall.view", "firewall.manage", "services.manage", "backups.view", "backup_destinations.manage", "backups.manage", "backups.restore", "backups.download", "networks.manage", "apps.manage", "workspace.manage", "workspace.domains", "integrations.view", "integrations.manage", "projects.create", "members.manage", "project.delete", "files.read", "files.write", "containers.exec", "environment.access.manage", "deployment_hooks.manage", "deployment_hooks.retry"}, projectPermissions...)},
-		{ID: "contributor", Name: "Contributor", Color: "#3e63dd", Icon: "wrench", Permissions: append([]string{"firewall.view", "integrations.view", "services.manage", "backups.view", "backups.manage", "networks.manage", "projects.create"}, projectPermissions...)},
+		{ID: "administrator", Name: "Administrator", Color: "#e5484d", Icon: "shield", Permissions: append([]string{"activity.view", "firewall.view", "firewall.manage", "services.manage", "backups.view", "backup_destinations.manage", "backups.manage", "backups.restore", "backups.download", "services.metrics.view", "observability.manage", "networks.manage", "apps.manage", "workspace.manage", "workspace.domains", "integrations.view", "integrations.manage", "projects.create", "members.manage", "project.delete", "files.read", "files.write", "containers.exec", "environment.access.manage", "deployment_hooks.manage", "deployment_hooks.retry"}, projectPermissions...)},
+		{ID: "contributor", Name: "Contributor", Color: "#3e63dd", Icon: "wrench", Permissions: append([]string{"firewall.view", "integrations.view", "services.manage", "backups.view", "backups.manage", "services.metrics.view", "networks.manage", "projects.create"}, projectPermissions...)},
 		{ID: "member", Name: "Member", Color: "#30a46c", Icon: "eye", Permissions: []string{"project.view", "logs.view", "traffic.view"}},
 		{ID: "guest", Name: "Guest", Color: "#8b8d98", Icon: "user", Permissions: []string{}},
 	}

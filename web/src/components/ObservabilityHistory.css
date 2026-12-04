@@ -1,0 +1,166 @@
+.observability-history {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-block: 14px;
+}
+.observability-heading,
+.observability-plot-head,
+.observability-period {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.observability-heading {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.observability-heading h2,
+.observability-plot-head h3 {
+  margin: 0;
+}
+.observability-heading p,
+.observability-period,
+.observability-no-samples {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.observability-heading p {
+  margin: 3px 0 0;
+}
+.observability-plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+}
+.observability-plot {
+  min-width: 0;
+  padding: 8px 12px;
+  border-inline-start: 1px solid var(--border);
+}
+.observability-plots-expanded {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 16px;
+}
+.observability-plots-expanded .observability-plot {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 16px;
+}
+.observability-plots-expanded .observability-chart {
+  height: 250px;
+}
+.observability-plots-expanded .observability-scale {
+  padding-block: 8px;
+  font:
+    10px ui-monospace,
+    monospace;
+}
+.observability-plots-expanded .observability-series {
+  border-inline-start-color: var(--line);
+}
+.observability-plots-expanded .observability-gridline {
+  stroke: var(--line);
+  stroke-dasharray: 3 4;
+}
+.observability-plots-expanded .observability-marker {
+  stroke: var(--accent-ink);
+  stroke-width: 2;
+}
+.observability-plots-expanded .observability-marker.failed {
+  stroke: var(--error);
+}
+.observability-series > .observability-no-samples {
+  position: absolute;
+  top: 40%;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+}
+.observability-plot h3 {
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.observability-plot-head strong {
+  font-variant-numeric: tabular-nums;
+}
+.observability-latest {
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: end;
+}
+.observability-latest strong {
+  color: var(--text);
+  margin-inline-start: 4px;
+}
+.observability-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 8px;
+  height: 100px;
+  margin-top: 8px;
+}
+.observability-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-block: 3px;
+  text-align: end;
+  color: var(--muted);
+  font-size: 11px;
+}
+.observability-series {
+  position: relative;
+  border-inline-start: 1px solid var(--border);
+}
+.observability-plot svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.observability-plot svg path,
+.observability-plot svg line {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.observability-gridline {
+  stroke: var(--border);
+}
+.observability-line {
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.observability-sample {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translate(-50%, -50%);
+}
+.observability-sample.partial {
+  background: var(--panel);
+}
+.observability-marker {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+}
+.observability-marker.failed {
+  stroke: var(--danger, #e5484d);
+}
+.observability-period {
+  margin-top: 4px;
+}
+.observability-exports {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}

@@ -46,12 +46,12 @@ export function refreshAccess(): Promise<boolean> {
   return promise;
 }
 
-export async function request<T>(
+async function requestResponse(
   path: string,
   body?: unknown,
   method = body === undefined ? "GET" : "POST",
   signal?: AbortSignal,
-): Promise<T> {
+): Promise<Response> {
   const revision = sessionRevision;
   const raw = body instanceof Blob;
   const multipart = body instanceof FormData;
@@ -90,8 +90,8 @@ export async function request<T>(
       response = await send();
     }
   }
-  const data = response.status === 204 ? undefined : await response.json();
   if (!response.ok) {
+    const data = await response.json().catch(() => undefined);
     if (
       response.status === 401 &&
       revision === sessionRevision &&
@@ -109,7 +109,27 @@ export async function request<T>(
       response.status,
     );
   }
+  return response;
+}
+export async function request<T>(
+  path: string,
+  body?: unknown,
+  method?: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await requestResponse(path, body, method, signal);
+  const data = response.status === 204 ? undefined : await response.json();
   return data as T;
+}
+
+export async function download(path: string, filename: string) {
+  const response = await requestResponse(path);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 export const remove = (path: string) =>
   request<void>(path, undefined, "DELETE");

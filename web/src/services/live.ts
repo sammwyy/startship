@@ -48,6 +48,15 @@ export type LiveSubscription =
   | { topic: "release_log"; release_id: string }
   | { topic: "container_log"; container_id: string }
   | { topic: "traffic"; project_id: string; window: number }
+  | { topic: "metrics"; project_id: string; environment_id: string }
+  | { topic: "metrics"; service_id: string }
+  | { topic: "metrics"; node_id: string }
+  | {
+      topic: "log_tail";
+      project_id: string;
+      environment_id: string;
+      deployment_id?: string;
+    }
   | {
       topic:
         | "account_sessions"

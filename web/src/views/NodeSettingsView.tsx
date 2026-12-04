@@ -7,6 +7,7 @@ import { DashboardListenPanel } from "./DashboardListenPanel";
 import { RouterPanel } from "./RouterPanel";
 import { HostTelemetryPanel } from "./HostTelemetryPanel";
 import { useSession } from "../providers/SessionProvider";
+import { ObservabilitySettings } from "../components/ObservabilitySettings";
 
 export function NodeSettingsView() {
   const version = useQuery(queries.version());
@@ -16,6 +17,9 @@ export function NodeSettingsView() {
   return (
     <div className="node-settings">
       {user?.platform_admin && <HostTelemetryPanel />}
+      {user?.permissions?.includes("system.observability.manage") && (
+        <ObservabilitySettings />
+      )}
       <section className="panel panel-pad" aria-labelledby="node-info-title">
         <div className="section-head">
           <div>
