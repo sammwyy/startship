@@ -106,6 +106,7 @@ func RandomID() string {
 }
 func Open(path string) (*Store, error) {
 	dsn := url.URL{Scheme: "file"}
+	var dbPath string
 	if path == ":memory:" {
 		dsn.Opaque = path
 	} else {
@@ -113,6 +114,7 @@ func Open(path string) (*Store, error) {
 		if err != nil {
 			return nil, err
 		}
+		dbPath = absolute
 		dsn.Path = filepath.ToSlash(absolute)
 	}
 	dsn.RawQuery = url.Values{"_pragma": {"foreign_keys(1)", "busy_timeout(5000)", "journal_mode(WAL)"}}.Encode()
@@ -129,50 +131,107 @@ func Open(path string) (*Store, error) {
 		}
 		return nil, fmt.Errorf("SQLite foreign keys are not enabled")
 	}
-	if e = initializeSchema(db); e != nil {
+	if e = initializeSchema(db, dbPath); e != nil {
 		db.Close()
 		return nil, e
 	}
 	return &Store{DB: db}, nil
 }
 
-func initializeSchema(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+func initializeSchema(db *sql.DB, dbPath string) error {
 	var hasRecordsTable, hasSettingsTable bool
-	if err := tx.QueryRow(`SELECT
+	if err := db.QueryRow(`SELECT
 		EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='records'),
 		EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='settings')`).Scan(&hasRecordsTable, &hasSettingsTable); err != nil {
 		return err
 	}
 	var version string
 	if hasSettingsTable {
-		err = tx.QueryRow("SELECT value FROM settings WHERE key='schema_version'").Scan(&version)
+		err := db.QueryRow("SELECT value FROM settings WHERE key='schema_version'").Scan(&version)
 		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
 	}
-	if version != schemaVersion && hasRecordsTable {
-		var hasRecords bool
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM records)").Scan(&hasRecords); err != nil {
+
+	if version == schemaVersion {
+		tx, err := db.Begin()
+		if err != nil {
 			return err
 		}
-		if hasRecords {
-			return fmt.Errorf("incompatible Startship database schema (found %q, expected %q); start with a fresh data directory", version, schemaVersion)
+		defer tx.Rollback()
+		if _, err := tx.Exec(schema); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+
+	hasRecords := false
+	if hasRecordsTable {
+		var err error
+		hasRecords, err = tableHasRows(db, "records")
+		if err != nil {
+			return err
 		}
 	}
-	if _, err := tx.Exec(schema); err != nil {
+	legacyDomains, err := hasColumn(db, "workspace_domains", "apex")
+	if err != nil {
 		return err
 	}
-	if version != schemaVersion {
+	legacyGitHub, err := hasColumn(db, "github_deliveries", "hook_id")
+	if err != nil {
+		return err
+	}
+	needsMigration := version != "" || hasRecords || legacyDomains || legacyGitHub
+
+	if !needsMigration {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(schema); err != nil {
+			return err
+		}
 		if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaVersion); err != nil {
 			return err
 		}
+		return tx.Commit()
 	}
-	return tx.Commit()
+
+	if !isMigratableSchemaVersion(version) {
+		return fmt.Errorf("incompatible Startship database schema (found %q, expected %q); start with a fresh data directory", version, schemaVersion)
+	}
+	if hasRecordsTable {
+		validRecords, err := hasAllColumns(db, "records", "id", "kind", "owner", "parent", "body")
+		if err != nil {
+			return err
+		}
+		if !validRecords {
+			return fmt.Errorf("incompatible Startship database schema (found %q, expected %q); start with a fresh data directory", version, schemaVersion)
+		}
+	}
+
+	var backupPath string
+	if dbPath != "" {
+		backupPath, err = backupDatabase(db, dbPath)
+		if err != nil {
+			return err
+		}
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := migrateToV5(tx); err != nil {
+		return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	logMigration(version, backupPath)
+	return nil
 }
 func (s *Store) Save(r Record) error {
 	var e error
