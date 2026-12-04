@@ -282,6 +282,10 @@ func tokenDenied(r *http.Request, p []string, t *tokenScope) string {
 		return "backup downloads and destination credentials are not available through MCP"
 	}
 	switch {
+	case viaMCP && p[1] == "system" && len(p) >= 3 && p[2] == "nodes" && r.Method != "GET":
+		return "node management is not available through MCP"
+	case viaMCP && r.Method != "GET" && p[len(p)-1] == "placement":
+		return "placement management is not available through MCP"
 	case viaMCP && (p[1] == "system" && len(p) >= 3 && p[2] == "observability" ||
 		p[1] == "workspaces" && len(p) >= 4 && p[3] == "observability"):
 		return "observability controls are not available through MCP"

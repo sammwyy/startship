@@ -121,6 +121,9 @@ func (a *Server) deleteProject(ctx context.Context, uid string, p Record) error 
 	})
 	if err == nil {
 		for _, record := range retired {
+			if record.Kind == "releases" {
+				a.retireRemoteDeployment(record.ID)
+			}
 			if record.Container != "" {
 				command("", nil, "docker", "rm", "-f", record.Container)
 			}

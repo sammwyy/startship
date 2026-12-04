@@ -218,6 +218,15 @@ func (a *Server) buildProject(id string) {
 		}
 		return
 	}
+	nodeID, placementErr := a.preferredDeploymentNode(intent)
+	if placementErr != nil {
+		_ = a.failProjectIntent(job, "placement_unavailable")
+		return
+	}
+	if nodeID != "" {
+		a.buildRemoteProject(job, intent, nodeID)
+		return
+	}
 	if len(job.ComposeConfig) > 0 {
 		a.buildComposeProject(job, intent)
 		return
@@ -579,6 +588,10 @@ func (a *Server) activateProject(projectID, releaseID string, containers []Recor
 	a.projectActivity(projectID)
 	a.refresh()
 	for _, d := range retired {
+		if d.RemoteRuntime != "" {
+			a.retireRemoteDeployment(d.ReleaseID)
+			continue
+		}
 		if d.Container != "" && !currentRuntimes[d.Container] {
 			command("", nil, "docker", "rm", "-f", d.Container)
 		}

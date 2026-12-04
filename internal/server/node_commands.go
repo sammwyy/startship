@@ -1,0 +1,145 @@
+package server
+
+import (
+	"crypto/x509"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/sammwyy/startship/internal/agent"
+	"github.com/sammwyy/startship/internal/store"
+)
+
+var errNoNodeWork = errors.New("no node work")
+
+func (a *Server) nodeWork(w http.ResponseWriter, r *http.Request, cert *x509.Certificate) {
+	var req agent.WorkRequest
+	if agent.Decode(w, r, &req) != nil || !agent.Compatible(req.Protocol) {
+		fail(w, 409, "incompatible agent protocol")
+		return
+	}
+	var response agent.Command
+	err := a.store.Tx(func(tx *store.Tx) error {
+		node, ok := authenticatedNode(tx, cert)
+		if !ok {
+			return errNodeAuth
+		}
+		c, err := tx.DeliverableNodeCommand(node)
+		if err != nil {
+			return err
+		}
+		if err = json.Unmarshal([]byte(c.Payload), &response); err != nil {
+			return err
+		}
+		p, err := tx.DeploymentPlacement(response.DeploymentID)
+		if err != nil {
+			return err
+		}
+		if p.ID != c.PlacementID || p.Generation != response.Generation || p.NodeID != node.ID || p.WorkspaceID != response.WorkspaceID {
+			return errNoNodeWork
+		}
+		if c.Operation == "deploy" {
+			allowed, err := tx.NodeAvailableToWorkspace(node.ID, p.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			if !allowed || node.State != "ready" || node.LastSeen < time.Now().Add(-nodeStaleAfter).Unix() || p.State != "reserved" {
+				return errNoNodeWork
+			}
+			payload, ok := a.agents.payloads.Load(c.ID)
+			if !ok {
+				return errNoNodeWork
+			}
+			response = payload.(agent.Command)
+		}
+		return tx.MarkNodeCommandSent(c.ID)
+	})
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, errNoNodeWork) {
+		reply(w, 200, agent.Command{})
+		return
+	}
+	if agentMutationError(w, err) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	reply(w, 200, response)
+}
+
+func (a *Server) nodeResult(w http.ResponseWriter, r *http.Request, cert *x509.Certificate) {
+	var result agent.Result
+	if agent.Decode(w, r, &result) != nil || !agent.ValidID(result.ID) || result.Generation < 1 ||
+		(result.ImageID != "" && !agent.ValidImageID(result.ImageID)) {
+		fail(w, 400, "invalid command result")
+		return
+	}
+	if !result.OK {
+		switch result.Code {
+		case "invalid_command", "journal_error", "interrupted", "expired", "invalid_context", "invalid_environment",
+			"environment_file_failed", "build_failed", "image_unavailable", "network_failed", "start_failed",
+			"unhealthy", "stop_failed", "runtime_identity_mismatch", "docker_unavailable":
+		default:
+			fail(w, 400, "invalid command result code")
+			return
+		}
+	} else if result.Code != "" {
+		fail(w, 400, "invalid command result code")
+		return
+	}
+	scope := activityScope{kind: scopePlatform}
+	var observed bool
+	err := a.store.Tx(func(tx *store.Tx) error {
+		node, ok := authenticatedNode(tx, cert)
+		if !ok {
+			return errNodeAuth
+		}
+		c, err := tx.NodeCommand(result.ID)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && (c.NodeID != node.ID || c.Generation != node.Generation) {
+			return errNodeAuth
+		}
+		if err != nil {
+			return err
+		}
+		var command agent.Command
+		if err := json.Unmarshal([]byte(c.Payload), &command); err != nil {
+			return err
+		}
+		if command.Generation != result.Generation || result.OK && (c.Operation == "deploy") != (result.ImageID != "") {
+			return store.ErrConflict
+		}
+		if c.State == "completed" || c.State == "failed" {
+			return nil
+		}
+		p, err := tx.DeploymentPlacement(command.DeploymentID)
+		if err != nil {
+			return err
+		}
+		if p.ID != c.PlacementID || p.NodeID != node.ID || p.WorkspaceID != command.WorkspaceID {
+			return errNodeAuth
+		}
+		state := "completed"
+		if !result.OK {
+			state = "failed"
+		}
+		raw, _ := json.Marshal(result)
+		if err := tx.CompleteNodeCommand(c.ID, state, string(raw)); err != nil {
+			return err
+		}
+		if c.Operation == "stop" && result.OK {
+			if err := tx.SetPlacementState(p.ID, "fencing", "released"); err != nil {
+				return err
+			}
+		}
+		observed = true
+		return writeAudit(tx, sessionIdentity{}, "", "node.command."+state, c.ID, "agent", scope,
+			map[string]any{"node_id": node.ID, "deployment_id": p.TargetID, "operation": c.Operation, "code": result.Code})
+	})
+	if agentMutationError(w, err) {
+		return
+	}
+	if observed {
+		a.publishActivity("", scope)
+	}
+	w.WriteHeader(204)
+}

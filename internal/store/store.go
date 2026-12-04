@@ -82,6 +82,7 @@ type Record struct {
 	Log                 string               `json:"log,omitempty"`
 	Image               string               `json:"image,omitempty"`
 	Container           string               `json:"container,omitempty"`
+	RemoteRuntime       string               `json:"remote_runtime,omitempty"`
 	Network             string               `json:"network,omitempty"`
 	NoCache             bool                 `json:"no_cache,omitempty"`
 	RedeployOf          string               `json:"redeploy_of,omitempty"`

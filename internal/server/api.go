@@ -66,6 +66,7 @@ type Server struct {
 	listInterfaces       func() ([]config.NetworkInterface, error)
 	firewall             firewallRuntime
 	network              networkRuntime
+	agents               *nodeTransport
 	traffic              trafficMetrics
 	metrics              *metrics.Aggregator
 	metricsExporter      *observabilityExporter
@@ -426,6 +427,9 @@ func (a *Server) api() http.Handler {
 		if a.observabilityAPI(w, r, p, x) {
 			return
 		}
+		if a.placementAPI(w, r, p, uid, x) {
+			return
+		}
 		if a.transfersAPI(w, r, p, uid, x) || a.catalogAPI(w, r, p, x) || a.networkAPI(w, r, p, uid, x) || a.firewallAPI(w, r, p, uid, x) || a.backupsAPI(w, r, p, uid, x) || a.servicesAPI(w, r, p, uid, x) || a.networkingAPI(w, r, p, uid, x) || a.certificatesAPI(w, r, p, uid, x) || a.recipeAppsAPI(w, r, p, uid, x) {
 			return
 		}
@@ -433,7 +437,7 @@ func (a *Server) api() http.Handler {
 			a.detectAPI(w, r, x)
 			return
 		}
-		if a.activityAPI(w, r, p, x) || a.accessAPI(w, r, p, uid, x) || a.migrateAPI(w, r, p, uid, x) || a.githubSystemAPI(w, r, p, uid, x) || a.systemAPI(w, r, p, uid, x) || a.projectSourceAPI(w, r, p, uid, x) {
+		if a.activityAPI(w, r, p, x) || a.accessAPI(w, r, p, uid, x) || a.migrateAPI(w, r, p, uid, x) || a.githubSystemAPI(w, r, p, uid, x) || a.nodesAPI(w, r, p, uid, x) || a.systemAPI(w, r, p, uid, x) || a.projectSourceAPI(w, r, p, uid, x) {
 			return
 		}
 		if len(p) >= 4 && p[1] == "projects" {
@@ -762,6 +766,14 @@ func (a *Server) api() http.Handler {
 			}
 			if old.Kind == "workspaces" {
 				var held bool
+				if err := a.store.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM workload_placements WHERE workspace_id=? AND state!='released')", old.ID).Scan(&held); err != nil {
+					fail(w, 500, "placement state unavailable")
+					return
+				}
+				if held {
+					fail(w, 409, "wait for agent workloads to stop")
+					return
+				}
 				a.store.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM backup_destinations WHERE workspace_id=?) OR EXISTS (SELECT 1 FROM backup_runs WHERE workspace_id=?)", old.ID, old.ID).Scan(&held)
 				if held {
 					fail(w, 409, "delete workspace backups and backup destinations first")

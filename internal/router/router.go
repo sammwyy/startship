@@ -23,6 +23,7 @@ import (
 
 	"github.com/sammwyy/startship/internal/firewall"
 	"github.com/sammwyy/startship/internal/routing"
+	"github.com/sammwyy/startship/internal/store"
 )
 
 type Target = routing.Target
@@ -53,6 +54,7 @@ type Hooks struct {
 	Event     func(firewall.Event)
 	Observe   func(workspace string, request *firewall.Request, decision firewall.Decision)
 	Ban       func(Ban) error
+	Remote    func(store.Record, int) http.RoundTripper
 }
 type Options struct {
 	TrustedProxies []netip.Prefix
@@ -210,12 +212,27 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.FileServer(http.Dir(d.StaticDir)).ServeHTTP(w, r)
 		return
 	}
-	if d.IP == "" {
+	if d.IP == "" && d.RemoteRuntime == "" {
 		http.Error(w, "Startship: app unavailable.", 502)
 		return
 	}
-	upstream, _ := url.Parse("http://" + net.JoinHostPort(d.IP, fmt.Sprint(target.Port)))
+	host := d.IP
+	if d.RemoteRuntime != "" {
+		host = "remote.startship.invalid"
+	}
+	upstream, _ := url.Parse("http://" + net.JoinHostPort(host, fmt.Sprint(target.Port)))
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	if d.RemoteRuntime != "" {
+		if a.hooks.Remote == nil {
+			http.Error(w, "Startship: agent unavailable.", 502)
+			return
+		}
+		proxy.Transport = a.hooks.Remote(d, target.Port)
+		if proxy.Transport == nil {
+			http.Error(w, "Startship: agent unavailable.", 502)
+			return
+		}
+	}
 	proxy.Rewrite = func(pr *httputil.ProxyRequest) { pr.SetURL(upstream); pr.Out.Host = pr.In.Host; pr.SetXForwarded() }
 	proxy.Director = nil
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {

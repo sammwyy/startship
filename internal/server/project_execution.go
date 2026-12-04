@@ -402,7 +402,9 @@ func writeOutput(tx *store.Tx, d Record, health string, sealed *store.ArtifactOu
 			o.RuntimeID = &d.StaticDir
 		}
 	} else {
-		if d.Container != "" {
+		if d.RemoteRuntime != "" {
+			o.RuntimeID = &d.RemoteRuntime
+		} else if d.Container != "" {
 			o.RuntimeID = &d.Container
 		}
 		if sealed != nil {
@@ -464,6 +466,9 @@ func (a *Server) rollbackArtifact(intent store.Deployment, source Record) (store
 	records := make([]Record, 0, len(artifact.Manifest.Outputs))
 	for _, o := range artifact.Manifest.Outputs {
 		d := sources[o.LogicalKey]
+		if d.RemoteRuntime != "" {
+			return artifact, nil, errArtifactMissing
+		}
 		valid := d.ID != ""
 		if valid && o.Kind == "static" {
 			digest, err := staticDigest(d.StaticDir)
@@ -491,7 +496,9 @@ func (a *Server) projectReleaseAvailable(release Record) error {
 	var available bool
 	err := a.store.DB.QueryRow(`SELECT EXISTS (
 		SELECT 1 FROM environment_deployments d JOIN build_artifacts a ON a.id=d.artifact_id AND a.project_id=d.project_id
-		WHERE d.id=? AND d.project_id=? AND a.state='available')`, release.ID, release.ProjectID).Scan(&available)
+		WHERE d.id=? AND d.project_id=? AND a.state='available'
+		AND NOT EXISTS (SELECT 1 FROM workload_placements p JOIN nodes n ON n.id=p.node_id
+			WHERE p.target_kind='deployment' AND p.target_id=d.id AND n.kind='agent'))`, release.ID, release.ProjectID).Scan(&available)
 	if err != nil {
 		return err
 	}
@@ -512,6 +519,8 @@ func (outputs readyProjectOutputs) allows(d Record, project, environment string)
 	runtimeID := d.Container
 	if d.StaticDir != "" {
 		runtimeID = d.StaticDir
+	} else if d.RemoteRuntime != "" {
+		runtimeID = d.RemoteRuntime
 	}
 	return ok && o.release == d.ReleaseID && o.project == project && o.preview == environment &&
 		runtimeID != "" && o.runtime == runtimeID

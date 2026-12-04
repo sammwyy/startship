@@ -71,6 +71,8 @@ export type LiveSubscription =
   | { topic: "system_router" }
   | { topic: "system_migrations" }
   | { topic: "system_telemetry" }
+  | { topic: "nodes" }
+  | { topic: "placements"; workspace_id: string }
   | { topic: "workspaces" };
 export interface LiveMessage {
   type: "snapshot" | "upsert" | "delete" | "log" | "error";
