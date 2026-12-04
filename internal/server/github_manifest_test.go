@@ -82,7 +82,10 @@ func TestGitHubManifestConnectsWorkspace(t *testing.T) {
 	}
 	accountRequest(t, f.h, "GET", setup, "", session[0], 400)
 	oauth := cb + "code=oauth-code&state=" + url.QueryEscape(auth.Query().Get("state"))
-	accountRequest(t, f.h, "GET", oauth+"1", "", session[0], 400)
+	w = accountRequest(t, f.h, "GET", oauth+"1", "", session[0], 400)
+	if !strings.Contains(w.Body.String(), `href="/favicon.svg"`) {
+		t.Fatal("GitHub callback error page is missing the Startship favicon")
+	}
 	w = accountRequest(t, f.h, "GET", oauth, "", session[0], 303)
 	if !strings.HasPrefix(w.Header().Get("Location"), "/#/workspace/"+workspace+"/integrations?connected=") {
 		t.Fatal("installation did not return to the originating workspace")

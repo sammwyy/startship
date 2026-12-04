@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Brand, Icon } from "./Icon";
+import { Icon } from "./Icon";
 import { ThemeButton } from "./ui";
 import "./InstanceScreen.css";
 
@@ -7,9 +7,13 @@ export function InstanceScreen({ children }: { children: ReactNode }) {
   return (
     <div className="instance-screen">
       <header className="instance-header">
-        <span className="brand">
-          <Brand />
-        </span>
+        <img
+          className="instance-logo"
+          src="/logo-brand.svg"
+          alt="Startship"
+          width="120"
+          height="27"
+        />
         <ThemeButton />
       </header>
       <main className="instance-main">

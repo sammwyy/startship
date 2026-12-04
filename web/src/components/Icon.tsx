@@ -142,13 +142,3 @@ export function Icon({ name }: { name: string }) {
   const Shape = icons[name as keyof typeof icons] || Box;
   return <Shape className="icon" strokeWidth={1.6} aria-hidden="true" />;
 }
-export function Brand() {
-  return (
-    <>
-      <span className="mark">
-        <Icon name="arrow" />
-      </span>
-      <span>Startship</span>
-    </>
-  );
-}

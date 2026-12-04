@@ -22,7 +22,7 @@ import type { Project, Workspace } from "../services/types";
 import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { projectSections, text } from "../lib/project";
-import { Brand, Icon } from "../components/Icon";
+import { Icon } from "../components/Icon";
 import { Badge, Field, Loading, ThemeButton } from "../components/ui";
 import { Popover } from "../components/Popover";
 import { ProjectLoading } from "../components/ProjectLoading";
@@ -134,9 +134,15 @@ export function DashboardLayout() {
       aria-label={mobile ? "Mobile dashboard sidebar" : "Dashboard sidebar"}
     >
       <div className="sidebar-top">
-        <Link to={url} className="brand" aria-label="Startship">
-          <Brand />
-        </Link>
+        <Link
+          to={url}
+          className={
+            collapsed && !mobile
+              ? "dashboard-brand dashboard-brand-mark"
+              : "dashboard-brand"
+          }
+          aria-label="Startship"
+        />
         <button
           className="icon-button sidebar-fold"
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}

@@ -3,7 +3,7 @@ import {
   QueryClientProvider,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { request } from "../services/api";
@@ -102,6 +102,17 @@ it("keeps the dashboard sidebar visible when outlet data suspends", async () => 
   expect(
     screen.getByRole("complementary", { name: "Dashboard sidebar" }),
   ).toBeVisible();
+  const brand = screen.getByRole("link", { name: "Startship" });
+  expect(brand).toHaveClass("dashboard-brand");
+  expect(brand).not.toHaveClass("dashboard-brand-mark");
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(brand).toHaveClass("dashboard-brand-mark");
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(brand).not.toHaveClass("dashboard-brand-mark");
+  } finally {
+    localStorage.removeItem("startship-sidebar-collapsed");
+  }
   expect(screen.getByRole("status", { name: "Loading…" })).toBeVisible();
   expect(container.querySelectorAll(".skeleton-stat")).toHaveLength(3);
   await act(async () => finish("Projects"));

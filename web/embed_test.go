@@ -37,3 +37,33 @@ func TestProductionDashboard(t *testing.T) {
 		}
 	}
 }
+
+func TestProductionDashboardBrandKit(t *testing.T) {
+	handler := Handler()
+	get := func(path string) string {
+		t.Helper()
+		r := httptest.NewRecorder()
+		handler.ServeHTTP(r, httptest.NewRequest(http.MethodGet, path, nil))
+		if r.Code != http.StatusOK || r.Body.Len() == 0 {
+			t.Fatalf("brand asset unavailable: %s (%d)", path, r.Code)
+		}
+		return r.Body.String()
+	}
+	index := get("/")
+	for _, path := range []string{"/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/site.webmanifest"} {
+		if !strings.Contains(index, `href="`+path+`"`) {
+			t.Errorf("dashboard does not link to %s", path)
+		}
+		get(path)
+	}
+	manifest := get("/site.webmanifest")
+	for _, path := range []string{"/android-chrome-192x192.png", "/android-chrome-512x512.png", "/maskable-512x512.png"} {
+		if !strings.Contains(manifest, `"`+path+`"`) {
+			t.Errorf("manifest does not link to %s", path)
+		}
+		get(path)
+	}
+	for _, path := range []string{"/logo-brand.svg", "/logo-currentcolor.svg", "/mark-currentcolor.svg"} {
+		get(path)
+	}
+}
