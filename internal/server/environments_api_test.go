@@ -84,7 +84,7 @@ func TestEnvironmentReadAPI(t *testing.T) {
 	get(otherBase+"/"+env.ID, f.root, 404)
 	get(base+"/"+otherEnv.ID, f.root, 404)
 	get(otherBase+"/"+otherEnv.ID+"/deployments/aa", f.root, 404)
-	accountRequest(t, f.h, "POST", base, "{}", f.alice, 405)
+	accountRequest(t, f.h, "POST", base, "{}", f.alice, 400)
 
 	_, token := mintToken(t, f.h, f.root, fmt.Sprintf(`{"name":"environments","workspaces":[%q],"access":"operate"}`, f.workspace.ID))
 	if got := bearerCall(t, f.h, "GET", history+"/aa", "", token, 200).Body.Bytes(); string(got) != string(raw) {
@@ -104,5 +104,16 @@ func TestEnvironmentReadAPI(t *testing.T) {
 	if err := json.Unmarshal(mcp, &response); err != nil || response.Result.IsError ||
 		len(response.Result.Content) != 1 || !strings.Contains(response.Result.Content[0].Text, env.ID) {
 		t.Fatalf("MCP environments = %s, %v", mcp, err)
+	}
+	for _, item := range []struct{ name, want string }{
+		{"environment_status", "deployments"},
+		{"list_compose_outputs", "output"},
+	} {
+		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":{"project":%q,"environment":"Production","deployment":"aa"}}}`, item.name, f.project.ID)
+		raw := bearerCall(t, f.h, "POST", "mcp", body, mcpToken, 200).Body.Bytes()
+		if err := json.Unmarshal(raw, &response); err != nil || response.Result.IsError ||
+			len(response.Result.Content) != 1 || !strings.Contains(response.Result.Content[0].Text, item.want) {
+			t.Fatalf("%s = %s", item.name, raw)
+		}
 	}
 }

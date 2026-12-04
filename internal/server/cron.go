@@ -697,8 +697,8 @@ func (a *Server) cronSnapshot(project Record, x *access) (CronSnapshot, error) {
 		Containers:     containers,
 		ActiveImage:    primaryImage,
 		HasActiveImage: primaryImage != "",
-		CanManage:      x.can(project, "project.settings"),
-		CanRun:         x.can(project, "deploy") || x.can(project, "project.settings"),
+		CanManage:      x.canProduction(project, "project.settings"),
+		CanRun:         x.productionAllows(project, "deploy") && (x.can(project, "deploy") || x.canProduction(project, "project.settings")),
 	}, nil
 }
 
@@ -787,7 +787,7 @@ func (a *Server) projectCronAPI(w http.ResponseWriter, r *http.Request, project 
 			}
 			reply(w, 200, snap)
 		case "POST":
-			if !x.can(project, "project.settings") {
+			if !x.canProduction(project, "project.settings") {
 				forbidden(w)
 				return
 			}
@@ -863,7 +863,7 @@ func (a *Server) projectCronAPI(w http.ResponseWriter, r *http.Request, project 
 			fail(w, 405, "method not allowed")
 			return
 		}
-		if !x.can(project, "logs.view") {
+		if !x.canProduction(project, "logs.view") {
 			forbidden(w)
 			return
 		}
@@ -899,7 +899,7 @@ func (a *Server) projectCronAPI(w http.ResponseWriter, r *http.Request, project 
 			a.decorateCronJob(&job, names, time.Now().UTC())
 			reply(w, 200, job)
 		case "PATCH":
-			if !x.can(project, "project.settings") {
+			if !x.canProduction(project, "project.settings") {
 				forbidden(w)
 				return
 			}
@@ -955,7 +955,7 @@ func (a *Server) projectCronAPI(w http.ResponseWriter, r *http.Request, project 
 			a.audit(r.Context(), uid, "cron.update", job.Name, scopeProject, project.ID, map[string]any{"job_id": job.ID, "enabled": job.Enabled, "schedule": job.Schedule})
 			reply(w, 200, job)
 		case "DELETE":
-			if !x.can(project, "project.settings") {
+			if !x.canProduction(project, "project.settings") {
 				forbidden(w)
 				return
 			}
@@ -984,7 +984,7 @@ func (a *Server) projectCronAPI(w http.ResponseWriter, r *http.Request, project 
 			fail(w, 405, "method not allowed")
 			return
 		}
-		if !x.can(project, "deploy") && !x.can(project, "project.settings") {
+		if !x.productionAllows(project, "deploy") || !x.can(project, "deploy") && !x.canProduction(project, "project.settings") {
 			forbidden(w)
 			return
 		}

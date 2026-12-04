@@ -16,6 +16,14 @@ func (a *Server) saveProject(ctx context.Context, uid string, p Record, create, 
 		verb = "project.create"
 	}
 	err := a.store.Tx(func(tx *store.Tx) error {
+		var previous Record
+		if !create {
+			var err error
+			previous, err = tx.Get(p.ID)
+			if err != nil {
+				return err
+			}
+		}
 		if err := tx.Save(p); err != nil {
 			return err
 		}
@@ -23,7 +31,7 @@ func (a *Server) saveProject(ctx context.Context, uid string, p Record, create, 
 			if err := store.CreateProductionEnvironment(tx, p); err != nil {
 				return err
 			}
-		} else {
+		} else if previous.AutoDeploy != p.AutoDeploy {
 			if _, err := tx.Exec(`UPDATE environments SET auto_deploy=?,version=version+1
 				WHERE project_id=? AND production=1 AND state!='archived' AND auto_deploy!=?`,
 				p.AutoDeploy, p.ID, p.AutoDeploy); err != nil {

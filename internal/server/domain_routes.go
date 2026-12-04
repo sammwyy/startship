@@ -182,6 +182,9 @@ func (a *Server) saveEnvironmentRoute(ctx context.Context, tx *store.Tx, uid str
 	if err != nil || env.Kind != "persistent" {
 		return domainFailure(403, "routes require a persistent project environment")
 	}
+	if route.EnvironmentID != env.ID && !(env.Production && route.EnvironmentID == "") {
+		return domainFailure(400, "route container does not belong to the selected environment")
+	}
 	scope := activityScope{kind: scopeProject, id: env.ProjectID, workspace: env.WorkspaceID}
 	var previous string
 	err = tx.QueryRow("SELECT host FROM environment_routes WHERE id=? AND environment_id=?", route.ID, env.ID).Scan(&previous)

@@ -15,6 +15,7 @@ ARG VERSION=dev
 ARG COMMIT=dev
 RUN CGO_ENABLED=0 go build -ldflags "-X github.com/sammwyy/startship/internal/version.Version=${VERSION} -X github.com/sammwyy/startship/internal/version.Commit=${COMMIT}" -o /startshipd ./cmd/startshipd
 FROM docker:29-cli
+RUN docker compose version --short
 RUN apk add --no-cache git ca-certificates curl
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \

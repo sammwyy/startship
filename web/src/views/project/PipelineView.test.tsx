@@ -8,7 +8,11 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { PipelineTemplate, Project } from "../../services/types";
+import type {
+  PipelineTemplate,
+  Project,
+  ProjectStrategy,
+} from "../../services/types";
 import { PipelineView } from "./PipelineView";
 
 const state = vi.hoisted(() => ({
@@ -16,6 +20,7 @@ const state = vi.hoisted(() => ({
   refresh: vi.fn(),
   notify: vi.fn(),
   request: vi.fn(),
+  strategy: undefined as ProjectStrategy | undefined,
   unavailable: {} as Record<string, string>,
   project: {
     id: "p1",
@@ -213,6 +218,7 @@ describe("project pipeline", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.editable = true;
+    state.strategy = undefined;
     state.unavailable = {};
     state.project = {
       id: "p1",
@@ -243,6 +249,25 @@ describe("project pipeline", () => {
       expect.anything(),
       expect.anything(),
     );
+  });
+  it("shows the Compose validation file, service, and key", async () => {
+    const diagnostic =
+      'Compose file "compose.invalid.yaml": service web: "ports" is not supported by Startship';
+    state.strategy = {
+      kind: "compose",
+      version: 1,
+      config: { file: "compose.invalid.yaml" },
+    };
+    state.request.mockImplementation(async (path: string) => {
+      if (path === "projects/p1/strategy/compose/validate")
+        throw new Error(diagnostic);
+      return path === "pipeline/templates" ? templates : undefined;
+    });
+    show();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Validate Compose" }),
+    );
+    expect(await screen.findByText(diagnostic)).toBeInTheDocument();
   });
   it("fills stages from a template and saves only pipeline configuration", async () => {
     show();

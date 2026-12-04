@@ -137,7 +137,8 @@ func (a *Server) refreshLocked() error {
 		if projectID == "" {
 			projectID = app.Parent
 		}
-		if d.ReleaseID == "" || active.allows(d, projectID, "") {
+		if (app.BuildType != "compose" || app.Port > 0 && port == app.Port) &&
+			(d.ReleaseID == "" || active.allows(d, projectID, app.EnvironmentID)) {
 			targets = append(targets, Target{Route: r, Deployment: d, Port: port})
 		}
 		project, err := a.store.Get(projectID)
@@ -147,6 +148,9 @@ func (a *Server) refreshLocked() error {
 				ws = project.Parent
 			}
 			routeWorkspace[r.ID] = ws
+			if app.EnvironmentID != "" || app.BuildType == "compose" {
+				continue
+			}
 			for _, preview := range a.previews(projectID) {
 				if !project.Previews || project.PreviewNamespace == "" {
 					continue

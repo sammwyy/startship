@@ -11,7 +11,7 @@ import { Badge } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 
 export function DeploymentsView() {
-  const { project, releases, refresh } = useProject(),
+  const { project, releases, refresh, environment } = useProject(),
     { can } = useSession(),
     ui = useUI();
   const [params, setParams] = useSearchParams();
@@ -23,12 +23,34 @@ export function DeploymentsView() {
     "";
   const log = useLog(selected);
   const busy = busyRelease(releases[0]) || pending;
+  const blocked =
+    environment &&
+    (environment.kind === "preview" || environment.state !== "enabled");
+  const target =
+    environment &&
+    `projects/${project.id}/environments/${environment.id}/deployments`;
   async function deploy(redeploy = false) {
+    if (
+      redeploy &&
+      target &&
+      !window.confirm(
+        "Roll back this environment? Application files and images are reused, but volume data is not restored. Confirm that the application is compatible with the current data.",
+      )
+    )
+      return;
     setPending(true);
     try {
       await request(
-        `projects/${project.id}/${redeploy ? "redeploy" : "deploy"}`,
-        redeploy ? { deployment_id: selected } : { no_cache: noCache },
+        target
+          ? redeploy
+            ? `${target}/${selected}/rollback`
+            : target
+          : `projects/${project.id}/${redeploy ? "redeploy" : "deploy"}`,
+        redeploy
+          ? target
+            ? { confirm_compatibility: true }
+            : { deployment_id: selected }
+          : { no_cache: noCache },
       );
       setParams({}, { replace: true });
       await refresh();
@@ -50,7 +72,7 @@ export function DeploymentsView() {
               <input
                 type="checkbox"
                 checked={noCache}
-                disabled={busy || !can("deploy", project)}
+                disabled={busy || blocked || !can("deploy", project)}
                 onChange={(e) => setNoCache(e.target.checked)}
               />
               Build without cache
@@ -58,17 +80,23 @@ export function DeploymentsView() {
             {!releases.find((r) => r.id === selected)?.preview_id && (
               <button
                 disabled={
-                  busy || !log.data?.redeployable || !can("deploy", project)
+                  busy ||
+                  blocked ||
+                  !log.data?.redeployable ||
+                  !can("deploy", project)
                 }
                 onClick={() => ui.run(() => deploy(true))}
               >
-                Redeploy selected
+                {target ? "Roll back selected" : "Redeploy selected"}
               </button>
             )}
             <button
               className="primary"
               disabled={
-                busy || !hasProjectSource(project) || !can("deploy", project)
+                busy ||
+                blocked ||
+                !hasProjectSource(project) ||
+                !can("deploy", project)
               }
               onClick={() => ui.run(() => deploy())}
             >

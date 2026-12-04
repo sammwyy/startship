@@ -163,6 +163,43 @@ func TestDomainDelegationAndExclusiveClaims(t *testing.T) {
 	route(f.project, f.bob, host, "/", 200)
 }
 
+func TestPersistentEnvironmentDomainClaim(t *testing.T) {
+	f := newRBACFixture(t)
+	project := "projects/" + f.project.ID
+	call := func(method, path, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return accountRequest(t, f.h, method, path, body, f.alice, status)
+	}
+	env := decodeBody[environmentRead](t, call("POST", project+"/environments", `{"name":"Staging"}`, 200).Body.Bytes())
+	for _, app := range []Record{
+		{ID: "production-web", Kind: "apps", Owner: f.project.Owner, Parent: f.project.ID, ProjectID: f.project.ID},
+		{ID: "staging-web", Kind: "apps", Owner: f.project.Owner, Parent: f.project.ID, ProjectID: f.project.ID, EnvironmentID: env.ID, BuildType: "compose", Port: 8080},
+	} {
+		if err := f.a.store.Save(app); err != nil {
+			t.Fatal(err)
+		}
+	}
+	domains := "workspaces/" + f.workspace.ID + "/domains"
+	domain := decodeBody[WorkspaceDomain](t, call("POST", domains, `{"name":"example.com","subdomains":true}`, 201).Body.Bytes())
+	target := project + "/environments/" + env.ID
+	body := `{"container_id":"staging-web","host":"staging.example.com"}`
+	call("POST", target+"/routes", body, 403)
+	call("POST", domains+"/"+domain.ID+"/grants", fmt.Sprintf(`{"project_id":%q,"environment_id":%q,"coverage":"descendants","pattern_kind":"host","pattern":"staging.example.com"}`, f.project.ID, env.ID), 201)
+	if result := call("GET", target+"/eligible-domains", "", 200); !strings.Contains(result.Body.String(), "staging.example.com") {
+		t.Fatal(result.Body.String())
+	}
+	if result := call("GET", project+"/eligible-domains", "", 200); strings.Contains(result.Body.String(), "staging.example.com") {
+		t.Fatal(result.Body.String())
+	}
+	call("POST", target+"/routes", `{"container_id":"production-web","host":"staging.example.com"}`, 400)
+	call("POST", target+"/routes", `{"container_id":"staging-web","host":"staging.example.com","port":9090}`, 400)
+	route := decodeBody[Record](t, call("POST", target+"/routes", body, 200).Body.Bytes())
+	if route.EnvironmentID != env.ID || !f.a.committedEnvironmentRoute(route) {
+		t.Fatalf("route was not claimed by Staging: %+v", route)
+	}
+	call("PATCH", "routes/"+route.ID, `{"container_id":"production-web"}`, 400)
+}
+
 func TestDomainPolicyMutationRacesRouteCreation(t *testing.T) {
 	f := newRBACFixture(t)
 	domain := seedCoverage(t, f.a, f.workspace.ID, "race.example", false)

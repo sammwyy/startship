@@ -17,6 +17,7 @@ import (
 	"github.com/sammwyy/startship/internal/recipes"
 	"github.com/sammwyy/startship/internal/router"
 	"github.com/sammwyy/startship/internal/routing"
+	"github.com/sammwyy/startship/internal/store"
 	"github.com/sammwyy/startship/registry"
 	"golang.org/x/crypto/bcrypt"
 	"io"
@@ -26,8 +27,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/sammwyy/startship/internal/store"
 )
 
 type Server struct {
@@ -93,6 +92,12 @@ func publicRecord(v Record) apiRecord {
 	hasToken := v.GitToken != ""
 	v.GitToken = ""
 	v.SourceArchiveID = ""
+	v.BuildEnv = nil
+	v.EnvironmentSecrets, v.EnvironmentBindings = nil, nil
+	v.EnvironmentTarget = ""
+	if v.Kind != "projects" && v.Kind != "apps" {
+		v.Env = nil
+	}
 	if v.Kind == "apps" {
 		v.GitURL, v.Branch = "", ""
 	}
@@ -433,7 +438,7 @@ func (a *Server) api() http.Handler {
 					routeEnvironment = p[4]
 				}
 				if eligible || p[5] == "eligible-domains" {
-					if !x.can(project, "domains.manage") {
+					if !x.can(project, "domains.manage") || !x.environmentAllows(a.store.DB, project, routeEnvironment, "domains.manage") {
 						forbidden(w)
 					} else if r.Method != "GET" || scoped && len(p) != 6 {
 						fail(w, 405, "method not allowed")
@@ -488,6 +493,10 @@ func (a *Server) api() http.Handler {
 			a.projectEnvironmentsAPI(w, r, x, old, p[4:])
 			return
 		}
+		if kind == "projects" && len(p) >= 4 && p[3] == "strategy" {
+			a.projectStrategyAPI(w, r, x, old, p[4:])
+			return
+		}
 		if kind == "projects" && len(p) >= 4 && p[3] == "previews" {
 			if r.Method == "GET" && len(p) == 4 {
 				if !x.can(old, "project.view") {
@@ -496,7 +505,9 @@ func (a *Server) api() http.Handler {
 				}
 				items := []apiRecord{}
 				for _, preview := range a.previews(old.ID) {
-					items = append(items, x.publicRecord(preview))
+					if x.visible(preview) {
+						items = append(items, x.publicRecord(preview))
+					}
 				}
 				reply(w, 200, items)
 				return
@@ -523,10 +534,18 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		if len(p) == 4 && kind == "projects" && p[3] == "uptime" {
+			if !x.productionAllows(old, "project.view") {
+				forbidden(w)
+				return
+			}
 			a.projectUptime(w, r, old)
 			return
 		}
 		if kind == "projects" && len(p) >= 4 && p[3] == "cron" {
+			if !x.productionAllows(old, "project.view") {
+				forbidden(w)
+				return
+			}
 			a.projectCronAPI(w, r, old, x, uid, p[4:])
 			return
 		}
@@ -539,7 +558,7 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		if len(p) == 4 && kind == "projects" && p[3] == "traffic" {
-			if !x.can(old, "traffic.view") {
+			if !x.can(old, "traffic.view") || !x.productionAllows(old, "traffic.view") {
 				forbidden(w)
 				return
 			}
@@ -547,7 +566,7 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		if len(p) == 4 && kind == "projects" && (p[3] == "sleep" || p[3] == "wake") && r.Method == "POST" {
-			if !x.can(old, "deploy") {
+			if !x.can(old, "deploy") || !x.productionAllows(old, "deploy") {
 				forbidden(w)
 				return
 			}
@@ -576,6 +595,10 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		if len(p) == 4 && kind == "projects" && (p[3] == "deploy" || p[3] == "redeploy") && r.Method == "POST" {
+			if !x.productionAllows(old, "deploy") {
+				forbidden(w)
+				return
+			}
 			a.projectDeployAPI(w, r, old, uid, p[3])
 			return
 		}
@@ -1009,6 +1032,19 @@ func (a *Server) api() http.Handler {
 				fail(w, 400, "invalid route")
 				return
 			}
+			if app.BuildType == "compose" && (app.Port == 0 || v.Port != 0 && v.Port != app.Port) {
+				fail(w, 400, "routes must use the configured Compose ingress service and port")
+				return
+			}
+			v.EnvironmentID = app.EnvironmentID
+			if old.ID != "" && old.EnvironmentID != v.EnvironmentID {
+				fail(w, 400, "a route cannot move between environments")
+				return
+			}
+			if !x.recordEnvironmentAllows(app, v.ProjectID, "domains.manage") {
+				forbidden(w)
+				return
+			}
 		}
 		if kind != "workspaces" {
 			parent, e := a.store.Get(v.Parent)
@@ -1022,6 +1058,10 @@ func (a *Server) api() http.Handler {
 			}
 			create := map[string]string{"projects": "projects.create", "apps": "project.settings", "routes": "domains.manage"}[kind]
 			if old.ID == "" && !x.can(parent, create) {
+				forbidden(w)
+				return
+			}
+			if kind == "apps" && !x.recordEnvironmentAllows(v, parent.ID, "project.settings") {
 				forbidden(w)
 				return
 			}
@@ -1039,7 +1079,11 @@ func (a *Server) api() http.Handler {
 		if kind == "routes" {
 			save = func(route Record) error {
 				return a.store.Tx(func(tx *store.Tx) error {
-					return a.saveEnvironmentRoute(r.Context(), tx, uid, route, routeEnvironment)
+					environment := routeEnvironment
+					if environment == "" {
+						environment = route.EnvironmentID
+					}
+					return a.saveEnvironmentRoute(r.Context(), tx, uid, route, environment)
 				})
 			}
 		}
@@ -1137,7 +1181,47 @@ func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind str
 	if kind == "pull_request" && event.Action == "closed" {
 		branch, remove = event.PullRequest.Head.Ref, true
 	}
-	if project.Previews && branch != "" && branch != project.Branch && (kind == "push" && strings.HasPrefix(event.Ref, "refs/heads/") || (kind == "pull_request" || kind == "delete") && remove) {
+	productionBranch, productionEnabled := project.Branch, true
+	var matching []store.Environment
+	err := a.store.Tx(func(tx *store.Tx) error {
+		envs, err := tx.EnvironmentsForProject(project.ID)
+		if err != nil {
+			return err
+		}
+		for _, env := range envs {
+			ref := project.Branch
+			if env.SourceRef != nil {
+				ref = *env.SourceRef
+			}
+			if env.Production {
+				productionBranch, productionEnabled = ref, env.State == "enabled" && env.RefKind != "tag"
+			}
+			if !env.Production && env.Kind == "persistent" && env.RefKind != "tag" && env.State == "enabled" && env.AutoDeploy && ref == branch {
+				matching = append(matching, env)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 500, map[string]string{"error": "could not read deployment environments"}
+	}
+	isPush := kind == "push" && !remove && strings.HasPrefix(event.Ref, "refs/heads/")
+	if isPush && len(matching) > 0 {
+		releases := []apiRecord{}
+		if productionEnabled && project.AutoDeploy && productionBranch == branch {
+			matching = append(matching, store.Environment{})
+		}
+		for _, env := range matching {
+			release, err := a.enqueueProjectWith(ctx, project, Record{EnvironmentID: env.ID, Commit: event.After},
+				projectDispatch{trigger: "webhook", delivery: delivery})
+			if err != nil {
+				return 409, map[string]string{"error": err.Error()}
+			}
+			releases = append(releases, publicRecord(release))
+		}
+		return 202, map[string]any{"deployments": releases}
+	}
+	if project.Previews && branch != "" && branch != productionBranch && (kind == "push" && strings.HasPrefix(event.Ref, "refs/heads/") || (kind == "pull_request" || kind == "delete") && remove) {
 		if remove {
 			for _, preview := range a.previews(project.ID) {
 				if preview.Branch == branch {
@@ -1163,7 +1247,7 @@ func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind str
 			return 202, publicRecord(d)
 		}
 	}
-	if kind != "push" || event.Deleted || event.Ref != "refs/heads/"+project.Branch || !project.AutoDeploy {
+	if !isPush || branch != productionBranch || !productionEnabled || !project.AutoDeploy {
 		return 200, map[string]bool{"ignored": true}
 	}
 	d, err := a.enqueueProjectWith(ctx, project, Record{Commit: event.After},

@@ -161,6 +161,8 @@ func TestWorkspaceGitHubIntegrationLifecycle(t *testing.T) {
 		t.Fatalf("%+v", list.Integrations)
 	}
 	integ := list.Integrations[0]
+	staging := decodeBody[environmentRead](t, accountRequest(t, f.h, "POST", "projects/"+f.project.ID+"/environments",
+		`{"name":"Staging","ref_kind":"branch","source_ref":"trunk","auto_deploy":true}`, f.alice, 200).Body.Bytes())
 
 	rootWS := f.a.store.List("workspaces", f.rootID)[0].ID
 	if _, w = connectGitHub(t, f, rootWS, f.root); w.Code != 400 || !strings.Contains(w.Body.String(), "another workspace") {
@@ -202,6 +204,8 @@ func TestWorkspaceGitHubIntegrationLifecycle(t *testing.T) {
 	}
 	queue := make(chan string, 4)
 	f.a.queues["project:"+p.ID] = queue
+	stagingQueue := make(chan string, 4)
+	f.a.queues["project:"+p.ID+":"+staging.ID] = stagingQueue
 	sha := strings.Repeat("ab", 20)
 	push := `{"ref":"refs/heads/trunk","after":"` + sha + `","repository":{"id":30,"full_name":"my-org/renamed"},"installation":{"id":20},"head_commit":{"message":"ship"},"sender":{"login":"octo"}}`
 	secret := "fixture-webhook-secret"
@@ -230,7 +234,15 @@ func TestWorkspaceGitHubIntegrationLifecycle(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("push did not queue a deployment")
 	}
-	if len(queue) != 0 {
+	select {
+	case id := <-stagingQueue:
+		if d, _ := f.a.store.Get(id); d.Commit != sha || d.EnvironmentID != staging.ID || d.GitHub == nil {
+			t.Fatalf("Staging deployment did not preserve its target and signed GitHub source: commit=%q environment=%q hasGitHub=%t", d.Commit, d.EnvironmentID, d.GitHub != nil)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("push did not queue a Staging deployment")
+	}
+	if len(queue) != 0 || len(stagingQueue) != 0 {
 		t.Fatal("unbound installation or duplicate routed a deploy")
 	}
 	if p, _ = f.a.store.Get(project.ID); p.GitHub.Repository != "my-org/renamed" {

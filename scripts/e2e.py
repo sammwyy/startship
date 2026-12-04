@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from urllib.parse import urlencode, urlsplit
 
@@ -35,6 +36,16 @@ client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.coo
 def request(path, body=None, method=None):
     req = urllib.request.Request(api + path, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Content-Type": "application/json"}, method=method)
+    try:
+        with client.open(req, timeout=10) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as err:
+        if err.code != 401 or path in ("login", "refresh"):
+            raise
+        err.close()
+    refresh = urllib.request.Request(api + "refresh", method="POST")
+    with client.open(refresh, timeout=10):
+        pass
     with client.open(req, timeout=10) as response:
         return json.load(response)
 

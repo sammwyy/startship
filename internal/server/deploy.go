@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/sammwyy/startship/internal/pipeline"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,6 +26,7 @@ type logWriter struct {
 	id     string
 	group  string
 	secret string
+	values map[string]string
 	mu     sync.Mutex
 }
 
@@ -49,6 +51,7 @@ func (l *logWriter) Write(b []byte) (int, error) {
 	if l.secret != "" {
 		s = strings.ReplaceAll(s, l.secret, "[REDACTED]")
 	}
+	s = redactRuntimeValues(s, l.values)
 	end := 0
 	appendLog := func(r *Record) { r.Log += s; end = len(r.Log) }
 	e := l.a.store.Update(l.id, appendLog)
@@ -62,6 +65,15 @@ func (l *logWriter) Write(b []byte) (int, error) {
 		}
 	}
 	return len(b), e
+}
+
+func redactRuntimeValues(s string, values map[string]string) string {
+	for _, value := range values {
+		if value != "" {
+			s = strings.ReplaceAll(s, value, "[REDACTED]")
+		}
+	}
+	return s
 }
 func command(dir string, out io.Writer, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
@@ -210,7 +222,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 		if e = releaseAvailable(d); e != nil {
 			return
 		}
-		network := "startship-" + app.ProjectID
+		network := projectRuntimeNetwork(app)
 		if e = ensureNetwork(network, logger); e != nil {
 			return
 		}
@@ -237,7 +249,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 	if source.GitHub != nil && checkout == "" {
 		source.Commit = app.Commit
 	}
-	network := "startship-" + app.ProjectID
+	network := projectRuntimeNetwork(app)
 	if e = ensureNetwork(network, logger); e != nil {
 		return
 	}
@@ -322,7 +334,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 		if generated {
 			target = "build"
 		}
-		if e = buildImage(root, logger, app.ProjectID, image, imageBuild{Dockerfile: dockerPath, NoCache: d.NoCache, Target: target}); e != nil {
+		if e = buildImage(root, logger, app.ProjectID, image, imageBuild{Dockerfile: dockerPath, NoCache: d.NoCache, Target: target, Args: app.BuildEnv}); e != nil {
 			return
 		}
 		a.store.Update(id, func(r *Record) { r.Image = image })
@@ -333,7 +345,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 			return
 		}
 		if generated {
-			if e = buildImage(root, logger, app.ProjectID, image, imageBuild{Dockerfile: dockerPath, Target: "test"}); e != nil {
+			if e = buildImage(root, logger, app.ProjectID, image, imageBuild{Dockerfile: dockerPath, Target: "test", Args: app.BuildEnv}); e != nil {
 				return
 			}
 		}
@@ -357,7 +369,10 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) (e erro
 		if e = command("", logger, "docker", args...); e != nil {
 			return
 		}
-		if e = a.joinWorkload(workload{Container: testContainer, Preview: true}, a.endpointJoins(Endpoint{"project", app.ProjectID})); e != nil {
+		if app.EnvironmentID == "" && app.PreviewID == "" {
+			e = a.joinWorkload(workload{Container: testContainer, Preview: true}, a.endpointJoins(Endpoint{"project", app.ProjectID}))
+		}
+		if e != nil {
 			command("", nil, "docker", "rm", "-f", testContainer)
 			return
 		}
@@ -461,6 +476,18 @@ func releaseAvailable(d Record) error {
 }
 
 func (a *Server) startRelease(app Record, id, image, network string, logger io.Writer) (e error) {
+	values, joins, err := a.environmentRuntime(app)
+	if err != nil {
+		return err
+	}
+	if log, ok := logger.(*logWriter); ok {
+		log.values = values
+	}
+	app.Env = maps.Clone(app.Env)
+	if app.Env == nil {
+		app.Env = map[string]string{}
+	}
+	maps.Copy(app.Env, values)
 	if e = a.status(id, "starting"); e != nil {
 		return
 	}
@@ -485,8 +512,12 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 			return
 		}
 	}
-	d, _ := a.store.Get(id)
-	if e = a.joinWorkload(a.projectWorkload(app.ProjectID, app.ID, container, d.PreviewID != ""), a.endpointJoins(Endpoint{"project", app.ProjectID})); e != nil {
+	if app.EnvironmentID == "" && app.PreviewID == "" {
+		if e = a.joinWorkload(a.projectWorkload(app.ProjectID, app.ID, container, false), a.endpointJoins(Endpoint{"project", app.ProjectID})); e != nil {
+			return
+		}
+	}
+	if e = a.joinWorkload(workload{Container: container}, joins); e != nil {
 		return
 	}
 	if e = command("", logger, "docker", "start", container); e != nil {
@@ -502,6 +533,16 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 	}
 	a.store.Update(id, func(r *Record) { r.Container = container; r.IP = ip })
 	return a.activate(app, id)
+}
+
+func projectRuntimeNetwork(app Record) string {
+	if app.EnvironmentID != "" {
+		return "startship-env-" + app.EnvironmentID
+	}
+	if app.PreviewID != "" {
+		return "startship-env-" + app.PreviewID
+	}
+	return "startship-" + app.ProjectID
 }
 
 func readinessDisabled(app Record) bool {
@@ -713,7 +754,7 @@ func (a *Server) restore() {
 					continue
 				}
 			}
-			if p, err := a.store.Get(d.ProjectID); d.PreviewID == "" && err == nil && p.Sleeping {
+			if p, err := a.store.Get(d.ProjectID); d.PreviewID == "" && d.EnvironmentID == "" && err == nil && p.Sleeping {
 				continue
 			}
 			if d.Container != "" {

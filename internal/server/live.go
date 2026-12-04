@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/sammwyy/startship/internal/compose"
 	"github.com/sammwyy/startship/internal/config"
+	"github.com/sammwyy/startship/internal/store"
 	"github.com/sammwyy/startship/internal/version"
 )
 
@@ -140,7 +142,7 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 	x := a.access(uid)
 	id, kind, perm := "", "", ""
 	switch s.Topic {
-	case "project", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
+	case "project", "environments", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
 		id, kind = s.ProjectID, "projects"
 		if s.Topic == "cron_run_log" {
 			if s.RunID == "" {
@@ -206,6 +208,11 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 	if !x.visible(r) || perm != "" && !x.can(r, perm) {
 		return x, r, "forbidden"
 	}
+	if s.Topic == "traffic" && !x.productionAllows(r, "traffic.view") ||
+		(s.Topic == "uptime" || s.Topic == "cron") && !x.productionAllows(r, "project.view") ||
+		s.Topic == "cron_run_log" && !x.productionAllows(r, "logs.view") {
+		return x, r, "forbidden"
+	}
 	return x, r, ""
 }
 func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map[string]apiRecord, Record, string) {
@@ -227,6 +234,24 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		return out
 	}
 	switch s.Topic {
+	case "environments":
+		views := []environmentRead{}
+		err := a.store.Tx(func(tx *store.Tx) error {
+			envs, err := tx.EnvironmentsForProject(r.ID)
+			if err != nil {
+				return err
+			}
+			for _, env := range envs {
+				if x.environmentAllows(tx, r, env.ID, "project.view") {
+					views = append(views, readEnvironment(env))
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, nil, r, "environments unavailable"
+		}
+		return views, nil, r, ""
 	case "domain_grants":
 		data, err := a.workspaceDomains(r, x, true)
 		if err != nil {
@@ -405,7 +430,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 		defer stop()
 		return conn.Write(writeCtx, websocket.MessageText, b) == nil
 	}
-	if !send(map[string]any{"type": "ready", "user_id": uid, "version": version.Version, "commit": version.Commit, "unavailable_engines": unavailableEngines()}) {
+	if !send(map[string]any{"type": "ready", "user_id": uid, "version": version.Version, "commit": version.Commit, "unavailable_engines": unavailableEngines(), "compose": compose.Probe(ctx)}) {
 		return
 	}
 	input := make(chan liveSub, 16)
@@ -461,6 +486,9 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 		s.active = r.Active
 		d, e := a.store.Get(r.Active)
 		if e != nil || d.Container == "" || d.StaticDir != "" {
+			return
+		}
+		if a.protectedRuntimeLogs(d) {
 			return
 		}
 		go func() {
@@ -577,6 +605,10 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				isReleaseLog := s.Topic == "release_log" && s.ReleaseID == event.id
 				isCronLog := s.Topic == "cron_run_log" && "cron_run:"+s.RunID == event.id
 				if isReleaseLog || isCronLog || (s.Topic == "container_log" && s == event.subscription && s.active == event.active) {
+					if _, _, why := a.liveAccess(uid, s); why != "" {
+						drop(s, why)
+						continue
+					}
 					if (isReleaseLog || isCronLog) && event.end <= s.logEnd {
 						continue
 					}
@@ -631,6 +663,8 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				switch s.Topic {
 				case "system_dashboard", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog":
 					key = s.Topic
+				case "environments":
+					key = "environments:" + s.ProjectID
 				case "uptime":
 					key = "uptime:" + s.ProjectID
 				case "cron":
@@ -642,6 +676,12 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				}
 				_, relevant := pending[key]
 				for _, e := range pending {
+					if e.record.Kind == "projects" && (s.Topic == "release_log" || s.Topic == "container_log") {
+						if _, _, why := a.liveAccess(uid, s); why != "" {
+							drop(s, why)
+							break
+						}
+					}
 					if s.relevant(e.record) || s.Topic == "status_page" && e.deleted && e.record.Kind == "projects" && e.record.WorkspaceID == s.WorkspaceID {
 						relevant = true
 						break

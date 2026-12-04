@@ -42,13 +42,16 @@ function eligibleOptions(entries: EligibleDomain[]): WorkspaceDomain[] {
 }
 
 export function DomainsView() {
-  const { project, containers, routes, refresh } = useProject(),
+  const { project, environment, containers, routes, refresh } = useProject(),
     { user, can } = useSession(),
     ui = useUI();
-  const [editor, setEditor] = useState<{
+  const [editState, setEditor] = useState<{
     route?: DomainRoute;
     domains: WorkspaceDomain[];
+    environmentId?: string;
   }>();
+  const editor =
+    editState?.environmentId === environment?.id ? editState : undefined;
   const [loading, setLoading] = useState(false);
   const { workspace } = useDashboard();
   const certificateAccess =
@@ -63,13 +66,21 @@ export function DomainsView() {
       });
   }, [certificates.data, client, project.id]);
   const editable = can("domains.manage", project);
+  const targetPath = environment
+    ? `projects/${project.id}/environments/${environment.id}`
+    : `projects/${project.id}`;
+  const routesPath = environment ? `${targetPath}/routes` : "routes";
   async function edit(route?: DomainRoute) {
     setLoading(true);
     try {
       const entries = await request<EligibleDomain[]>(
-        `projects/${project.id}/eligible-domains`,
+        `${targetPath}/eligible-domains`,
       );
-      setEditor({ route, domains: eligibleOptions(entries) });
+      setEditor({
+        route,
+        domains: eligibleOptions(entries),
+        environmentId: environment?.id,
+      });
     } finally {
       setLoading(false);
     }
@@ -81,7 +92,13 @@ export function DomainsView() {
         actions={
           <button
             className="primary"
-            disabled={!editable || !containers.length || loading || !!editor}
+            disabled={
+              !editable ||
+              environment?.kind === "preview" ||
+              !containers.length ||
+              loading ||
+              !!editor
+            }
             onClick={() => ui.run(() => edit())}
           >
             <Icon name="plus" />
@@ -115,7 +132,7 @@ export function DomainsView() {
             onCancel={() => setEditor(undefined)}
             onSave={async (data) => {
               await request(
-                `routes${editor.route ? `/${editor.route.id}` : ""}`,
+                `${routesPath}${editor.route ? `/${editor.route.id}` : ""}`,
                 { ...data, project_id: project.id },
                 editor.route ? "PATCH" : "POST",
               );
@@ -195,7 +212,7 @@ export function DomainsView() {
                         description: `Disconnect ${route.host}${route.path_prefix}? The container will keep running.`,
                         submit: "Disconnect",
                         onSubmit: async () => {
-                          await remove(`routes/${route.id}`);
+                          await remove(`${routesPath}/${route.id}`);
                           if (editor?.route?.id === route.id)
                             setEditor(undefined);
                           await refresh();

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -163,12 +164,15 @@ func (a *Server) enqueueProjectWith(ctx context.Context, p Record, next Record, 
 	if next.Branch == "" && next.SourceArchiveID == "" {
 		next.Branch = "main"
 	}
-	if err := a.persistProjectIntent(ctx, next, dispatch); err != nil {
+	if err := a.persistProjectIntent(ctx, &next, dispatch); err != nil {
 		return next, err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	key := "project:" + p.ID
+	if next.EnvironmentID != "" {
+		key += ":" + next.EnvironmentID
+	}
 	q := a.queues[key]
 	if q == nil {
 		q = make(chan string, 100)
@@ -198,6 +202,10 @@ func (a *Server) buildProject(id string) {
 		return
 	}
 	defer a.releaseProjectLock(intent)
+	if len(job.ComposeConfig) > 0 {
+		a.buildComposeProject(job, intent)
+		return
+	}
 	p := job
 	p.ID, p.Kind = job.ProjectID, "projects"
 	logger := &logWriter{a: a, id: id, secret: job.GitToken}
@@ -222,7 +230,7 @@ func (a *Server) buildProject(id string) {
 			a.store.Update(revision, func(r *Record) { r.Status = "failed" })
 		}
 		now := time.Now().UTC()
-		if updateErr := a.failProjectIntent(job, code); updateErr == nil && job.PreviewID == "" && project.ID != "" {
+		if updateErr := a.failProjectIntent(job, code); updateErr == nil && job.PreviewID == "" && job.EnvironmentID == "" && project.ID != "" {
 			go a.dispatchNotification(project, deployFailed, now)
 		}
 		if job.PreviewID != "" {
@@ -310,13 +318,15 @@ func (a *Server) buildProject(id string) {
 			c.Name = filepath.ToSlash(candidate.RootDir)
 		}
 		for _, old := range existing {
-			if old.ProjectID == p.ID && filepath.Clean(old.RootDir) == filepath.Clean(candidate.RootDir) {
+			if old.ProjectID == p.ID && old.EnvironmentID == job.EnvironmentID && filepath.Clean(old.RootDir) == filepath.Clean(candidate.RootDir) {
 				c.ID, c.Created = old.ID, old.Created
 				break
 			}
 		}
 		c.RootDir, c.BuildType, c.Port, c.Env, c.TestCommand = candidate.RootDir, candidate.BuildType, candidate.Port, maps.Clone(p.Env), p.TestCommand
 		c.Pipeline = candidate.Pipeline
+		c.EnvironmentID, c.BuildEnv, c.EnvironmentLimits = job.EnvironmentID, job.BuildEnv, job.EnvironmentLimits
+		c.PreviewID = job.PreviewID
 		c.ReleaseID = id
 		if _, e := a.store.Get(c.ID); e != nil && job.PreviewID == "" {
 			if err = a.store.Save(c); err != nil {
@@ -326,6 +336,7 @@ func (a *Server) buildProject(id string) {
 		d := Record{ID: randomID(), Kind: "deployments", Owner: p.Owner, Parent: c.ID, AppID: c.ID, ProjectID: p.ID, ReleaseID: id, Status: "queued", Created: time.Now().UTC(), RootDir: c.RootDir, BuildType: c.BuildType, Port: c.Port, Name: c.Name, NoCache: job.NoCache}
 		d.Pipeline = c.Pipeline
 		d.PreviewID = job.PreviewID
+		d.EnvironmentID = job.EnvironmentID
 		if job.RedeployOf != "" {
 			source := artifacts[i]
 			d.RedeployOf, d.Image, d.StaticDir, d.Commit = source.ID, source.Image, source.StaticDir, source.Commit
@@ -342,6 +353,7 @@ func (a *Server) buildProject(id string) {
 		containers = append(containers, c)
 		a.store.Update(id, func(r *Record) { r.ContainerReleases = append([]string(nil), revisions...) })
 		fmt.Fprintf(logger, "\n--- Container %s · %s · :%d ---\n", c.Name, c.BuildType, c.Port)
+		c.EnvironmentTarget, c.EnvironmentSecrets, c.EnvironmentBindings = job.EnvironmentTarget, job.EnvironmentSecrets, job.EnvironmentBindings
 		if err = a.buildContainer(c, d.ID, checkout, commit); err != nil {
 			if errors.Is(err, errUnhealthy) {
 				code = "unhealthy"
@@ -395,7 +407,7 @@ func (a *Server) buildProject(id string) {
 		} else {
 			fmt.Fprintln(logger, "Project deployment healthy; all containers switched together")
 		}
-		if job.PreviewID == "" {
+		if job.PreviewID == "" && job.EnvironmentID == "" {
 			go a.dispatchNotification(project, deploySucceeded, time.Now().UTC())
 		}
 	}
@@ -406,6 +418,7 @@ func (a *Server) activateProject(projectID, releaseID string, containers []Recor
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	var retired []Record
+	currentRuntimes := map[string]bool{}
 	err := a.store.Tx(func(tx *store.Tx) error {
 		p, err := tx.Get(projectID)
 		if err != nil {
@@ -431,6 +444,7 @@ func (a *Server) activateProject(projectID, releaseID string, containers []Recor
 				return fmt.Errorf("container is not ready")
 			}
 			d.Status, d.Finished, c.Active = "running", &now, d.ID
+			currentRuntimes[d.Container] = true
 			changes = append(changes, c, d)
 		}
 		apps, err := tx.List("apps", p.Owner)
@@ -438,7 +452,7 @@ func (a *Server) activateProject(projectID, releaseID string, containers []Recor
 			return err
 		}
 		for _, old := range apps {
-			if old.ProjectID != projectID {
+			if old.ProjectID != projectID || old.EnvironmentID != job.EnvironmentID {
 				continue
 			}
 			if old.Active != "" {
@@ -454,19 +468,29 @@ func (a *Server) activateProject(projectID, releaseID string, containers []Recor
 				changes = append(changes, old)
 			}
 		}
-		if p.Active != "" {
-			previous, e := tx.Get(p.Active)
+		previousID := p.Active
+		if job.EnvironmentID != "" {
+			active, err := tx.ActiveDeployment(job.EnvironmentID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			previousID = active.ID
+		}
+		if previousID != "" {
+			previous, e := tx.Get(previousID)
 			if e == nil && previous.Kind == "releases" {
 				previous.Status = "superseded"
 				changes = append(changes, previous)
 			}
 		}
-		p.Active, job.Status, job.Finished = releaseID, "running", &now
-		p.Sleeping = false
-		p.UptimeSince = now.UnixMilli()
-		changes = append(changes, p, job)
-		if err = closeUptimeIncident(tx, p.ID, p.UptimeSince); err != nil {
-			return err
+		job.Status, job.Finished = "running", &now
+		changes = append(changes, job)
+		if job.EnvironmentID == "" {
+			p.Active, p.Sleeping, p.UptimeSince = releaseID, false, now.UnixMilli()
+			changes = append(changes, p)
+			if err = closeUptimeIncident(tx, p.ID, p.UptimeSince); err != nil {
+				return err
+			}
 		}
 		for _, record := range changes {
 			if err = tx.Save(record); err != nil {
@@ -482,7 +506,7 @@ func (a *Server) activateProject(projectID, releaseID string, containers []Recor
 	a.projectActivity(projectID)
 	a.refresh()
 	for _, d := range retired {
-		if d.Container != "" {
+		if d.Container != "" && !currentRuntimes[d.Container] {
 			command("", nil, "docker", "rm", "-f", d.Container)
 		}
 	}
@@ -509,8 +533,8 @@ func (a *Server) projectDeployAPI(w http.ResponseWriter, r *http.Request, p Reco
 			fail(w, 404, "project release not found")
 			return
 		}
-		if source.PreviewID != "" {
-			fail(w, 409, "preview releases cannot be redeployed")
+		if source.PreviewID != "" || source.EnvironmentID != "" {
+			fail(w, 409, "use the release's environment to redeploy it")
 			return
 		}
 		if source.Status != "running" && source.Status != "superseded" {
@@ -558,8 +582,24 @@ func (a *Server) containerLogText(parent context.Context, c Record) (string, err
 	if d.Container == "" {
 		return "No runtime output available.", nil
 	}
+	if r, err := a.store.Get(d.ReleaseID); err == nil && len(r.EnvironmentBindings) != 0 {
+		return "Runtime logs are unavailable for deployments using shared service credentials.", nil
+	}
 	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, "docker", "logs", "--tail", "200", d.Container).CombinedOutput()
-	return string(output), err
+	text := string(output)
+	if release, releaseErr := a.store.Get(d.ReleaseID); releaseErr == nil && len(release.EnvironmentSecrets) > 0 {
+		secrets, secretErr := a.runtimeEnvironmentSecrets(release)
+		if secretErr != nil {
+			return "Logs are unavailable because a runtime secret cannot be redacted.", nil
+		}
+		text = redactRuntimeValues(text, secrets)
+	}
+	return text, err
+}
+
+func (a *Server) protectedRuntimeLogs(d Record) bool {
+	r, err := a.store.Get(d.ReleaseID)
+	return err == nil && (len(r.EnvironmentSecrets) != 0 || len(r.EnvironmentBindings) != 0)
 }

@@ -29,6 +29,8 @@ import type {
   GitHubIntegrations,
   GitHubIntegration,
   GitHubRepository,
+  DeploymentEnvironment,
+  ProjectStrategy,
 } from "./types";
 
 function resource<T>(path: string) {
@@ -38,6 +40,10 @@ function resource<T>(path: string) {
   });
 }
 export const queries = {
+  environments: (id: string) =>
+    resource<DeploymentEnvironment[]>(`projects/${id}/environments`),
+  strategy: (id: string) =>
+    resource<ProjectStrategy>(`projects/${id}/strategy`),
   githubApp: () => resource<GitHubAppSettings>("system/github-app"),
   integrations: (workspace: string) =>
     resource<GitHubIntegrations>(`workspaces/${workspace}/integrations`),
