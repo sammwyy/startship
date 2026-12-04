@@ -402,10 +402,17 @@ const usage = `startship [--json] COMMAND
                                  TARGET: volume:ID, container:ID, app:WS/ID/CONTAINER
   exec TARGET [-- COMMAND ARGS...]   TARGET: container:ID, app:WS/ID/CONTAINER, service:ID
   backups [list] WORKSPACE [--service ID]
-  backups create SERVICE   copy the service volume into the workspace backups volume now
-  backups schedule SERVICE --every hourly|daily|weekly [--at HH:MM] [--minute M] [--weekday mon] [--keep N] | --off   times in UTC
-  backups restore ID [--service ID]   takes a safety backup, then replaces the service data
-  backups delete ID | backups download ID [--output FILE]
+  backups destinations WORKSPACE | backups destination-test|destination-delete WORKSPACE ID
+  backups destination-add WORKSPACE NAME --local PATH
+  backups destination-add WORKSPACE NAME --s3 ENDPOINT --bucket B [--region R] [--prefix P] [--path-style] [--iam]
+                                 keys come from STARTSHIP_S3_ACCESS_KEY_ID and STARTSHIP_S3_SECRET_ACCESS_KEY
+  backups create WORKSPACE SERVICE [--destination ID]
+  backups policy WORKSPACE SERVICE [--destination ID] [--schedule CRON] [--timezone TZ] [--keep N] [--keep-days N] [--consistency paused|stopped] [--off]
+  backups verify|pin|unpin|delete WORKSPACE ID | backups download WORKSPACE ID [--output FILE]
+  backups import WORKSPACE DESTINATION   catalog manifests already stored in a destination (fresh host recovery)
+  backups restore WORKSPACE ID --service ID   restores into a new volume; the old one is kept until confirmed
+  backups restores WORKSPACE | backups restore-confirm|restore-rollback WORKSPACE RESTORE
+  backups inspect FILE|DIR | backups unpack FILE|DIR TARGET_DIR   offline, no server needed
   domains list WORKSPACE
   domains add WORKSPACE DOMAIN [--subdomains]
   domains policy WORKSPACE DOMAIN apex|descendants all|selected|restricted|off [--detach]

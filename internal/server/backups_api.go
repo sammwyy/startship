@@ -15,7 +15,7 @@ func (a *Server) backupsAPI(w http.ResponseWriter, r *http.Request, p []string, 
 		return false
 	}
 	switch p[3] {
-	case "backup-destinations", "backup-targets", "backup-runs", "backup-imports", "restores":
+	case "backups", "backup-destinations", "backup-targets", "backup-runs", "backup-imports", "restores":
 	default:
 		return false
 	}
@@ -30,6 +30,17 @@ func (a *Server) backupsAPI(w http.ResponseWriter, r *http.Request, p []string, 
 		return true
 	}
 	switch p[3] {
+	case "backups":
+		if len(p) != 4 || r.Method != "GET" {
+			fail(w, 405, "method not allowed")
+			return true
+		}
+		data, err := a.backupsLive(ws.ID)
+		if err != nil {
+			fail(w, 500, "backup storage unavailable")
+			return true
+		}
+		reply(w, 200, data)
 	case "backup-destinations":
 		a.destinationsAPI(w, r, ws, p, uid, x)
 	case "backup-targets":

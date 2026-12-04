@@ -105,7 +105,8 @@ after the project's idle timeout, or five minutes when that timeout is disabled.
 ## Services and volumes
 - Topics `services` and `volumes` take `workspace_id` and require workspace visibility.
 - Snapshots are `{services: Service[]}` and `{volumes: Volume[]}`, matching the workspace REST list routes. Every mutation/status change sends a replacement `snapshot`; access is rechecked.
-- Topic `backups` takes `workspace_id` and requires workspace visibility. Snapshots are `{backups: Backup[], volume: Volume | null}`, matching `GET /api/workspaces/:id/backups`; each backup start, finish, failure, restore or deletion sends a replacement `snapshot`.
+- Topic `backup_runs` takes `workspace_id` and requires `backups.view`. Snapshots are `{destinations, targets, runs, next}`, matching `GET /api/workspaces/:id/backups`; destination changes, run progress, verification, retention and imports send a replacement `snapshot`. Destination credentials and signed URLs are never included.
+- Topic `restore_runs` takes `workspace_id` and requires `backups.view`. Snapshots are `{restores: RestoreRun[]}`, matching `GET /api/workspaces/:id/restores`.
 - Service config password fields and lifecycle errors are omitted without workspace `services.manage`. Project connection password and URL values are masked without that permission.
 - Topics `connections` and `networks` take `workspace_id` and require workspace visibility. Snapshots are `{connections: Connection[]}` and `{networks: Network[]}`, matching `GET /api/workspaces/:id/connections` and `GET /api/workspaces/:id/networks`. Connection env values are masked like project connection values.
 - Connection and project-volume mutations also notify the `project` topic. Subscribe to the workspace topics for Connections/Networks/Volumes views. Connection environment and volume mounts apply on the next deploy (redeploy to apply).

@@ -309,13 +309,15 @@ export function VolumesPanel({
                   </span>
                   {!project && (
                     <span className="volume-owner">
-                      {v.purpose === "backups" ? (
+                      {v.purpose ? (
                         <Link
                           className="attachment-chip"
                           to={`/workspace/${workspaceId}/backups`}
                         >
                           <Icon name="history" />
-                          Service backups
+                          {v.purpose === "restore"
+                            ? "Restored data"
+                            : "Previous data (pending restore)"}
                         </Link>
                       ) : inUse ? (
                         <Link
@@ -335,7 +337,7 @@ export function VolumesPanel({
                     </span>
                   )}
                   <code className="volume-path">
-                    {(v.purpose === "backups" ? "/backups" : mountPath) || "—"}
+                    {(v.purpose ? "—" : mountPath) || "—"}
                   </code>
                   <time className="volume-created" dateTime={v.created}>
                     {new Date(v.created).toLocaleDateString(undefined, {
@@ -345,7 +347,7 @@ export function VolumesPanel({
                     })}
                   </time>
                   <div className="volume-actions">
-                    {v.purpose !== "backups" &&
+                    {!v.purpose &&
                       (!v.project_id ||
                         project ||
                         projects.data?.some((p) => p.id === v.project_id)) &&
@@ -361,7 +363,7 @@ export function VolumesPanel({
                           label={v.name}
                         />
                       )}
-                    {allowed && v.purpose !== "backups" && (
+                    {allowed && !v.purpose && (
                       <ResourceTransfer
                         kind="volumes"
                         id={v.id}

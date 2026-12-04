@@ -39,9 +39,10 @@ import { TerminalButton } from "../../components/TerminalButton";
 import { ResourceTransfer } from "../../components/ResourceTransfer";
 import { ConnectionsPanel } from "../../components/ConnectionsPanel";
 import {
-  BackupStorage,
   BackupsPanel,
-  ScheduleEditor,
+  PolicyEditor,
+  RestoresPanel,
+  useBackupPermissions,
 } from "../../components/BackupsPanel";
 export function ServiceDetailView() {
   const { workspaceId: id, serviceId } = useParams(),
@@ -61,7 +62,8 @@ export function ServiceDetailView() {
   const s = list.data?.services.find((s) => s.id === serviceId),
     listed = catalog.data?.find((e) => e.id === s?.engine),
     engine = s?.definition || listed,
-    allowed = can("services.manage", workspace);
+    allowed = can("services.manage", workspace),
+    backupPerms = useBackupPermissions(workspace);
   const logs = useQuery({
     queryKey: [`services/${serviceId}/logs?tail=200`],
     queryFn: () =>
@@ -319,22 +321,22 @@ export function ServiceDetailView() {
       {tab === "backups" && s.volume_id && (
         <div className="service-detail-grid">
           <div className="service-detail-main">
+            <RestoresPanel workspaceId={id!} service={s} perms={backupPerms} />
             <BackupsPanel
               workspaceId={id!}
               services={list.data?.services || []}
               service={s}
-              allowed={allowed}
+              perms={backupPerms}
             />
           </div>
           <aside>
-            {allowed && (
-              <ScheduleEditor
-                key={JSON.stringify(s.backup)}
+            {backupPerms.manage && (
+              <PolicyEditor
+                workspaceId={id!}
                 service={s}
                 disabled={s.status === "restoring"}
               />
             )}
-            <BackupStorage workspaceId={id!} />
           </aside>
         </div>
       )}

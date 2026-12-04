@@ -25,6 +25,7 @@ import type {
   Connection,
   WorkspaceNetwork,
   Backups,
+  RestoreRun,
   GitHubAppSettings,
   GitHubIntegrations,
   GitHubIntegration,
@@ -58,6 +59,8 @@ export const queries = {
     resource<{ services: Service[] }>(`workspaces/${id}/services`),
   service: (id: string) => resource<Service>(`services/${id}`),
   backups: (id: string) => resource<Backups>(`workspaces/${id}/backups`),
+  restores: (id: string) =>
+    resource<{ restores: RestoreRun[] }>(`workspaces/${id}/restores`),
   volumes: (id: string) =>
     resource<{ volumes: Volume[] }>(`workspaces/${id}/volumes`),
   connections: (id: string) =>

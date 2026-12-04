@@ -22,9 +22,10 @@ import type {
 export type LiveSubscription =
   | { topic: "recipes_catalog" | "services_catalog" }
   | {
-      topic: "services" | "volumes" | "backups" | "connections" | "networks";
+      topic: "services" | "volumes" | "connections" | "networks";
       workspace_id: string;
     }
+  | { topic: "backup_runs" | "restore_runs"; workspace_id: string }
   | { topic: "recipe_apps"; workspace_id: string }
   | { topic: "certificates"; workspace_id: string }
   | { topic: "domain_grants"; workspace_id: string }
@@ -279,9 +280,19 @@ export function applyLiveMessage(
     return;
   }
   if (
+    (spec.topic === "backup_runs" || spec.topic === "restore_runs") &&
+    event.type === "snapshot"
+  ) {
+    const queryKey = [
+      `workspaces/${spec.workspace_id}/${spec.topic === "backup_runs" ? "backups" : "restores"}`,
+    ];
+    void client.cancelQueries({ queryKey, exact: true });
+    client.setQueryData(queryKey, event.data);
+    return;
+  }
+  if (
     (spec.topic === "services" ||
       spec.topic === "volumes" ||
-      spec.topic === "backups" ||
       spec.topic === "connections" ||
       spec.topic === "networks") &&
     event.type === "snapshot"
