@@ -279,21 +279,22 @@ func (a *Server) reconcileServices() {
 		}
 	}
 }
-func (a *Server) projectRunArgs(app Record, network string, test bool) []string {
+func (a *Server) projectRunArgs(app Record, network string, test bool) (args []string, hasVolumes bool) {
 	env := a.connectionEnv(Endpoint{"project", app.ProjectID})
 	for k, v := range app.Env {
 		env[k] = v
 	}
 	app.Env = env
-	args := appRunArgs(app, network, test)
+	args = appRunArgs(app, network, test)
 	if !test {
 		for _, v := range listResources[Volume](a, "volumes", "") {
 			if v.ProjectID == app.ProjectID {
 				args = append(args, "-v", volumeName(v.ID)+":"+v.MountPath)
+				hasVolumes = true
 			}
 		}
 	}
-	return args
+	return args, hasVolumes
 }
 func (a *Server) detachProjectServices(id string) {
 	ws := ""

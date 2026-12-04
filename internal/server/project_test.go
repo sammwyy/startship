@@ -243,10 +243,27 @@ func TestProjectDeploymentReadinessLog(t *testing.T) {
 	}{
 		{"checked", false, "Container healthy; ready for project activation", "Project deployment healthy; all containers switched together"},
 		{"skipped", true, "Readiness check disabled; container started", "Project deployment activated (readiness checks skipped); all containers switched together"},
+		{"with_volume", false, "Container healthy; ready for project activation", "Project deployment healthy; all containers switched together"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := testServer(t)
 			p := Record{ID: "project", Kind: "projects", Owner: "owner", Active: "old"}
+			withVolume := tc.name == "with_volume"
+			ownershipPrepared := false
+			if withVolume {
+				if err := a.saveVolume(Volume{ID: "data", ProjectID: p.ID, MountPath: "/data"}); err != nil {
+					t.Fatal(err)
+				}
+				a.dockerService = func(args ...string) (string, error) {
+					if args[0] == "container" && args[1] == "inspect" {
+						return "\"1000:1001\"\n[{\"Type\":\"volume\",\"Name\":\"startship-vol-data\",\"RW\":true}]", nil
+					}
+					cmd := strings.Join(args, " ")
+					ownershipPrepared = strings.Contains(cmd, "source=startship-vol-data,destination=/data,volume-nocopy") &&
+						strings.HasSuffix(cmd, "/bin/chown busybox:1.37 -h 1000:1001 /data")
+					return "", nil
+				}
+			}
 			a.queues["project:"+p.ID] = make(chan string, 1)
 			port := listener.Addr().(*net.TCPAddr).Port
 			for _, record := range []Record{
@@ -270,6 +287,9 @@ func TestProjectDeploymentReadinessLog(t *testing.T) {
 			container, err := a.store.Get(next.ContainerReleases[0])
 			if err != nil || !strings.Contains(container.Log, tc.container) {
 				t.Fatalf("container log: %q (%v)", container.Log, err)
+			}
+			if withVolume && !ownershipPrepared {
+				t.Fatal("project volume ownership was not prepared")
 			}
 		})
 	}

@@ -254,11 +254,12 @@ func TestServiceProjectArgs(t *testing.T) {
 	v := Volume{ID: "volume", WorkspaceID: f.workspace.ID, ProjectID: f.project.ID, MountPath: "/data"}
 	f.a.saveVolume(v)
 	for _, test := range []bool{false, true} {
-		args := strings.Join(f.a.projectRunArgs(Record{ID: "app", ProjectID: f.project.ID, Env: map[string]string{"DB_HOST": "override"}}, "network", test), " ")
+		runArgs, hasVolumes := f.a.projectRunArgs(Record{ID: "app", ProjectID: f.project.ID, Env: map[string]string{"DB_HOST": "override"}}, "network", test)
+		args := strings.Join(runArgs, " ")
 		if !strings.Contains(args, "DB_HOST=override") || strings.Contains(args, "DB_HOST=db.local") || !strings.Contains(args, "DB_URL=postgres://") {
 			t.Fatal(args)
 		}
-		if strings.Contains(args, "-v startship-vol-volume:/data") == test {
+		if strings.Contains(args, "-v startship-vol-volume:/data") == test || hasVolumes == test {
 			t.Fatal(args)
 		}
 	}
