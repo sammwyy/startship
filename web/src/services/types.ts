@@ -598,3 +598,54 @@ export interface MigrationJob {
   warnings?: string[];
   error?: string;
 }
+
+export interface CronRun {
+  id: string;
+  job_id: string;
+  project_id: string;
+  trigger: "schedule" | "manual";
+  status: "running" | "succeeded" | "failed" | "timed_out";
+  exit_code?: number | null;
+  started_at: string;
+  finished_at?: string | null;
+  duration_ms: number;
+  image?: string;
+  command?: string;
+  error?: string;
+  log?: string;
+}
+
+export interface CronJob {
+  id: string;
+  project_id: string;
+  name: string;
+  schedule: string;
+  schedule_description?: string;
+  command: string;
+  container_id?: string;
+  timezone: string;
+  timeout_seconds: number;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  next_run_at?: string | null;
+  next_run_human?: string;
+  running: boolean;
+  last_run?: CronRun | null;
+}
+
+export interface CronContainerOption {
+  id: string;
+  name: string;
+  image: string;
+}
+
+export interface CronSnapshot {
+  jobs: CronJob[];
+  runs: CronRun[];
+  containers: CronContainerOption[];
+  active_image?: string;
+  has_active_image: boolean;
+  can_manage: boolean;
+  can_run: boolean;
+}

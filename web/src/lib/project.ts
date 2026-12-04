@@ -9,6 +9,7 @@ export const projectSections = [
   ["volumes", "Volumes", "hard-drive"],
   ["traffic", "Traffic", "activity"],
   ["uptime", "Uptime", "activity"],
+  ["cron", "Scheduled Jobs", "clock"],
   ["domains", "Domains", "globe"],
   ["source", "Source", "branch"],
   ["pipeline", "Pipeline", "pipeline"],

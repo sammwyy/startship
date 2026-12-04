@@ -78,6 +78,7 @@ type liveSub struct {
 	WorkspaceID   string `json:"workspace_id"`
 	ReleaseID     string `json:"release_id"`
 	ContainerID   string `json:"container_id"`
+	RunID         string `json:"run_id"`
 	Window        int    `json:"window"`
 	last          map[string]json.RawMessage
 	kinds         map[string]string
@@ -91,7 +92,7 @@ type liveSub struct {
 
 func (s *liveSub) relevant(r Record) bool {
 	switch s.Topic {
-	case "uptime":
+	case "uptime", "cron", "cron_run_log":
 		return r.ID == s.ProjectID
 	case "status_page", "notifications":
 		return r.ID == s.WorkspaceID
@@ -137,8 +138,14 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 	x := a.access(uid)
 	id, kind, perm := "", "", ""
 	switch s.Topic {
-	case "project", "traffic", "project_activity", "uptime":
+	case "project", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
 		id, kind = s.ProjectID, "projects"
+		if s.Topic == "cron_run_log" {
+			if s.RunID == "" {
+				return x, Record{}, "invalid subscription"
+			}
+			perm = "logs.view"
+		}
 		if s.Topic == "project_activity" {
 			perm = "activity.view"
 		}
@@ -273,6 +280,18 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 			return nil, nil, r, "uptime unavailable"
 		}
 		return data, nil, r, ""
+	case "cron":
+		data, err := a.cronSnapshot(r, x)
+		if err != nil {
+			return nil, nil, r, "cron unavailable"
+		}
+		return data, nil, r, ""
+	case "cron_run_log":
+		run, err := a.getCronRun(r.ID, s.RunID, true)
+		if err != nil {
+			return nil, nil, r, "not found"
+		}
+		return run, nil, r, ""
 	case "status_page":
 		data, err := a.statusConfig(r.ID)
 		if err != nil {
@@ -502,6 +521,9 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 			}
 			s := &req
 			s.logEnd = len(record.Log)
+			if run, ok := data.(CronRun); ok {
+				s.logEnd = len(run.Log)
+			}
 			subs[s.ID] = s
 			if s.Topic == "system_telemetry" {
 				s.cancel = a.subscribeTelemetry()
@@ -535,12 +557,14 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				continue
 			}
 			for _, s := range subs {
-				if (s.Topic == "release_log" && s.ReleaseID == event.id) || (s.Topic == "container_log" && s == event.subscription && s.active == event.active) {
-					if s.Topic == "release_log" && event.end <= s.logEnd {
+				isReleaseLog := s.Topic == "release_log" && s.ReleaseID == event.id
+				isCronLog := s.Topic == "cron_run_log" && "cron_run:"+s.RunID == event.id
+				if isReleaseLog || isCronLog || (s.Topic == "container_log" && s == event.subscription && s.active == event.active) {
+					if (isReleaseLog || isCronLog) && event.end <= s.logEnd {
 						continue
 					}
 					text := event.text
-					if s.Topic == "release_log" {
+					if isReleaseLog || isCronLog {
 						if overlap := s.logEnd - (event.end - len(text)); overlap > 0 {
 							text = text[overlap:]
 						}
@@ -592,6 +616,10 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = s.Topic
 				case "uptime":
 					key = "uptime:" + s.ProjectID
+				case "cron":
+					key = "cron:" + s.ProjectID
+				case "cron_run_log":
+					key = "cron_run:" + s.RunID
 				case "status_page", "notifications":
 					key = s.Topic + ":" + s.WorkspaceID
 				}
@@ -614,6 +642,9 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					continue
 				}
 				if key != "" || periodic || s.Topic == "certificates" || s.Topic == "services" || s.Topic == "volumes" || s.Topic == "firewall" || s.Topic == "backups" || s.Topic == "recipe_apps" || s.Topic == "connections" || s.Topic == "networks" {
+					if run, ok := data.(CronRun); ok {
+						s.logEnd = len(run.Log)
+					}
 					b, _ := json.Marshal(data)
 					if s.Topic == "traffic" || string(b) != s.update {
 						m := s.message("snapshot")
