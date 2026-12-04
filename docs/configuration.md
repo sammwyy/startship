@@ -48,7 +48,7 @@ The router listens on both HTTP and HTTPS. To serve TLS, the request's hostname 
 - **Application domains:** Add the hostname to the workspace and point its DNS at Startship. Under workspace **Certificates**, request a Let's Encrypt certificate or upload your own. Set an ACME account email before requesting certificates, and make sure public port 80 reaches Startship for HTTP-01 validation. HTTP-01 cannot issue wildcard certificates. In a project's **Domains**, choose a matching certificate or let the router select one, and enable HTTPS redirection if you want it.
 - **Dashboard hostname:** Set `STARTSHIP_DASHBOARD_DOMAIN` and `STARTSHIP_ACME_EMAIL`, point the hostname at the server, and allow public TCP 80 and 443. These settings enable the automatic certificate flow and expose the panel through the application router. Keep raw dashboard port 9000 private.
 
-Store the daemon's data directory and any copies of it securely: it contains the SQLite database, including private certificate material. Keep copies of service and application volumes separately.
+Store the daemon's data directory and any copies of it securely: it contains the SQLite database, including private certificate material. Keep copies of service and application volumes separately; service backups go to the workspace's backup destinations.
 
 ## Other environment settings
 
@@ -57,6 +57,8 @@ Store the daemon's data directory and any copies of it securely: it contains the
 | `STARTSHIP_ADMIN_USER` and `STARTSHIP_ADMIN_PASSWORD` | Seed the initial administrator on an empty database without a forced password change. Otherwise, Startship generates a temporary password and writes it to the logs. |
 | `STARTSHIP_SELF_CONTAINER` | Override how the daemon identifies its own container when joining project networks. The provided Compose file sets it. |
 | `STARTSHIP_BACKUP_IMAGE` | Override the service backup helper image (default `busybox:1.37`). |
+| `STARTSHIP_BACKUP_LOCAL_ROOTS` | Colon-separated host directories that workspaces may use as local backup destinations. Unset disables local destinations. Mount them from storage that survives the host. |
+| `STARTSHIP_BACKUP_PRIVATE_ENDPOINTS` | Set to `1` to allow S3 endpoints on private or loopback addresses, such as a self-hosted MinIO on the same network. |
 | `STARTSHIP_UPDATE_CHECK` | Set to `off` to disable the background release check. |
 | `STARTSHIP_GITHUB_TOKEN` | Authenticate GitHub release checks if the shared unauthenticated rate limit is a problem. |
 

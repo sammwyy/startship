@@ -34,8 +34,6 @@ export interface Service {
   config: Record<string, string>;
   external_port: number;
   volume_id: string;
-  backup?: BackupPolicy;
-  next_backup?: string;
   status: string;
   last_error: string;
   container: string;
@@ -50,40 +48,175 @@ export interface Volume {
   project_id: string;
   mount_path: string;
   service_id: string;
-  purpose?: "backups";
+  purpose?: "restore" | "restore-previous";
   size_bytes: number;
   size_updated: string;
   created: string;
   created_by: string;
 }
-export interface BackupPolicy {
-  enabled: boolean;
-  frequency: "hourly" | "daily" | "weekly";
-  minute: number;
-  hour: number;
-  weekday: number;
-  keep: number;
+export type BackupDestinationKind = "local" | "s3";
+export interface LocalDestinationConfig {
+  path: string;
 }
-export interface Backup {
+export interface S3DestinationConfig {
+  endpoint: string;
+  region?: string;
+  bucket: string;
+  prefix?: string;
+  path_style?: boolean;
+  iam?: boolean;
+}
+export interface BackupDestination {
   id: string;
   workspace_id: string;
-  service_id: string;
-  service_name: string;
+  name: string;
+  kind: BackupDestinationKind;
+  config: LocalDestinationConfig & Partial<S3DestinationConfig>;
+  has_credentials: boolean;
+  enabled: boolean;
+  verified_at: string | null;
+  last_error: string;
+  created_at: string;
+  off_host: boolean;
+  backups: number;
+}
+export type BackupConsistency = "paused" | "stopped";
+export interface BackupPolicy {
+  id: string;
+  target_id: string;
+  destination_id: string;
+  enabled: boolean;
+  schedule: string;
+  timezone: string;
+  description: string;
+  next_due: string | null;
+  keep_count: number;
+  keep_days: number;
+  before_deploy: "off" | "advisory" | "required";
+  consistency: BackupConsistency;
+  verify_mode: "size" | "full";
+}
+export interface BackupTarget {
+  id: string;
+  workspace_id: string;
+  environment_id?: string;
+  kind: "managed_service";
+  resource_id: string;
+  adapter: string;
+  name: string;
   engine: string;
   version: string;
-  volume_id: string;
-  file: string;
+  available: boolean;
+  policy: BackupPolicy | null;
+  last_success: string | null;
+  last_state: string;
+}
+export interface BackupManifest {
+  format: string;
+  version: number;
+  backup_id: string;
+  workspace_id: string;
+  created_at: string;
+  completed_at: string;
+  trigger: string;
+  adapter: string;
+  startship_version: string;
+  consistency: BackupConsistency;
+  target: {
+    kind: string;
+    resource_id: string;
+    name: string;
+    engine?: string;
+    engine_version?: string;
+    environment_id?: string;
+    volume_name?: string;
+  };
+  encryption: { mode: string };
+  archive: {
+    object: string;
+    format: string;
+    compression: string;
+    digest: string;
+    size_bytes: number;
+    uncompressed_bytes: number;
+    entries: number;
+  };
+}
+export type BackupRunState =
+  | "queued"
+  | "capturing"
+  | "uploading"
+  | "verifying"
+  | "completed"
+  | "failed"
+  | "deleting";
+export interface BackupRun {
+  id: string;
+  workspace_id: string;
+  destination_id: string;
+  destination_name: string;
+  destination_kind: BackupDestinationKind | "";
+  target_id: string;
+  policy_id: string;
+  target: BackupManifest["target"];
+  adapter: string;
+  consistency: BackupConsistency;
+  verify_mode: string;
+  trigger: "manual" | "schedule" | "deploy" | "import";
+  state: BackupRunState;
+  object_key: string;
+  manifest: BackupManifest | null;
+  digest: string;
   size_bytes: number;
-  status: "running" | "completed" | "failed";
-  trigger: "scheduled" | "manual" | "pre-restore";
-  error?: string;
-  created: string;
-  finished: string;
-  created_by: string;
+  pinned: boolean;
+  created_at: string;
+  verified_at: string | null;
+  finished_at: string | null;
+  retry_at: string | null;
+  attempt: number;
+  error: string;
+  error_code: string;
+  actor: string;
+  stale: boolean;
 }
 export interface Backups {
-  backups: Backup[];
-  volume: Volume | null;
+  destinations: BackupDestination[];
+  targets: BackupTarget[];
+  runs: BackupRun[];
+  next: string;
+}
+export type RestoreState =
+  | "queued"
+  | "verifying"
+  | "restoring"
+  | "validating"
+  | "switching"
+  | "completed"
+  | "failed"
+  | "unknown";
+export interface RestoreRun {
+  id: string;
+  workspace_id: string;
+  backup_id: string;
+  target_id: string;
+  target: {
+    service_id: string;
+    service_name: string;
+    engine: string;
+    version: string;
+    was_running: boolean;
+  };
+  scratch_volume_id: string;
+  old_volume_id: string;
+  state: RestoreState;
+  attempt: number;
+  actor: string;
+  error: string;
+  error_code: string;
+  created_at: string;
+  finished_at: string | null;
+  confirmed_at: string | null;
+  awaiting_confirmation: boolean;
 }
 export type EndpointKind = "project" | "app" | "service";
 export interface Endpoint {

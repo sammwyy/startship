@@ -30,6 +30,11 @@ var permissionCatalog = []Permission{
 	{"firewall.view", "View firewall", "Read workspace firewall policies, lists, events and statistics.", "Workspace", scopeWorkspace},
 	{"firewall.manage", "Manage firewall", "Change workspace firewall policies, rules, lists and bans.", "Workspace", scopeWorkspace},
 	{"network.firewall", "Manage network firewall", "Manage host-wide network firewall rules.", "Platform", scopePlatform},
+	{"backups.view", "View backups", "See backup destinations, policies, the backup catalog and restores.", "Backups", scopeWorkspace},
+	{"backup_destinations.manage", "Manage backup destinations", "Add, test, edit and remove where backups are stored, including their credentials.", "Backups", scopeWorkspace},
+	{"backups.manage", "Manage backups", "Set backup policies, start, verify, pin, import and delete backups.", "Backups", scopeWorkspace},
+	{"backups.restore", "Restore backups", "Replace a service's data with a backup. Also needs Manage services.", "Backups", scopeWorkspace},
+	{"backups.download", "Download backups", "Download backup bundles, which contain the backed-up data.", "Backups", scopeWorkspace},
 	{"services.manage", "Manage services", "Deploy services from the catalog, manage volumes and their credentials.", "Workspace", scopeWorkspace},
 	{"services.metrics.view", "View service metrics", "Read resource utilization history for workspace services.", "Workspace", scopeWorkspace},
 	{"observability.manage", "Manage observability", "Set retention for metrics and logs in this workspace.", "Workspace", scopeWorkspace},
@@ -124,8 +129,8 @@ var (
 	projectPermissions = []string{"project.view", "logs.view", "traffic.view", "deploy", "project.settings", "project.environment", "environments.manage", "environment.promote", "environment.secrets.manage", "project.source", "domains.manage"}
 	builtinRoles       = []Role{
 		{ID: platformAdminRole, Name: "Platform Admin", Color: "#f5a524", Icon: "crown", Permissions: allPermissionKeys(), Fixed: true},
-		{ID: "administrator", Name: "Administrator", Color: "#e5484d", Icon: "shield", Permissions: append([]string{"activity.view", "firewall.view", "firewall.manage", "services.manage", "services.metrics.view", "observability.manage", "networks.manage", "apps.manage", "workspace.manage", "workspace.domains", "integrations.view", "integrations.manage", "projects.create", "members.manage", "project.delete", "files.read", "files.write", "containers.exec", "environment.access.manage", "deployment_hooks.manage", "deployment_hooks.retry"}, projectPermissions...)},
-		{ID: "contributor", Name: "Contributor", Color: "#3e63dd", Icon: "wrench", Permissions: append([]string{"firewall.view", "integrations.view", "services.manage", "services.metrics.view", "networks.manage", "projects.create"}, projectPermissions...)},
+		{ID: "administrator", Name: "Administrator", Color: "#e5484d", Icon: "shield", Permissions: append([]string{"activity.view", "firewall.view", "firewall.manage", "services.manage", "backups.view", "backup_destinations.manage", "backups.manage", "backups.restore", "backups.download", "services.metrics.view", "observability.manage", "networks.manage", "apps.manage", "workspace.manage", "workspace.domains", "integrations.view", "integrations.manage", "projects.create", "members.manage", "project.delete", "files.read", "files.write", "containers.exec", "environment.access.manage", "deployment_hooks.manage", "deployment_hooks.retry"}, projectPermissions...)},
+		{ID: "contributor", Name: "Contributor", Color: "#3e63dd", Icon: "wrench", Permissions: append([]string{"firewall.view", "integrations.view", "services.manage", "backups.view", "backups.manage", "services.metrics.view", "networks.manage", "projects.create"}, projectPermissions...)},
 		{ID: "member", Name: "Member", Color: "#30a46c", Icon: "eye", Permissions: []string{"project.view", "logs.view", "traffic.view"}},
 		{ID: "guest", Name: "Guest", Color: "#8b8d98", Icon: "user", Permissions: []string{}},
 	}

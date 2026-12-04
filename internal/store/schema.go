@@ -133,7 +133,56 @@ END;
 CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS networks(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS volumes(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS backups(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS backup_destinations (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id), name TEXT COLLATE NOCASE NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('local','s3','sftp')), config TEXT NOT NULL,
+  credential_id TEXT REFERENCES secret_versions(id), enabled INTEGER NOT NULL DEFAULT 1,
+  verified_at INTEGER, last_error TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL,
+  UNIQUE(workspace_id,name), UNIQUE(id,workspace_id)
+);
+CREATE TABLE IF NOT EXISTS backup_targets (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id), environment_id TEXT,
+  kind TEXT NOT NULL CHECK(kind IN ('managed_service','volume')), resource_id TEXT NOT NULL,
+  adapter TEXT NOT NULL, config TEXT NOT NULL DEFAULT '{}',
+  FOREIGN KEY(environment_id,workspace_id) REFERENCES environments(id,workspace_id), UNIQUE(id,workspace_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS backup_target_scope ON backup_targets(workspace_id,kind,resource_id,coalesce(environment_id,''));
+CREATE TABLE IF NOT EXISTS backup_policies (
+  id TEXT PRIMARY KEY, target_id TEXT NOT NULL, workspace_id TEXT NOT NULL, destination_id TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1, schedule TEXT, next_due INTEGER, keep_count INTEGER NOT NULL CHECK(keep_count>0),
+  keep_days INTEGER NOT NULL CHECK(keep_days>0), before_deploy TEXT NOT NULL DEFAULT 'off'
+    CHECK(before_deploy IN ('off','advisory','required')),
+  consistency TEXT NOT NULL CHECK(consistency IN ('paused','stopped')),
+  verify_mode TEXT NOT NULL CHECK(verify_mode IN ('size','full')), settings TEXT NOT NULL DEFAULT '{}',
+  FOREIGN KEY(target_id,workspace_id) REFERENCES backup_targets(id,workspace_id) ON DELETE CASCADE,
+  FOREIGN KEY(destination_id,workspace_id) REFERENCES backup_destinations(id,workspace_id), UNIQUE(target_id)
+);
+CREATE INDEX IF NOT EXISTS backup_policy_due ON backup_policies(enabled,next_due);
+CREATE TABLE IF NOT EXISTS backup_runs (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, destination_id TEXT NOT NULL, target_id TEXT, policy_id TEXT,
+  target_snapshot TEXT NOT NULL, deployment_id TEXT, trigger TEXT NOT NULL CHECK(trigger IN ('manual','schedule','deploy','import')),
+  idempotency_key TEXT UNIQUE,
+  state TEXT NOT NULL CHECK(state IN ('queued','capturing','uploading','verifying','completed','failed','deleting')),
+  object_key TEXT, staging_key TEXT, upload_id TEXT, manifest TEXT, digest TEXT,
+  size_bytes INTEGER, pinned INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+  verified_at INTEGER, finished_at INTEGER, attempt INTEGER NOT NULL DEFAULT 0,
+  retry_at INTEGER, lease_until INTEGER, error_code TEXT, error TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL DEFAULT '',
+  FOREIGN KEY(destination_id,workspace_id) REFERENCES backup_destinations(id,workspace_id),
+  UNIQUE(id,workspace_id), UNIQUE(destination_id,object_key)
+);
+CREATE INDEX IF NOT EXISTS backup_runs_catalog ON backup_runs(workspace_id,created_at DESC,id);
+CREATE INDEX IF NOT EXISTS backup_runs_queue ON backup_runs(state,retry_at);
+CREATE INDEX IF NOT EXISTS backup_runs_target ON backup_runs(target_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS restore_runs (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, backup_id TEXT NOT NULL,
+  target_id TEXT, target_snapshot TEXT NOT NULL, scratch_volume_id TEXT, old_volume_id TEXT,
+  state TEXT NOT NULL CHECK(state IN ('queued','verifying','restoring','validating','switching','completed','failed','unknown')),
+  attempt INTEGER NOT NULL DEFAULT 0, actor TEXT NOT NULL, error_code TEXT, error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, finished_at INTEGER, lease_until INTEGER, confirmed_at INTEGER,
+  FOREIGN KEY(backup_id,workspace_id) REFERENCES backup_runs(id,workspace_id),
+  FOREIGN KEY(target_id,workspace_id) REFERENCES backup_targets(id,workspace_id)
+);
+CREATE INDEX IF NOT EXISTS restore_runs_catalog ON restore_runs(workspace_id,created_at DESC,id);
 CREATE TABLE IF NOT EXISTS firewall_policies(workspace_id TEXT PRIMARY KEY, body TEXT NOT NULL, updated TEXT NOT NULL, updated_by TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS firewall_lists(id TEXT NOT NULL, workspace_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(workspace_id,id));
 CREATE TABLE IF NOT EXISTS network_rules(id TEXT PRIMARY KEY, body TEXT NOT NULL);

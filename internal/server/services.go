@@ -24,8 +24,6 @@ type Service struct {
 	Config       map[string]string `json:"config"`
 	ExternalPort int               `json:"external_port"`
 	VolumeID     string            `json:"volume_id"`
-	Backup       *BackupPolicy     `json:"backup,omitempty"`
-	BackupAt     *time.Time        `json:"next_backup,omitempty"`
 	Status       string            `json:"status"`
 	LastError    string            `json:"last_error"`
 	Container    string            `json:"container"`
@@ -253,12 +251,6 @@ func (a *Server) launchService(id, action string) {
 	go func() { lock := serviceLock(id); lock.Lock(); defer lock.Unlock(); a.serviceAction(id, action) }()
 }
 func (a *Server) reconcileServices() {
-	for _, b := range listResources[Backup](a, "backups", "") {
-		if b.Status == "running" {
-			b.Status, b.Error, b.Finished = "failed", "interrupted by a daemon restart", time.Now().UTC()
-			a.saveBackup(b)
-		}
-	}
 	for _, s := range listResources[Service](a, "services", "") {
 		if s.Status == "restoring" {
 			s.Status, s.LastError = "failed", "restore interrupted by a daemon restart"

@@ -17,10 +17,14 @@ import (
 )
 
 const (
-	uptimeDown      = "uptime.down"
-	uptimeRecovered = "uptime.recovered"
-	deployFailed    = "deploy.failed"
-	deploySucceeded = "deploy.succeeded"
+	uptimeDown       = "uptime.down"
+	uptimeRecovered  = "uptime.recovered"
+	deployFailed     = "deploy.failed"
+	deploySucceeded  = "deploy.succeeded"
+	backupCompleted  = "backup.completed"
+	backupFailed     = "backup.failed"
+	restoreCompleted = "restore.completed"
+	restoreFailed    = "restore.failed"
 )
 
 type notificationChannel struct {
@@ -90,7 +94,7 @@ func (c *notificationChannel) apply(p notificationPatch) error {
 		c.Events = []string{}
 		for _, event := range *p.Events {
 			switch event {
-			case uptimeDown, uptimeRecovered, deployFailed, deploySucceeded:
+			case uptimeDown, uptimeRecovered, deployFailed, deploySucceeded, backupCompleted, backupFailed, restoreCompleted, restoreFailed:
 				if !slices.Contains(c.Events, event) {
 					c.Events = append(c.Events, event)
 				}
@@ -301,6 +305,25 @@ func (a *Server) dispatchNotification(project Record, event string, at time.Time
 	for _, c := range channels {
 		if c.Enabled && slices.Contains(c.Events, event) {
 			a.deliverNotification(ws.ID, c, payload)
+		}
+	}
+}
+
+// dispatchWorkspaceNotification delivers an event about a workspace resource
+// that is not a project, such as a backup or restore.
+func (a *Server) dispatchWorkspaceNotification(workspace, event, message string) {
+	ws, err := a.store.Get(workspace)
+	if err != nil || ws.Kind != "workspaces" {
+		return
+	}
+	channels, err := a.notificationChannels(ws.ID)
+	if err != nil {
+		return
+	}
+	payload := notificationPayload{Event: event, Workspace: ws.Name, Message: message, At: time.Now().UTC()}
+	for _, c := range channels {
+		if c.Enabled && slices.Contains(c.Events, event) {
+			go a.deliverNotification(ws.ID, c, payload)
 		}
 	}
 }

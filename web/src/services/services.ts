@@ -67,10 +67,17 @@ export function useVolumes(workspaceId: string) {
 }
 export function useBackups(workspaceId: string) {
   const liveError = useLiveSubscription({
-    topic: "backups",
+    topic: "backup_runs",
     workspace_id: workspaceId,
   });
   return { ...useQuery(queries.backups(workspaceId)), liveError };
+}
+export function useRestores(workspaceId: string) {
+  const liveError = useLiveSubscription({
+    topic: "restore_runs",
+    workspace_id: workspaceId,
+  });
+  return { ...useQuery(queries.restores(workspaceId)), liveError };
 }
 export const validServiceName = (value: string) =>
   /^[a-z][a-z0-9_-]{0,62}$/.test(value);

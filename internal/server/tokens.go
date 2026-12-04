@@ -18,7 +18,7 @@ const (
 
 // tokenOperatePermissions is what an "operate" token keeps of its owner's permissions:
 // reading, deploying and configuring projects, never members, roles or workspace settings.
-var tokenOperatePermissions = []string{"project.view", "logs.view", "traffic.view", "activity.view", "firewall.view", "services.metrics.view",
+var tokenOperatePermissions = []string{"project.view", "logs.view", "traffic.view", "activity.view", "firewall.view", "backups.view", "services.metrics.view",
 	"projects.create", "deploy", "project.settings", "project.environment", "project.source", "domains.manage"}
 
 // tokenScope narrows its owner's permissions to the workspaces and access level chosen at creation.
@@ -276,6 +276,10 @@ func tokenDenied(r *http.Request, p []string, t *tokenScope) string {
 		}
 	case !t.api && !viaMCP:
 		return "this token is only enabled for MCP"
+	}
+	if viaMCP && len(p) >= 4 && p[1] == "workspaces" && (p[3] == "backup-runs" && len(p) == 6 && p[5] == "download" ||
+		p[3] == "backup-destinations" && r.Method != "GET" && !(len(p) == 6 && p[5] == "test")) {
+		return "backup downloads and destination credentials are not available through MCP"
 	}
 	switch {
 	case viaMCP && (p[1] == "system" && len(p) >= 3 && p[2] == "observability" ||

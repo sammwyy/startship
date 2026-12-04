@@ -211,3 +211,156 @@
     margin: 0 16px 12px;
   }
 }
+.badge:is(
+  .queued,
+  .capturing,
+  .uploading,
+  .verifying,
+  .validating,
+  .switching,
+  .deleting
+) {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.badge:is(.awaiting, .unknown) {
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-weight: 600;
+}
+.backup-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.backup-check .icon {
+  width: 12px;
+  height: 12px;
+}
+.backup-check.ok {
+  color: var(--success);
+}
+.backup-check.failed,
+.backup-warning {
+  color: var(--warning);
+  font-size: 10px;
+}
+.backup-row.awaiting {
+  background: var(--warning-bg);
+}
+.backup-restores {
+  margin-bottom: 18px;
+}
+.backup-actions > button:not(.icon-button) {
+  min-height: 30px;
+  padding: 5px 12px;
+  font-size: 11px;
+}
+.backup-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.backup-chip.ok {
+  border-color: transparent;
+  background: var(--success-bg);
+  color: var(--success);
+}
+.backup-chip.warn {
+  border-color: transparent;
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.backup-main strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.backup-destinations .service-section-head .icon-button {
+  width: 30px;
+  min-height: 30px;
+  padding: 6px;
+}
+.backup-destination-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.backup-destination-list li {
+  display: grid;
+  gap: 5px;
+  padding: 12px 0;
+  min-width: 0;
+}
+.backup-destination-list li + li {
+  border-top: 1px solid var(--line);
+}
+.backup-destination-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.backup-destination-head strong {
+  font-size: 11px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.backup-destination-list code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--muted);
+}
+.backup-destination-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.backup-destination-actions button {
+  min-height: 26px;
+  padding: 3px 10px;
+  font-size: 10px;
+}
+.backup-destination-actions .icon-button {
+  width: 26px;
+  padding: 5px;
+}
+.backup-destination-actions .icon {
+  width: 13px;
+  height: 13px;
+}
+.backup-destination-fields {
+  display: grid;
+  gap: 12px;
+}
+.backup-destination-fields label {
+  margin: 0;
+}
+.backup-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.backup-confirm-check {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.backup-confirm-check input {
+  width: auto;
+  margin: 2px 0 0;
+}

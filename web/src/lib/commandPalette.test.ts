@@ -157,7 +157,7 @@ it("scopes deploy, runtime terminal and Files commands and never treats a volume
     { id: "data", name: "Data" },
     { id: "project-data", name: "Attachments", project_id: project.id },
     { id: "hidden-data", name: "Cache", project_id: "unlisted-project" },
-    { id: "backup", name: "Backup", purpose: "backups" },
+    { id: "backup", name: "Backup", purpose: "restore" },
   ] as Volume[];
   const data = {
     workspace,
