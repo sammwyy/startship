@@ -242,6 +242,7 @@ func TestNotificationTransitions(t *testing.T) {
 	if err := a.store.Save(p); err != nil {
 		t.Fatal(err)
 	}
+	seedProduction(t, a, p.ID)
 	a.queues["project:"+p.ID] = make(chan string, 10)
 	deploy := func(want string) {
 		t.Helper()

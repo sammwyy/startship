@@ -48,6 +48,8 @@ func TestPreviewWebhook(t *testing.T) {
 			p := Record{ID: "p", Kind: "projects", Owner: "owner", Name: "project", GitURL: "file:///fixture", Branch: "main", AutoDeploy: true, Previews: true, WebhookSecret: "secret", Active: "live"}
 			a.store.Save(p)
 			a.store.Save(Record{ID: "preview", Kind: "previews", ProjectID: p.ID, Parent: p.ID, Owner: p.Owner, Branch: "feature"})
+			seedProduction(t, a, p.ID)
+			seedPreview(t, a, "preview")
 			q := make(chan string, 10)
 			a.queues["project:p"] = q
 			req := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
@@ -93,6 +95,9 @@ func TestPreviewRoutingKeepsLive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	seedProduction(t, a, "p")
+	seedPreview(t, a, "preview")
+	seedProjectOutput(t, a, "p", "preview", "preview-release", "preview-deploy", "", true)
 	_, err := a.store.DB.Exec("INSERT INTO workspace_domains VALUES(?,?,?,?,?,?,?)", "domain", "ws", "localhost", false, true, "now", "owner")
 	if err != nil {
 		t.Fatal(err)
@@ -132,6 +137,8 @@ func TestPreviewActivationIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	seedPreview(t, a, "preview")
+	seedProjectOutput(t, a, "p", "preview", "new", "new-container", "sha256:fixture", false)
 	job, _ := a.store.Get("new")
 	if err := a.activatePreview(job, []string{"missing"}); err == nil {
 		t.Fatal("expected unavailable container error")
@@ -241,6 +248,7 @@ func TestPreviewSlugCollisions(t *testing.T) {
 				for _, r := range []Record{p, d, release} {
 					a.store.Save(r)
 				}
+				seedProjectOutput(t, a, "p", p.ID, release.ID, d.ID, "", true)
 				address := previewHost(p.HostSlug, host)
 				label, _, _ := strings.Cut(address, ".")
 				if len(label) > 63 || hosts[address] {
@@ -275,6 +283,8 @@ func TestPreviewTLS(t *testing.T) {
 	} {
 		a.store.Save(r)
 	}
+	seedPreview(t, a, "preview")
+	seedProjectOutput(t, a, "p", "preview", "release", "deploy", "", true)
 	a.store.DB.Exec("INSERT INTO workspace_domains VALUES(?,?,?,?,?,?,?)", "domain", "ws", "localhost", false, true, "now", "owner")
 	assertRoute := func(scheme string, code int) {
 		t.Helper()
@@ -358,6 +368,8 @@ func TestCapturedPreviewWebhooks(t *testing.T) {
 			p := Record{ID: "p", Kind: "projects", Branch: "main", GitURL: "file:///fixture", AutoDeploy: true, Previews: true, WebhookSecret: "secret", Active: "live"}
 			a.store.Save(p)
 			a.store.Save(Record{ID: "preview", Kind: "previews", ProjectID: p.ID, Branch: tc.branch, HostSlug: previewSlug(tc.branch)})
+			seedProduction(t, a, p.ID)
+			seedPreview(t, a, "preview")
 			q := make(chan string, 10)
 			a.queues["project:p"] = q
 			body, err := os.ReadFile(filepath.Join("testdata", "webhooks", tc.file+".json"))

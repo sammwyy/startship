@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"github.com/sammwyy/startship/internal/pipeline"
 	_ "modernc.org/sqlite"
+	"net/url"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -94,23 +97,77 @@ func RandomID() string {
 	return hex.EncodeToString(b)
 }
 func Open(path string) (*Store, error) {
-	db, e := sql.Open("sqlite", path)
+	dsn := url.URL{Scheme: "file"}
+	if path == ":memory:" {
+		dsn.Opaque = path
+	} else {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		dsn.Path = filepath.ToSlash(absolute)
+	}
+	dsn.RawQuery = url.Values{"_pragma": {"foreign_keys(1)", "busy_timeout(5000)", "journal_mode(WAL)"}}.Encode()
+	db, e := sql.Open("sqlite", dsn.String())
 	if e != nil {
 		return nil, e
 	}
 	db.SetMaxOpenConns(1)
-	if _, e = db.Exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;" + schema); e != nil {
+	var foreignKeys int
+	if e = db.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); e != nil || foreignKeys != 1 {
+		db.Close()
+		if e != nil {
+			return nil, fmt.Errorf("verify SQLite foreign keys: %w", e)
+		}
+		return nil, fmt.Errorf("SQLite foreign keys are not enabled")
+	}
+	if e = initializeSchema(db); e != nil {
 		db.Close()
 		return nil, e
 	}
 	return &Store{DB: db}, nil
 }
-func (s *Store) Save(r Record) error {
-	b, e := json.Marshal(r)
-	if e != nil {
-		return e
+
+func initializeSchema(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
 	}
-	_, e = s.DB.Exec("INSERT INTO records VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body, parent=excluded.parent", r.ID, r.Kind, r.Owner, r.Parent, string(b))
+	defer tx.Rollback()
+	var hasRecordsTable, hasSettingsTable bool
+	if err := tx.QueryRow(`SELECT
+		EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='records'),
+		EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='settings')`).Scan(&hasRecordsTable, &hasSettingsTable); err != nil {
+		return err
+	}
+	var version string
+	if hasSettingsTable {
+		err = tx.QueryRow("SELECT value FROM settings WHERE key='schema_version'").Scan(&version)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+	}
+	if version != schemaVersion && hasRecordsTable {
+		var hasRecords bool
+		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM records)").Scan(&hasRecords); err != nil {
+			return err
+		}
+		if hasRecords {
+			return fmt.Errorf("incompatible Startship database schema (found %q, expected %q); start with a fresh data directory", version, schemaVersion)
+		}
+	}
+	if _, err := tx.Exec(schema); err != nil {
+		return err
+	}
+	if version != schemaVersion {
+		if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaVersion); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+func (s *Store) Save(r Record) error {
+	e := saveRecord(s.DB, r)
 	if e == nil {
 		s.Notify(r)
 	}
@@ -131,9 +188,29 @@ func (s *Store) Delete(r Record) error {
 	return err
 }
 func (s *Store) Get(id string) (Record, error) {
+	return readRecord(s.DB.QueryRow(getRecordSQL, id))
+}
+
+const getRecordSQL = "SELECT kind,owner,parent,body FROM records WHERE id=?"
+const listRecordsSQL = "SELECT kind,owner,parent,body FROM records WHERE kind=? AND (?='' OR owner=?) ORDER BY rowid"
+
+func saveRecord(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, r Record) error {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec("INSERT INTO records VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body, parent=excluded.parent", r.ID, r.Kind, r.Owner, r.Parent, string(b))
+	return err
+}
+
+type scanner interface{ Scan(...any) error }
+
+func readRecord(row scanner) (Record, error) {
 	var r Record
 	var b string
-	e := s.DB.QueryRow("SELECT kind,owner,parent,body FROM records WHERE id=?", id).Scan(&r.Kind, &r.Owner, &r.Parent, &b)
+	e := row.Scan(&r.Kind, &r.Owner, &r.Parent, &b)
 	if e != nil {
 		return r, e
 	}
@@ -141,16 +218,14 @@ func (s *Store) Get(id string) (Record, error) {
 	return r, e
 }
 func (s *Store) List(kind, owner string) []Record {
-	rows, e := s.DB.Query("SELECT kind,owner,parent,body FROM records WHERE kind=? AND (?='' OR owner=?) ORDER BY rowid", kind, owner, owner)
+	rows, e := s.DB.Query(listRecordsSQL, kind, owner, owner)
 	if e != nil {
 		return nil
 	}
 	defer rows.Close()
 	out := []Record{}
 	for rows.Next() {
-		var r Record
-		var b string
-		if rows.Scan(&r.Kind, &r.Owner, &r.Parent, &b) == nil && json.Unmarshal([]byte(b), &r) == nil {
+		if r, err := readRecord(rows); err == nil {
 			out = append(out, r)
 		}
 	}

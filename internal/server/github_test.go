@@ -153,6 +153,7 @@ func TestGitHubAppWebhooksRouteDeduplicateAndFilter(t *testing.T) {
 		if err := a.store.Save(p); err != nil {
 			t.Fatal(err)
 		}
+		seedProduction(t, a, p.ID)
 		q := make(chan string, 10)
 		a.queues["project:"+id] = q
 		return q

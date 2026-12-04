@@ -74,7 +74,7 @@ func TestUptimeToggleResetsCurrentStateButKeepsHistory(t *testing.T) {
 	stale := p
 	for _, enabled := range []bool{false, true} {
 		p.UptimeMonitoring, p.UptimeSince = enabled, now.UnixMilli()
-		if err := a.saveUptimeSettings(p); err != nil {
+		if err := a.saveProject(t.Context(), "", p, false, true); err != nil {
 			t.Fatal(err)
 		}
 		summary, err := a.summarizeUptime(p, now, 1, true)
@@ -472,9 +472,7 @@ func TestStatusPageSlugCollisionAndRecordDeletion(t *testing.T) {
 		t.Fatalf("selected projects missing: %+v", got.Projects)
 	}
 	for _, p := range []Record{f.project, f.second} {
-		if err := f.a.store.Delete(p); err != nil {
-			t.Fatal(err)
-		}
+		accountRequest(t, f.h, "DELETE", "projects/"+p.ID, "", f.alice, 200)
 		config := decodeBody[statusPageConfig](t, accountRequest(t, f.h, "GET", first, "", f.alice, 200).Body.Bytes())
 		if p.ID == f.project.ID {
 			if got := public(200); len(got.Projects) != 1 || got.Projects[0].Name != f.second.Name {

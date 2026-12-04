@@ -244,7 +244,7 @@ func (a *Server) reconnectRelease(d Record) error {
 	if err := probeRelease(app, d.Container, ip, os.Stderr); err != nil {
 		return err
 	}
-	if err := a.store.Update(d.ID, func(r *Record) { r.IP = ip }); err != nil {
+	if err := a.updateProjectRuntime(d.ID, ip, "ready"); err != nil {
 		return err
 	}
 	return nil

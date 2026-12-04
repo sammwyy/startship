@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sammwyy/startship/internal/store"
 )
 
 type logWriter struct {
@@ -149,11 +151,31 @@ func checkoutRoot(dir, rootDir string) (string, error) {
 	return root, nil
 }
 
-func (a *Server) status(id, status string) {
-	a.store.Update(id, func(r *Record) { r.Status = status })
-	if d, err := a.store.Get(id); err == nil && d.ReleaseID != "" {
-		a.store.Update(d.ReleaseID, func(r *Record) { r.Status = status })
-	}
+func (a *Server) status(id, status string) error {
+	return a.store.Tx(func(tx *store.Tx) error {
+		d, err := tx.Get(id)
+		if err != nil {
+			return err
+		}
+		if d.ReleaseID != "" {
+			release, err := tx.Get(d.ReleaseID)
+			if err != nil {
+				return err
+			}
+			// Monorepo outputs build and start one at a time; don't rewind the release milestone.
+			from := map[string][]string{"testing": {"building"}, "starting": {"building", "testing"}}[status]
+			for _, state := range from {
+				if release.Status == state {
+					if err := setProjectIntent(tx, release.ID, from, status, ""); err != nil {
+						return err
+					}
+					break
+				}
+			}
+		}
+		d.Status = status
+		return tx.Save(d)
+	})
 }
 func (a *Server) build(appID, id string) {
 	app, e := a.store.Get(appID)
@@ -162,11 +184,10 @@ func (a *Server) build(appID, id string) {
 	}
 	a.buildContainer(app, id, "", "")
 }
-func (a *Server) buildContainer(app Record, id, checkout, commit string) {
-	var e error
+func (a *Server) buildContainer(app Record, id, checkout, commit string) (e error) {
 	d, err := a.store.Get(id)
 	if err != nil {
-		return
+		return err
 	}
 	logger := &logWriter{a: a, id: id, group: d.ReleaseID, secret: app.GitToken}
 	defer func() {
@@ -195,13 +216,18 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) {
 		}
 		a.store.Update(id, func(r *Record) { r.Network = network })
 		if d.StaticDir != "" {
+			if e = a.status(id, "starting"); e != nil {
+				return
+			}
 			e = a.activate(app, id)
 		} else {
 			e = a.startRelease(app, id, d.Image, network, logger)
 		}
 		return
 	}
-	a.status(id, "building")
+	if e = a.status(id, "building"); e != nil {
+		return
+	}
 	source, sourceErr := a.projectSource(app)
 	if sourceErr != nil {
 		e = sourceErr
@@ -300,7 +326,9 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) {
 	}
 	fmt.Fprintln(logger, "==> 2/3 Test")
 	if len(p.Test.Commands) > 0 {
-		a.status(id, "testing")
+		if e = a.status(id, "testing"); e != nil {
+			return
+		}
 		if generated {
 			if e = buildImage(root, logger, app.ProjectID, image, imageBuild{Dockerfile: dockerPath, Target: "test"}); e != nil {
 				return
@@ -357,7 +385,9 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) {
 	}
 	fmt.Fprintf(logger, "==> 3/3 Deploy :%d\n", app.Port)
 	if p.Deploy.Static {
-		a.status(id, "starting")
+		if e = a.status(id, "starting"); e != nil {
+			return
+		}
 		artifact := p.Deploy.Artifact
 		if artifact == "" {
 			artifact = "."
@@ -410,6 +440,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string) {
 		a.store.Update(id, func(r *Record) { r.Image = image })
 	}
 	e = a.startRelease(app, id, image, network, logger)
+	return
 }
 
 func releaseAvailable(d Record) error {
@@ -427,7 +458,9 @@ func releaseAvailable(d Record) error {
 }
 
 func (a *Server) startRelease(app Record, id, image, network string, logger io.Writer) (e error) {
-	a.status(id, "starting")
+	if e = a.status(id, "starting"); e != nil {
+		return
+	}
 	container := "startship-" + app.ID + "-" + id
 	defer func() {
 		if e != nil {
@@ -459,10 +492,10 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 	var ip string
 	ip, e = containerIP(container, network)
 	if e != nil {
-		return
+		return fmt.Errorf("%w: %v", errUnhealthy, e)
 	}
 	if e = probeRelease(app, container, ip, logger); e != nil {
-		return
+		return fmt.Errorf("%w: %v", errUnhealthy, e)
 	}
 	a.store.Update(id, func(r *Record) { r.Container = container; r.IP = ip })
 	return a.activate(app, id)
@@ -658,6 +691,9 @@ func (a *Server) removeActive(app Record) {
 	}
 }
 func (a *Server) restore() {
+	if err := a.restoreProjectIntents(); err != nil {
+		fmt.Fprintln(os.Stderr, "Restore deployment intents:", err)
+	}
 	if exec.Command("docker", "network", "inspect", "startship").Run() != nil {
 		if e := command("", os.Stderr, "docker", "network", "create", "startship"); e != nil {
 			fmt.Fprintln(os.Stderr, "Docker network unavailable:", e)
@@ -684,22 +720,27 @@ func (a *Server) restore() {
 					}
 				}
 				ip, e := containerIP(d.Container, d.Network)
-				a.store.Update(d.ID, func(r *Record) {
-					if e == nil {
-						r.IP = ip
-					} else {
-						r.Status = "failed"
-						r.Log += "container unavailable after restart\n"
+				health := "ready"
+				if e != nil {
+					health = "missing"
+				}
+				if err := a.updateProjectRuntime(d.ID, ip, health); err != nil {
+					fmt.Fprintln(os.Stderr, "Restore deployment runtime:", err)
+				}
+			} else if d.ReleaseID != "" && d.StaticDir != "" {
+				if info, err := os.Stat(d.StaticDir); err != nil || !info.IsDir() {
+					if err := a.updateProjectRuntime(d.ID, "", "missing"); err != nil {
+						fmt.Fprintln(os.Stderr, "Restore static output:", err)
 					}
-				})
+				}
 			}
 		case "queued", "building", "testing", "starting", "ready":
 			a.store.Update(d.ID, func(r *Record) { r.Status = "failed"; r.Log += "daemon restarted during deployment\n" })
-			command("", nil, "docker", "rm", "-f", "startship-"+d.AppID+"-"+d.ID)
+			command("", nil, "docker", "rm", "-f", "startship-"+d.AppID+"-"+d.ID, "startship-test-"+d.ID, "startship-artifact-"+d.ID)
 		}
 	}
 	for _, release := range a.store.List("releases", "") {
-		interrupted := release.Status == "queued" || release.Status == "building" || release.Status == "testing" || release.Status == "starting"
+		interrupted := release.Status == "queued" || release.Status == "building" || release.Status == "testing" || release.Status == "starting" || release.Status == "activating"
 		if release.Status == "running" {
 			for _, id := range release.ContainerReleases {
 				d, err := a.store.Get(id)

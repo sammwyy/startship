@@ -79,6 +79,7 @@ describe("project configuration", () => {
     expect(releases[0].id).toBe("old");
     expect(busyRelease(releases[1])).toBe(true);
     expect(busyRelease(releases[0])).toBe(false);
+    expect(busyRelease({ ...releases[0], status: "activating" })).toBe(true);
   });
   it("selects an installation repository and preserves an existing connection without a new selection", () => {
     const form = new FormData();

@@ -99,6 +99,10 @@ func (a *Server) refresh() {
 	}
 }
 func (a *Server) refreshLocked() error {
+	active, err := a.readyProjectOutputs()
+	if err != nil {
+		return err
+	}
 	targets := []Target{}
 	routeWorkspace := map[string]string{}
 	asleep := map[string]bool{}
@@ -120,13 +124,15 @@ func (a *Server) refreshLocked() error {
 		if port == 0 {
 			port = app.Port
 		}
-		targets = append(targets, Target{Route: r, Deployment: d, Port: port})
 		projectID := r.ProjectID
 		if projectID == "" {
 			projectID = app.ProjectID
 		}
 		if projectID == "" {
 			projectID = app.Parent
+		}
+		if d.ReleaseID == "" || active.allows(d, projectID, "") {
+			targets = append(targets, Target{Route: r, Deployment: d, Port: port})
 		}
 		project, err := a.store.Get(projectID)
 		if err == nil {
@@ -153,7 +159,7 @@ func (a *Server) refreshLocked() error {
 				}
 				for _, id := range release.ContainerReleases {
 					pd, e := a.store.Get(id)
-					if e == nil && pd.AppID == app.ID && pd.Status == "running" {
+					if e == nil && pd.AppID == app.ID && pd.Status == "running" && active.allows(pd, projectID, preview.ID) {
 						targets = append(targets, Target{Route: pr, Deployment: pd, Port: port})
 						routeWorkspace[pr.ID] = ws
 						address := previewRouteURL(pr)

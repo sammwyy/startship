@@ -450,6 +450,8 @@ func TestLiveProjectActivation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	seedProduction(t, a, project.ID)
+	seedProjectOutput(t, a, project.ID, "", "new-release", "new-deployment", "", false)
 	_, token := liveTestSession(t, a, uid)
 	srv := httptest.NewServer(a.api())
 	defer srv.Close()

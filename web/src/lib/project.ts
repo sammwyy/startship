@@ -17,7 +17,9 @@ export const projectSections = [
 ] as const;
 export const busyRelease = (release?: Release) =>
   !!release &&
-  ["queued", "building", "testing", "starting"].includes(release.status);
+  ["queued", "building", "testing", "starting", "activating"].includes(
+    release.status,
+  );
 export const sortReleases = (releases: Release[]) =>
   [...releases].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
 export function projectSummary(

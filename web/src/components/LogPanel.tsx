@@ -66,7 +66,10 @@ export function LogPanel({
   const placeholder = loading
     ? "Loading logs…"
     : (emptyMessage ??
-      (status && ["queued", "building", "testing", "starting"].includes(status)
+      (status &&
+      ["queued", "building", "testing", "starting", "activating"].includes(
+        status,
+      )
         ? "Waiting for build output…"
         : status
           ? "No output was recorded for this deployment."

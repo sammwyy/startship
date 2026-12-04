@@ -690,7 +690,7 @@ func (a *Server) migrateSingleProject(
 		WebhookSecret: randomID(),
 		Created:       now,
 	}
-	if err := a.store.Save(proj); err != nil {
+	if err := a.saveProject(ctx, uid, proj, true, false); err != nil {
 		res.Status = "failed"
 		res.Error = "failed to save project: " + err.Error()
 		return res, false, nil
@@ -827,14 +827,13 @@ func (a *Server) migrateSingleProject(
 	}
 
 	if deployProjects && proj.GitURL != "" {
-		if dep, err := a.enqueueProject(proj, Record{}); err != nil {
+		if dep, err := a.enqueueProjectWith(ctx, proj, Record{}, projectDispatch{actor: uid}); err != nil {
 			res.Warnings = append(res.Warnings, "auto-deploy skipped: "+err.Error())
 		} else {
 			res.DeploymentID = dep.ID
 		}
 	}
 
-	a.audit(ctx, uid, "project.create", proj.ID, scopeProject, wsID, map[string]string{"source": "migration"})
 	a.notifyProject(proj.ID)
 	if len(res.Warnings) > 0 {
 		res.Status = "warning"
