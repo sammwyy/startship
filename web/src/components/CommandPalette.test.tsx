@@ -248,3 +248,21 @@ it("requires confirmation before deploying and then opens the queued release", a
     "/project/web/deployments?release=new-release",
   );
 });
+
+it("navigates by the exact current project name instead of selecting its deploy action", async () => {
+  const user = userEvent.setup();
+  view({ workspace, project });
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(screen.getByRole("combobox"), "Web Portal");
+  const result = await screen.findByRole("option", {
+    name: /Web Portal Design \/ Project/,
+  });
+  expect(result).toHaveAttribute("aria-selected", "true");
+  await user.keyboard("{Enter}");
+  expect(screen.getByLabelText("Location")).toHaveTextContent(
+    "/project/web/overview",
+  );
+  expect(
+    screen.queryByRole("dialog", { name: "Deploy Web Portal?" }),
+  ).not.toBeInTheDocument();
+});

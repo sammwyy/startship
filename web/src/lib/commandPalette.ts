@@ -59,6 +59,11 @@ export function contextualCommands(
         )
         .map(([section, label, icon]) => ({
           ...page(`${base}/${section}`, label, project.name, icon),
+          // Keep the named global project result alongside its contextual overview.
+          id:
+            section === "overview"
+              ? `project-overview:${project.id}`
+              : `${base}/${section}`,
           group,
           keywords: "project configuration settings",
         })),
