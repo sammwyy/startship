@@ -257,3 +257,37 @@ func TestProjectAPICreatesAndDeletesProduction(t *testing.T) {
 		t.Fatalf("project targets after DELETE: %d %v", count, err)
 	}
 }
+
+func TestProjectAPIDeletesRoutedProject(t *testing.T) {
+	f := newRBACFixture(t)
+	project := f.project
+	base := "workspaces/" + f.workspace.ID + "/domains"
+	domain := decodeBody[WorkspaceDomain](t, accountRequest(t, f.h, "POST", base, `{"name":"delete.example"}`, f.alice, 201).Body.Bytes())
+	accountRequest(t, f.h, "POST", base+"/"+domain.ID+"/grants",
+		`{"coverage":"apex","pattern_kind":"host","pattern":"delete.example","project_id":"`+project.ID+`"}`, f.alice, 201)
+	for _, record := range []Record{
+		{ID: "owned-container", Kind: "apps", Owner: f.aliceID, Parent: project.ID, ProjectID: project.ID},
+		{ID: "release-to-retire", Kind: "releases", Owner: f.aliceID, Parent: project.ID, ProjectID: project.ID, Status: "running"},
+		{ID: "output-to-retire", Kind: "deployments", Owner: f.aliceID, Parent: "owned-container", AppID: "owned-container", Status: "running"},
+	} {
+		if err := f.a.store.Save(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	route := decodeBody[Record](t, accountRequest(t, f.h, "POST", "routes",
+		`{"project_id":"`+project.ID+`","container_id":"owned-container","host":"delete.example","path_prefix":"/"}`, f.alice, 200).Body.Bytes())
+	f.assign(t, f.root, f.bobID, "member", scopeWorkspace, f.workspace.ID, 201)
+	accountRequest(t, f.h, "DELETE", "projects/"+project.ID, "", f.bob, 403)
+	accountRequest(t, f.h, "DELETE", "projects/"+project.ID, "", f.alice, 200)
+	for _, id := range []string{project.ID, route.ID, "owned-container", "release-to-retire", "output-to-retire"} {
+		if _, err := f.a.store.Get(id); err == nil {
+			t.Errorf("record %s remained after project deletion", id)
+		}
+	}
+	var claims, grants int
+	if err := f.a.store.DB.QueryRow(`SELECT (SELECT count(*) FROM host_claims WHERE host=?),
+		(SELECT count(*) FROM domain_grants WHERE project_id=?)`, domain.Name, project.ID).Scan(&claims, &grants); err != nil || claims != 0 || grants != 0 {
+		t.Fatalf("after deletion: %d host claims, %d grants, err=%v", claims, grants, err)
+	}
+	accountRequest(t, f.h, "GET", base+"/"+domain.ID+"/grants", "", f.alice, 200)
+}

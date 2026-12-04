@@ -694,14 +694,13 @@ func (a *Server) api() http.Handler {
 				forbidden(w)
 				return
 			}
-			for _, k := range []string{"projects", "apps", "routes"} {
-				if old.Kind == "projects" && k == "routes" {
-					continue
-				}
-				for _, v := range a.store.List(k, old.Owner) {
-					if v.Parent == old.ID || (k == "routes" && v.AppID == old.ID) {
-						fail(w, 409, "delete children first")
-						return
+			if old.Kind != "projects" {
+				for _, k := range []string{"projects", "apps", "routes"} {
+					for _, v := range a.store.List(k, old.Owner) {
+						if v.Parent == old.ID || (k == "routes" && v.AppID == old.ID) {
+							fail(w, 409, "delete children first")
+							return
+						}
 					}
 				}
 			}
@@ -754,7 +753,11 @@ func (a *Server) api() http.Handler {
 				}
 			}
 			if err := deleteRecord(old); err != nil {
-				fail(w, 500, "delete failed")
+				if errors.Is(err, errProjectDeploying) {
+					fail(w, 409, err.Error())
+				} else {
+					fail(w, 500, "delete failed")
+				}
 				return
 			}
 			if old.Kind != "projects" {

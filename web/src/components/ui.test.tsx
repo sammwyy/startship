@@ -93,7 +93,10 @@ describe("shared components", () => {
     expect(pickedHost(form)).toBe("api.example.com");
     form.set("domain", "example.com");
     expect(pickedHost(form)).toBe("example.com");
-    await userEvent.selectOptions(screen.getByLabelText("Domain"), "");
+    await userEvent.click(screen.getByRole("button", { name: "Domain" }));
+    await userEvent.click(
+      screen.getByRole("option", { name: "Any hostname (Platform Admin)" }),
+    );
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Hostname" })).toBeRequired(),
     );
