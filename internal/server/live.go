@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/sammwyy/startship/internal/compose"
 	"github.com/sammwyy/startship/internal/config"
+	"github.com/sammwyy/startship/internal/metrics"
 	"github.com/sammwyy/startship/internal/store"
 	"github.com/sammwyy/startship/internal/version"
 )
@@ -81,6 +82,10 @@ type liveSub struct {
 	ReleaseID     string `json:"release_id"`
 	ContainerID   string `json:"container_id"`
 	RunID         string `json:"run_id"`
+	EnvironmentID string `json:"environment_id"`
+	DeploymentID  string `json:"deployment_id"`
+	ServiceID     string `json:"service_id"`
+	NodeID        string `json:"node_id"`
 	Window        int    `json:"window"`
 	last          map[string]json.RawMessage
 	kinds         map[string]string
@@ -90,6 +95,7 @@ type liveSub struct {
 	next          time.Time
 	logEnd        int
 	firewallDirty bool
+	identity      sessionIdentity
 }
 
 func (s *liveSub) relevant(r Record) bool {
@@ -140,8 +146,24 @@ func liveKind(r Record) string {
 }
 func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 	x := a.access(uid)
+	if s.identity.token != nil {
+		if s.Topic != "log_tail" {
+			return x, Record{}, "forbidden"
+		}
+		x = a.accessFor(s.identity)
+	}
 	id, kind, perm := "", "", ""
 	switch s.Topic {
+	case "metrics":
+		_, r, why := a.liveMetricScope(x, s)
+		return x, r, why
+	case "log_tail":
+		p, err := a.store.Get(s.ProjectID)
+		if err != nil || p.Kind != "projects" || !x.visible(p) {
+			return x, p, "not found"
+		}
+		_, r, why := a.liveEnvironmentScope(x, s, p, "logs.view")
+		return x, r, why
 	case "project", "environments", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
 		id, kind = s.ProjectID, "projects"
 		if s.Topic == "cron_run_log" {
@@ -234,6 +256,46 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		return out
 	}
 	switch s.Topic {
+	case "log_tail":
+		var entries []store.TailEntry
+		err := a.store.Tx(func(tx *store.Tx) error {
+			env, err := a.environmentObservabilityScope(tx, r, x, s.EnvironmentID, "logs.view", true)
+			if err != nil {
+				return err
+			}
+			entries, err = tx.LogTail(env.Workspace, env.ID, s.DeploymentID, time.Now())
+			return err
+		})
+		if err != nil {
+			return nil, nil, r, "retained logs unavailable"
+		}
+		return entries, nil, r, ""
+	case "metrics":
+		scope, _, why := a.liveMetricScope(x, s)
+		if why != "" {
+			return nil, nil, r, why
+		}
+		now := time.Now().Unix()
+		step := metrics.Minute
+		q := store.MetricRange{From: metrics.Align(now, step) - 9*int64(step), To: metrics.Align(now, step) + int64(step), Step: step}
+		var h metricHistory
+		err := a.store.Tx(func(tx *store.Tx) error {
+			var err error
+			if scope.Kind == "environment" {
+				scope, err = a.environmentObservabilityScope(tx, r, x, scope.ID, "traffic.view", true)
+			} else {
+				scope, err = tx.ResolveMetricScope(scope)
+			}
+			if err != nil {
+				return err
+			}
+			h, err = a.metricHistory(tx, scope, q, now, scope.Kind == "node" && x.platform("system.observability.manage"))
+			return err
+		})
+		if err != nil {
+			return nil, nil, r, "metrics unavailable"
+		}
+		return h, nil, r, ""
 	case "environments":
 		views := []environmentRead{}
 		err := a.store.Tx(func(tx *store.Tx) error {
@@ -545,6 +607,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				}
 			}()
 		case req := <-input:
+			req.identity = identity
 			a.touchSession(identity)
 			if old := subs[req.ID]; old != nil {
 				if old.cancel != nil {
@@ -661,7 +724,9 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				periodic = periodic || s.Topic == "firewall" && s.firewallDirty && !now.Before(s.next)
 				key := s.activityKey(uid)
 				switch s.Topic {
-				case "system_dashboard", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog":
+				case "log_tail":
+					key = "log_tail:" + s.EnvironmentID
+				case "system_dashboard", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog", "metrics":
 					key = s.Topic
 				case "environments":
 					key = "environments:" + s.ProjectID
@@ -689,6 +754,10 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				}
 				if !relevant && !periodic {
 					continue
+				}
+				if s.identity.token != nil && a.user(r) != uid {
+					conn.Close(websocket.StatusCode(4401), "reauthentication required")
+					return
 				}
 				if (s.Topic == "traffic" || s.Topic == "system_update") && !periodic {
 					continue

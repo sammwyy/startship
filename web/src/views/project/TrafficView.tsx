@@ -11,6 +11,7 @@ import type { Traffic } from "../../services/types";
 import { ProjectHeading } from "../../components/ProjectHeading";
 import { Icon } from "../../components/Icon";
 import { ErrorMessage, Loading } from "../../components/ui";
+import { ObservabilityHistory } from "../../components/ObservabilityHistory";
 import {
   TrafficBars,
   TrafficLine,
@@ -273,13 +274,18 @@ export function TrafficContent({ data }: { data: Traffic }) {
   );
 }
 export function TrafficView() {
-  const { project } = useProject(),
+  const { project, environment } = useProject(),
     [windowSeconds, setWindow] = useState(300);
-  const liveError = useLiveSubscription({
-    topic: "traffic",
-    project_id: project.id,
-    window: windowSeconds,
-  });
+  const production = !environment || environment.production;
+  const liveError = useLiveSubscription(
+    production
+      ? {
+          topic: "traffic",
+          project_id: project.id,
+          window: windowSeconds,
+        }
+      : null,
+  );
   const liveStatus = useLiveStatus();
   const query = useQuery({
     queryKey: ["traffic", project.id, windowSeconds],
@@ -290,54 +296,68 @@ export function TrafficView() {
         "GET",
         signal,
       ),
+    enabled: production,
   });
   const offline = query.isError || liveError || liveStatus !== "connected";
   return (
     <>
       <ProjectHeading title="Traffic" />
-      <section className="traffic-page">
-        <div className="traffic-toolbar">
-          <div>
-            {(offline || query.isFetching) && (
-              <span className={`traffic-live${offline ? " offline" : ""}`}>
-                {query.isError || liveError
-                  ? "Disconnected"
-                  : query.isFetching
-                    ? "Updating…"
-                    : "Reconnecting…"}
-              </span>
-            )}
+      {environment && (
+        <ObservabilityHistory
+          kind="traffic"
+          path={`projects/${project.id}/environments/${environment.id}/metrics`}
+          subscription={{
+            topic: "metrics",
+            project_id: project.id,
+            environment_id: environment.id,
+          }}
+        />
+      )}
+      {production && (
+        <section className="traffic-page">
+          <div className="traffic-toolbar">
+            <div>
+              {(offline || query.isFetching) && (
+                <span className={`traffic-live${offline ? " offline" : ""}`}>
+                  {query.isError || liveError
+                    ? "Disconnected"
+                    : query.isFetching
+                      ? "Updating…"
+                      : "Reconnecting…"}
+                </span>
+              )}
+            </div>
+            <div className="traffic-window" aria-label="Traffic time range">
+              {[
+                [300, "5 minutes"],
+                [900, "15 minutes"],
+                [3600, "1 hour"],
+              ].map(([value, label]) => (
+                <button
+                  key={value}
+                  aria-pressed={windowSeconds === value}
+                  onClick={() => setWindow(Number(value))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="traffic-window" aria-label="Traffic time range">
-            {[
-              [300, "5 minutes"],
-              [900, "15 minutes"],
-              [3600, "1 hour"],
-            ].map(([value, label]) => (
-              <button
-                key={value}
-                aria-pressed={windowSeconds === value}
-                onClick={() => setWindow(Number(value))}
-              >
-                {label}
-              </button>
-            ))}
+          <ErrorMessage error={query.error} />
+          {query.data ? (
+            <TrafficContent data={query.data} />
+          ) : query.isPending ? (
+            <Loading layout="stats" label="Loading traffic…" />
+          ) : null}
+          <div className="traffic-footnote">
+            <span>
+              <Icon name="lock" />
+              No agents. No SDKs. Nothing to configure.
+            </span>
+            <span>Last hour · in memory · resets on restart</span>
           </div>
-        </div>
-        <ErrorMessage error={query.error} />
-        {query.data ? (
-          <TrafficContent data={query.data} />
-        ) : query.isPending ? (
-          <Loading layout="stats" label="Loading traffic…" />
-        ) : null}
-        <div className="traffic-footnote">
-          <span>
-            <Icon name="lock" />
-            No agents. No SDKs. Nothing to configure.
-          </span>
-          <span>Last hour · in memory · resets on restart</span>
-        </div>
-      </section>
+        </section>
+      )}
     </>
   );
 }

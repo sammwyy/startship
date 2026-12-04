@@ -1,6 +1,8 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
 import type { Traffic } from "../../services/types";
+import { ObservabilityHistory } from "../../components/ObservabilityHistory";
 import { TrafficContent } from "./TrafficView";
 function fixture(): Traffic {
   return {
@@ -64,5 +66,56 @@ describe("traffic dashboard", () => {
     ).toBeGreaterThan(0);
     expect(screen.getAllByText("Waiting for samples")).toHaveLength(2);
     expect(container.textContent).not.toMatch(/NaN|undefined|0\.0 MiB/);
+  });
+  it("queries a selected range explicitly and exports at the selected resolution", async () => {
+    const fetch = vi.spyOn(window, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          from: 3600,
+          to: 7200,
+          step: 3600,
+          points: [
+            {
+              at: 3600,
+              metric: "http.requests",
+              labels: { status_class: "2xx" },
+              count: 4,
+              sum: 4,
+              partial: false,
+            },
+          ],
+        }),
+      ),
+    );
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ObservabilityHistory
+            kind="traffic"
+            path="projects/p/environments/e/metrics"
+            subscription={{
+              topic: "metrics",
+              project_id: "p",
+              environment_id: "e",
+            }}
+          />
+        </QueryClientProvider>,
+      );
+      expect(fetch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+      expect(
+        await screen.findByRole("img", { name: "Requests trend" }),
+      ).toBeInTheDocument();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[0][0]).toMatch(
+        /\/api\/projects\/p\/environments\/e\/metrics\?.*step=3600/,
+      );
+      expect(screen.getByRole("link", { name: "Export CSV" })).toHaveAttribute(
+        "href",
+        expect.stringContaining("step=3600&format=csv"),
+      );
+    } finally {
+      fetch.mockRestore();
+    }
   });
 });

@@ -95,6 +95,7 @@ func Run(settings config.Daemon) {
 	a.reconcileServices()
 	metricsContext, stopMetrics := context.WithCancel(context.Background())
 	defer stopMetrics()
+	metricsDone := a.startObservability(metricsContext)
 	a.initNetwork(settings)
 	go a.watchNetwork(metricsContext)
 	go a.sampleTrafficResources(metricsContext)
@@ -131,6 +132,8 @@ func Run(settings config.Daemon) {
 	defer cancel()
 	a.stopRouterListeners()
 	socket.Shutdown(ctx)
+	stopMetrics()
+	<-metricsDone
 }
 
 func (a *Server) configureRouterProxy(settings config.Daemon) http.Handler {

@@ -33,10 +33,11 @@ type Snapshot struct {
 	Policies       map[string]*firewall.Engine
 }
 type Traffic struct {
-	ProjectID, Method, Route string
-	Status                   int
-	Duration                 time.Duration
-	Time                     time.Time
+	ProjectID, Method, Route   string
+	WorkspaceID, EnvironmentID string
+	Status                     int
+	Duration                   time.Duration
+	Time                       time.Time
 }
 type Ban struct {
 	WorkspaceID, IP  string
@@ -129,14 +130,25 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	started := time.Now()
+	workspace := snapshot.RouteWorkspace[target.Route.ID]
 	observed := &responseWriter{ResponseWriter: w}
 	w = observed
 	defer func() {
 		if a.hooks.Traffic != nil {
-			a.hooks.Traffic(Traffic{target.Route.ProjectID, r.Method, target.Route.Host + target.Route.PathPrefix, observed.statusCode(), time.Since(started), time.Now()})
+			environment := target.Route.EnvironmentID
+			if environment == "" {
+				environment = target.Deployment.EnvironmentID
+			}
+			if target.Deployment.PreviewID != "" {
+				environment = target.Deployment.PreviewID
+			}
+			a.hooks.Traffic(Traffic{
+				ProjectID: target.Route.ProjectID, Method: r.Method, Route: target.Route.Host + target.Route.PathPrefix,
+				WorkspaceID: workspace, EnvironmentID: environment, Status: observed.statusCode(),
+				Duration: time.Since(started), Time: time.Now(),
+			})
 		}
 	}()
-	workspace := snapshot.RouteWorkspace[target.Route.ID]
 	if engine := snapshot.Policies[workspace]; engine != nil {
 		release, ok := a.enforce(w, r, target, workspace, engine)
 		if !ok {

@@ -499,6 +499,33 @@ func init() {
 			object(map[string]any{"project": projectArg}, "project"), children("containers", "projects", "project", "project_id")),
 		tool("container_logs", "Container logs", "Recent logs of a container.", true, false,
 			object(map[string]any{"container": text("Container ID or name.")}, "container"), get("containers", "container", "/logs")),
+		tool("environment_metrics", "Read environment metrics", "Read one hour of bounded metric rollups for a deployment target.", true, false,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name."), "series": text("Optional metric name.")}, "project", "environment"),
+			func(c *mcpCall, in map[string]any) (any, error) {
+				path, err := mcpEnvironmentPath(c, in)
+				if err != nil {
+					return nil, err
+				}
+				return c.do("GET", path+"/metrics?series="+url.QueryEscape(str(in, "series")), nil)
+			}),
+		tool("environment_log_streams", "List retained log streams", "List one page of scoped log streams.", true, false,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name."), "deployment": text("Optional deployment ID."), "cursor": text("Next page cursor.")}, "project", "environment"),
+			func(c *mcpCall, in map[string]any) (any, error) {
+				path, err := mcpEnvironmentPath(c, in)
+				if err != nil {
+					return nil, err
+				}
+				return c.do("GET", path+"/log-streams?deployment="+url.QueryEscape(str(in, "deployment"))+"&cursor="+url.QueryEscape(str(in, "cursor")), nil)
+			}),
+		tool("environment_log_entries", "Read retained log entries", "Read one bounded page of redacted log entries.", true, false,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name."), "stream": text("Log stream ID."), "cursor": text("Next page cursor.")}, "project", "environment", "stream"),
+			func(c *mcpCall, in map[string]any) (any, error) {
+				path, err := mcpEnvironmentPath(c, in)
+				if err != nil {
+					return nil, err
+				}
+				return c.do("GET", path+"/log-streams/"+url.PathEscape(str(in, "stream"))+"/entries?cursor="+url.QueryEscape(str(in, "cursor")), nil)
+			}),
 		tool("list_routes", "List routes", "Domain routes of a project.", true, false,
 			object(map[string]any{"project": projectArg}, "project"), children("routes", "projects", "project", "project_id")),
 		tool("list_eligible_domains", "List eligible domains", "Hostname coverage delegated to a project environment.", true, false,
