@@ -12,6 +12,29 @@ import (
 	"testing"
 )
 
+func TestComposeValidateDiagnostic(t *testing.T) {
+	const diagnostic = `Compose file "compose.invalid.yaml": service web: "ports" is not supported by Startship`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/projects":
+			_, _ = w.Write([]byte(`[{"id":"p1","name":"Website"}]`))
+		case "POST /api/projects/p1/strategy/compose/validate":
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": diagnostic})
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer s.Close()
+	var out bytes.Buffer
+	c := &cli{config: config{Server: s.URL}, client: s.Client(), out: &out}
+	err := c.run([]string{"compose", "validate", "Website", `{"config":{"file":"compose.invalid.yaml"}}`})
+	if err == nil || !strings.Contains(err.Error(), diagnostic) {
+		t.Fatalf("wanted complete Compose diagnostic, got %v", err)
+	}
+}
+
 func TestSessionAndCommands(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/login" {

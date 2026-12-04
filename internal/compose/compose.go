@@ -159,9 +159,17 @@ func Render(ctx context.Context, checkout, project string, config Config, inputs
 			return nil, fmt.Errorf("no Compose file found; add compose.yaml or configure the file path")
 		}
 	}
+	model, err := renderFile(ctx, root, dir, project, file, config.Profiles, inputs)
+	if err != nil {
+		return nil, fmt.Errorf("Compose file %q: %w", filepath.ToSlash(filepath.Join(directory, file)), err)
+	}
+	return model, nil
+}
+
+func renderFile(ctx context.Context, root, dir, project, file string, profiles []string, inputs map[string]string) (Model, error) {
 	path, err := checkedPath(root, dir, file, false)
 	if err != nil {
-		return nil, fmt.Errorf("Compose file: %w", err)
+		return nil, err
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -201,7 +209,7 @@ func Render(ctx context.Context, checkout, project string, config Config, inputs
 		return nil, closeErr
 	}
 	args := []string{"--ansi", "never"}
-	for _, profile := range config.Profiles {
+	for _, profile := range profiles {
 		args = append(args, "--profile", profile)
 	}
 	args = append(args, "config", "--format", "json")

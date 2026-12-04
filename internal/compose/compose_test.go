@@ -53,8 +53,8 @@ func TestComposeHostPolicy(t *testing.T) {
 			}
 			writeFixture(t, dir, "compose.yaml", tt.model)
 			_, err := Render(t.Context(), dir, "startship-test", Config{}, nil)
-			if err == nil || !strings.Contains(err.Error(), tt.failure) {
-				t.Fatalf("wanted %q rejection, got %v", tt.failure, err)
+			if err == nil || !strings.Contains(err.Error(), `"compose.yaml"`) || !strings.Contains(err.Error(), tt.failure) {
+				t.Fatalf("wanted compose.yaml and %q in rejection, got %v", tt.failure, err)
 			}
 		})
 	}

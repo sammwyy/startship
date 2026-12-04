@@ -83,6 +83,12 @@ volumes:
 	}
 	git("add", "compose.yaml")
 	git("commit", "-m", "Add Compose fixture")
+	invalid := "services: {web: {image: busybox, ports: ['80:80']}}"
+	if err := os.WriteFile(filepath.Join(repo, "compose.invalid.yaml"), []byte(invalid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "compose.invalid.yaml")
+	git("commit", "-m", "Add unsafe Compose validation fixture")
 	git("checkout", "-b", "staging")
 	git("commit", "--allow-empty", "-m", "Staging revision")
 	project := f.project
@@ -92,6 +98,10 @@ volumes:
 	base := "projects/" + project.ID
 	call := func(method, path, body string, status int) []byte {
 		return accountRequest(t, f.h, method, base+path, body, f.alice, status).Body.Bytes()
+	}
+	diagnostic := decodeBody[map[string]string](t, call("POST", "/strategy/compose/validate", `{"config":{"file":"compose.invalid.yaml"}}`, 400))["error"]
+	if !strings.Contains(diagnostic, "compose.invalid.yaml") || !strings.Contains(diagnostic, "web:") || !strings.Contains(diagnostic, "ports") {
+		t.Fatalf("validation did not identify the Compose file, service and key: %q", diagnostic)
 	}
 	call("PUT", "/strategy", `{"kind":"compose","version":1,"config":{"profiles":["jobs"],"ingress_service":"web","ingress_port":8080}}`, 200)
 	staging := decodeBody[environmentRead](t, call("POST", "/environments", `{"name":"Staging","ref_kind":"branch","source_ref":"staging"}`, 200))
