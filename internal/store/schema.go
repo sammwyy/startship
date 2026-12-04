@@ -256,6 +256,20 @@ CREATE TABLE IF NOT EXISTS deployment_outputs (
   runtime_id TEXT, image_digest TEXT, health TEXT NOT NULL, endpoints TEXT NOT NULL DEFAULT '[]',
   UNIQUE(deployment_id,logical_key,replica)
 );
+CREATE TABLE IF NOT EXISTS deployment_hook_specs (
+  id TEXT PRIMARY KEY, environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+  phase TEXT NOT NULL CHECK(phase IN ('pre_deploy','release','post_deploy')), ordinal INTEGER NOT NULL,
+  spec TEXT NOT NULL, UNIQUE(environment_id,phase,ordinal)
+);
+CREATE TABLE IF NOT EXISTS deployment_hook_runs (
+  id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL REFERENCES environment_deployments(id) ON DELETE CASCADE,
+  logical_key TEXT NOT NULL, attempt INTEGER NOT NULL CHECK(attempt>0),
+  state TEXT NOT NULL CHECK(state IN ('queued','running','succeeded','failed','timed_out','unknown','abandoned')),
+  spec TEXT NOT NULL, exit_code INTEGER, error_code TEXT NOT NULL DEFAULT '',
+  logs TEXT NOT NULL DEFAULT '', started_at INTEGER, ended_at INTEGER, decision TEXT NOT NULL DEFAULT '',
+  fenced INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(deployment_id,logical_key,attempt)
+);
 CREATE TABLE IF NOT EXISTS execution_locks (
   resource_kind TEXT NOT NULL CHECK(resource_kind IN ('environment','service','volume')),
   resource_id TEXT NOT NULL, operation_id TEXT NOT NULL, fencing_generation INTEGER NOT NULL,
@@ -291,7 +305,8 @@ CREATE TABLE IF NOT EXISTS log_streams (
   id TEXT PRIMARY KEY, workspace_id TEXT REFERENCES records(id) ON DELETE CASCADE,
   environment_id TEXT REFERENCES environments(id) ON DELETE CASCADE,
   deployment_id TEXT REFERENCES environment_deployments(id) ON DELETE CASCADE,
-  hook_run_id TEXT, service_id TEXT, node_id TEXT, source TEXT NOT NULL, logical_key TEXT, created_at INTEGER NOT NULL
+  hook_run_id TEXT REFERENCES deployment_hook_runs(id), service_id TEXT,
+  node_id TEXT, source TEXT NOT NULL, logical_key TEXT, created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS log_stream_target ON log_streams(environment_id,deployment_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS log_chunks (

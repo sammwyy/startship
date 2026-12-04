@@ -48,6 +48,8 @@ func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 		code := "compose_failed"
 		if errors.Is(err, errArtifactMissing) {
 			code = "artifact_missing"
+		} else if errors.Is(err, errHookBlocked) {
+			code = "hook_failed"
 		}
 		fmt.Fprintf(out, "Compose deployment failed: %v\n", err)
 		_ = a.failProjectIntent(job, code)
@@ -65,23 +67,13 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 	projectName := composeProjectName(intent.EnvironmentID)
 	var artifact store.BuildArtifact
 	var err error
-	if job.RedeployOf == "" {
+	if intent.ArtifactID != nil {
+		artifact, err = a.previousComposeArtifact(intent, intent.ID)
+	} else if job.RedeployOf == "" {
 		artifact, err = a.prepareComposeArtifact(ctx, job, cfg, projectName, out)
 	} else {
 		artifact, err = a.previousComposeArtifact(intent, job.RedeployOf)
 	}
-	if err != nil {
-		return err
-	}
-	path := a.composeArtifactPath(artifact.ID)
-	values, joins, err := a.environmentRuntime(job)
-	if err != nil {
-		return err
-	}
-	if log, ok := out.(*logWriter); ok {
-		log.values = values
-	}
-	model, err := composeActivationModel(path, values, joins)
 	if err != nil {
 		return err
 	}
@@ -97,9 +89,32 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 		if err := tx.Save(r); err != nil {
 			return err
 		}
-		if err := setProjectIntent(tx, job.ID, []string{"building"}, "starting", ""); err != nil {
-			return err
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := a.runBlockingHooks(ctx, job, intent, artifact.Manifest.Outputs); err != nil {
+		return err
+	}
+	path := a.composeArtifactPath(artifact.ID)
+	values, joins, err := a.environmentRuntime(job)
+	if err != nil {
+		return err
+	}
+	for name, value := range job.Env {
+		if _, exists := values[name]; !exists {
+			values[name] = value
 		}
+	}
+	if log, ok := out.(*logWriter); ok {
+		log.values = values
+	}
+	model, err := composeActivationModel(path, values, joins, job.EnvironmentLimits)
+	if err != nil {
+		return err
+	}
+	err = a.store.Tx(func(tx *store.Tx) error {
 		_, err = tx.Exec(`UPDATE deployment_outputs SET health='unknown',endpoints='[]'
 			WHERE deployment_id=(SELECT deployment_id FROM active_environment_deployments WHERE environment_id=?)`, intent.EnvironmentID)
 		return err
@@ -127,10 +142,11 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 		return err
 	}
 	fmt.Fprintln(out, "Compose deployment is active")
+	a.runPostHooks(ctx, job, intent, artifact.Manifest.Outputs, out)
 	return nil
 }
 
-func composeActivationModel(path string, values map[string]string, joins []netJoin) (compose.Model, error) {
+func composeActivationModel(path string, values map[string]string, joins []netJoin, limits store.EnvironmentLimits) (compose.Model, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -149,6 +165,12 @@ func composeActivationModel(path string, values map[string]string, joins []netJo
 			env[key] = value
 		}
 		service["environment"] = env
+		if limits.MemoryMB > 0 {
+			service["mem_limit"] = strconv.Itoa(limits.MemoryMB) + "m"
+		}
+		if limits.CPUs > 0 {
+			service["cpus"] = limits.CPUs
+		}
 		if len(joins) == 0 {
 			continue
 		}
@@ -239,30 +261,22 @@ func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg com
 		outputs = append(outputs, store.ArtifactOutput{LogicalKey: key, RootDir: key, Kind: "container", ImageID: id, Port: port, BuildType: "compose"})
 		service["image"] = id
 		delete(service, "build")
-		if len(job.Env) != 0 {
-			env, _ := service["environment"].(map[string]any)
-			if env == nil {
-				env = map[string]any{}
-			}
-			for key, value := range job.Env {
-				env[key] = value
-			}
-			service["environment"] = env
-		}
-		if job.EnvironmentLimits.MemoryMB > 0 {
-			service["mem_limit"] = strconv.Itoa(job.EnvironmentLimits.MemoryMB) + "m"
-		}
-		if job.EnvironmentLimits.CPUs > 0 {
-			service["cpus"] = job.EnvironmentLimits.CPUs
-		}
 		service["security_opt"] = []any{"no-new-privileges:true"}
+	}
+	delete(model, "name")
+	for _, kind := range []string{"networks", "volumes", "configs", "secrets"} {
+		items, _ := model[kind].(map[string]any)
+		for _, raw := range items {
+			item, _ := raw.(map[string]any)
+			delete(item, "name")
+		}
 	}
 	digest, err := saveComposeModel(path, model)
 	if err != nil {
 		return store.BuildArtifact{}, err
 	}
 	artifact := store.BuildArtifact{ID: job.ID, ProjectID: job.ProjectID, Strategy: "compose", SourceRevision: commit,
-		Platform: runtime.GOOS + "/" + runtime.GOARCH, BuildHash: digest,
+		Platform: runtime.GOOS + "/" + runtime.GOARCH, BuildHash: buildCompatibility(job),
 		Manifest: store.ArtifactManifest{Version: 1, Outputs: outputs, ComposeConfigDigest: digest}}
 	if err := a.store.Tx(func(tx *store.Tx) error { return tx.InsertArtifact(artifact) }); err != nil {
 		return store.BuildArtifact{}, err
@@ -274,7 +288,11 @@ func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg com
 func (a *Server) previousComposeArtifact(intent store.Deployment, id string) (store.BuildArtifact, error) {
 	var artifact store.BuildArtifact
 	err := a.store.Tx(func(tx *store.Tx) error {
-		d, err := tx.GetDeployment(intent.EnvironmentID, id)
+		d := intent
+		var err error
+		if id != intent.ID {
+			d, err = reuseParent(tx, intent, id)
+		}
 		if err != nil {
 			return err
 		}

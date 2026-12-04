@@ -113,7 +113,7 @@ func (a *Server) projectStrategyAPI(w http.ResponseWriter, r *http.Request, x *a
 		if result.Kind != proposed.Kind {
 			var busy bool
 			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM environment_deployments WHERE project_id=? AND
-				state IN ('queued','building','testing','starting','activating','running'))`, project.ID).Scan(&busy); err != nil {
+				state IN ('queued','building','testing','pre_deploy','release','starting','activating','running','unknown'))`, project.ID).Scan(&busy); err != nil {
 				return err
 			}
 			if busy {

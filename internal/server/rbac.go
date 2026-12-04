@@ -58,6 +58,9 @@ var permissionCatalog = []Permission{
 	{"project.settings", "Edit settings", "Change build settings, root directory, port and tests.", "Projects", scopeProject},
 	{"project.environment", "Manage environment", "View and edit environment variables and secrets.", "Projects", scopeProject},
 	{"environments.manage", "Manage deployment targets", "Create environments and change their branch, limits and deploy policy.", "Projects", scopeProject},
+	{"environment.promote", "Promote to Production", "Deploy a sealed artifact from another environment to Production.", "Projects", scopeProject},
+	{"deployment_hooks.manage", "Manage deployment hooks", "Configure executable lifecycle hooks for this project.", "Projects", scopeProject},
+	{"deployment_hooks.retry", "Override deployment hooks", "Retry an idempotent hook or resolve an indeterminate run.", "Projects", scopeProject},
 	{"environment.access.manage", "Manage environment restrictions", "Restrict existing project access for an environment.", "Projects", scopeProject},
 	{"environment.secrets.manage", "Manage environment secrets", "Add, rotate or revoke write-only runtime secrets.", "Projects", scopeProject},
 	{"project.source", "Manage source", "Change repository, branch, access token and webhook secret.", "Projects", scopeProject},
@@ -118,10 +121,10 @@ func allPermissionKeys() []string {
 }
 
 var (
-	projectPermissions = []string{"project.view", "logs.view", "traffic.view", "deploy", "project.settings", "project.environment", "environments.manage", "environment.secrets.manage", "project.source", "domains.manage"}
+	projectPermissions = []string{"project.view", "logs.view", "traffic.view", "deploy", "project.settings", "project.environment", "environments.manage", "environment.promote", "environment.secrets.manage", "project.source", "domains.manage"}
 	builtinRoles       = []Role{
 		{ID: platformAdminRole, Name: "Platform Admin", Color: "#f5a524", Icon: "crown", Permissions: allPermissionKeys(), Fixed: true},
-		{ID: "administrator", Name: "Administrator", Color: "#e5484d", Icon: "shield", Permissions: append([]string{"activity.view", "firewall.view", "firewall.manage", "services.manage", "services.metrics.view", "observability.manage", "networks.manage", "apps.manage", "workspace.manage", "workspace.domains", "integrations.view", "integrations.manage", "projects.create", "members.manage", "project.delete", "files.read", "files.write", "containers.exec", "environment.access.manage"}, projectPermissions...)},
+		{ID: "administrator", Name: "Administrator", Color: "#e5484d", Icon: "shield", Permissions: append([]string{"activity.view", "firewall.view", "firewall.manage", "services.manage", "services.metrics.view", "observability.manage", "networks.manage", "apps.manage", "workspace.manage", "workspace.domains", "integrations.view", "integrations.manage", "projects.create", "members.manage", "project.delete", "files.read", "files.write", "containers.exec", "environment.access.manage", "deployment_hooks.manage", "deployment_hooks.retry"}, projectPermissions...)},
 		{ID: "contributor", Name: "Contributor", Color: "#3e63dd", Icon: "wrench", Permissions: append([]string{"firewall.view", "integrations.view", "services.manage", "services.metrics.view", "networks.manage", "projects.create"}, projectPermissions...)},
 		{ID: "member", Name: "Member", Color: "#30a46c", Icon: "eye", Permissions: []string{"project.view", "logs.view", "traffic.view"}},
 		{ID: "guest", Name: "Guest", Color: "#8b8d98", Icon: "user", Permissions: []string{}},

@@ -1,0 +1,65 @@
+.lifecycle-panel,
+.lifecycle-editor {
+  display: grid;
+  gap: 12px;
+}
+.lifecycle-panel {
+  margin-block: 12px;
+  padding: 16px;
+}
+.lifecycle-panel h2,
+.lifecycle-panel p {
+  margin: 0;
+}
+.lifecycle-panel h2 + p {
+  margin-top: 4px;
+}
+.lifecycle-actions {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lifecycle-actions .service-picker {
+  min-width: min(210px, 100%);
+}
+.lifecycle-diff {
+  overflow: auto;
+}
+.lifecycle-diff code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.lifecycle-hook summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+.lifecycle-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 12px;
+}
+.lifecycle-checkboxes {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.lifecycle-runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lifecycle-runs li {
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 7px 0;
+}
+.lifecycle-runs li > div:first-child {
+  flex: 1 1 230px;
+}
+.lifecycle-panel .log {
+  max-height: 280px;
+  overflow: auto;
+}

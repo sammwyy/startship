@@ -316,6 +316,8 @@ func mcpEnvironmentAction(method, suffix string) func(*mcpCall, map[string]any) 
 			return c.do(method, projectPath+"/strategy"+suffix, map[string]any{"config": in["config"], "environment_id": envID})
 		case "/outputs":
 			return c.do(method, path+"/deployments/"+url.PathEscape(str(in, "deployment"))+"/outputs", nil)
+		case "/hook-runs":
+			return c.do(method, path+"/deployments/"+url.PathEscape(str(in, "deployment"))+"/hook-runs", nil)
 		default:
 			var body any
 			if method == "POST" {
@@ -441,6 +443,21 @@ func init() {
 		tool("deploy_environment", "Deploy an environment", "Queue the selected environment's configured deployment strategy.", false, true,
 			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name."), "no_cache": map[string]any{"type": "boolean"}}, "project", "environment"),
 			mcpEnvironmentAction("POST", "/deployments")),
+		tool("list_deployment_hook_runs", "List deployment hook runs", "Inspect ordered hook attempts without executable specifications or secret values.", true, false,
+			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name."), "deployment": text("Deployment ID.")}, "project", "environment", "deployment"),
+			mcpEnvironmentAction("GET", "/hook-runs")),
+		tool("promote_environment", "Promote an environment artifact", "Queue an immutable artifact in the selected destination after explicit confirmation.", false, true,
+			object(map[string]any{"project": projectArg, "environment": text("Destination environment ID or name."), "source_environment": text("Source environment ID."), "deployment": text("Source deployment ID."), "confirm": map[string]any{"type": "boolean"}}, "project", "environment", "source_environment", "deployment", "confirm"),
+			func(c *mcpCall, in map[string]any) (any, error) {
+				if in["confirm"] != true {
+					return nil, errors.New("explicit confirmation is required")
+				}
+				path, err := mcpEnvironmentPath(c, in)
+				if err != nil {
+					return nil, err
+				}
+				return c.do("POST", path+"/promotions", map[string]string{"source_environment_id": str(in, "source_environment"), "source_deployment_id": str(in, "deployment")})
+			}),
 		tool("validate_compose", "Validate Docker Compose", "Validate the checked-in Compose topology with the selected environment's inputs.", true, false,
 			object(map[string]any{"project": projectArg, "environment": text("Environment ID or name."), "config": map[string]any{"type": "object"}}, "project", "environment"),
 			mcpEnvironmentAction("POST", "/compose/validate")),
@@ -546,6 +563,11 @@ func init() {
 				path := strings.TrimPrefix(strings.TrimPrefix(str(in, "path"), "/"), "api/")
 				if path == "" || path == "mcp" || strings.HasPrefix(path, "mcp?") {
 					return nil, errors.New("path is required")
+				}
+				pathOnly, _, _ := strings.Cut(path, "?")
+				if strings.Contains(pathOnly, "/hook-runs/") && !strings.EqualFold(str(in, "method"), "GET") ||
+					strings.HasSuffix(pathOnly, "/hooks") && !strings.EqualFold(str(in, "method"), "GET") {
+					return nil, errors.New("hook overrides and hook configuration writes require an operator outside MCP")
 				}
 				var body any
 				if v, ok := in["body"].(map[string]any); ok {

@@ -80,9 +80,9 @@ type liveSub struct {
 	ProjectID     string `json:"project_id"`
 	WorkspaceID   string `json:"workspace_id"`
 	ReleaseID     string `json:"release_id"`
+	EnvironmentID string `json:"environment_id"`
 	ContainerID   string `json:"container_id"`
 	RunID         string `json:"run_id"`
-	EnvironmentID string `json:"environment_id"`
 	DeploymentID  string `json:"deployment_id"`
 	ServiceID     string `json:"service_id"`
 	NodeID        string `json:"node_id"`
@@ -164,8 +164,11 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 		}
 		_, r, why := a.liveEnvironmentScope(x, s, p, "logs.view")
 		return x, r, why
-	case "project", "environments", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
+	case "project", "environments", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
 		id, kind = s.ProjectID, "projects"
+		if s.Topic == "hook_log" {
+			perm = "logs.view"
+		}
 		if s.Topic == "cron_run_log" {
 			if s.RunID == "" {
 				return x, Record{}, "invalid subscription"
@@ -229,6 +232,32 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 	}
 	if !x.visible(r) || perm != "" && !x.can(r, perm) {
 		return x, r, "forbidden"
+	}
+	if s.Topic == "deployment_hooks" || s.Topic == "hook_log" {
+		err := a.store.Tx(func(tx *store.Tx) error {
+			env, err := tx.GetEnvironment(r.ID, s.EnvironmentID)
+			if err != nil {
+				return err
+			}
+			if !x.environmentAllows(tx, r, env.ID, "project.view") ||
+				s.Topic == "hook_log" && !x.environmentAllows(tx, r, env.ID, "logs.view") {
+				return errEnvironmentDenied
+			}
+			if _, err := tx.GetDeployment(env.ID, s.ReleaseID); err != nil {
+				return err
+			}
+			if s.Topic == "hook_log" {
+				_, err := tx.HookRun(s.ReleaseID, s.RunID)
+				return err
+			}
+			return nil
+		})
+		if err != nil {
+			if err == errEnvironmentDenied {
+				return x, r, "forbidden"
+			}
+			return x, r, "not found"
+		}
 	}
 	if s.Topic == "traffic" && !x.productionAllows(r, "traffic.view") ||
 		(s.Topic == "uptime" || s.Topic == "cron") && !x.productionAllows(r, "project.view") ||
@@ -296,6 +325,22 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 			return nil, nil, r, "metrics unavailable"
 		}
 		return h, nil, r, ""
+	case "deployment_hooks", "hook_log":
+		var data any
+		err := a.store.Tx(func(tx *store.Tx) error {
+			if s.Topic == "hook_log" {
+				log, err := tx.HookLogs(s.ReleaseID, s.RunID)
+				data = map[string]string{"log": log}
+				return err
+			}
+			runs, err := hookReadRuns(tx, s.ReleaseID)
+			data = runs
+			return err
+		})
+		if err != nil {
+			return nil, nil, r, "hook data unavailable"
+		}
+		return data, nil, r, ""
 	case "environments":
 		views := []environmentRead{}
 		traffic := x.can(r, "traffic.view")
@@ -731,6 +776,8 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = s.Topic
 				case "environments":
 					key = "environments:" + s.ProjectID
+				case "deployment_hooks", "hook_log":
+					key = "deployment_hooks:" + s.EnvironmentID
 				case "uptime":
 					key = "uptime:" + s.ProjectID
 				case "cron":
@@ -741,6 +788,11 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = s.Topic + ":" + s.WorkspaceID
 				}
 				_, relevant := pending[key]
+				if s.Topic == "deployment_hooks" || s.Topic == "hook_log" {
+					_, policyChanged := pending["environments:"+s.ProjectID]
+					_, rolesChanged := pending["workspaces"]
+					relevant = relevant || policyChanged || rolesChanged
+				}
 				for _, e := range pending {
 					if e.record.Kind == "projects" && (s.Topic == "release_log" || s.Topic == "container_log") {
 						if _, _, why := a.liveAccess(uid, s); why != "" {
