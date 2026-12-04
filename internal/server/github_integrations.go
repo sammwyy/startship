@@ -271,31 +271,41 @@ func githubStateDigest(state string) string {
 	return hex.EncodeToString(d[:])
 }
 
-func (a *Server) startGitHubConnect(ctx context.Context, workspace, actor string) (map[string]any, error) {
+func githubWorkspaceIntegrationsURL(workspace string) string {
+	return "/#/workspace/" + url.PathEscape(workspace) + "/integrations"
+}
+
+type githubConnectAttempt struct {
+	ID        string `json:"id"`
+	URL       string `json:"url"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+func (a *Server) startGitHubConnect(ctx context.Context, workspace, actor string) (githubConnectAttempt, error) {
 	g, err := a.githubApp()
 	if err != nil {
-		return nil, errors.New("a Platform Admin must configure the GitHub App first")
+		return githubConnectAttempt{}, errors.New("a Platform Admin must configure the GitHub App first")
 	}
 	if g.ClientSecret == "" {
-		return nil, errors.New("the GitHub App needs a client secret to verify who installs it; ask a Platform Admin to add one")
+		return githubConnectAttempt{}, errors.New("the GitHub App needs a client secret to verify who installs it; ask a Platform Admin to add one")
 	}
 	if actor == "" {
-		return nil, errors.New("connecting GitHub needs a user actor")
+		return githubConnectAttempt{}, errors.New("connecting GitHub needs a user actor")
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return nil, err
+		return githubConnectAttempt{}, err
 	}
 	state, id := base64.RawURLEncoding.EncodeToString(raw), randomID()
 	expires := time.Now().Add(15 * time.Minute).Unix()
 	now := time.Now().Unix()
 	if _, err := a.store.DB.ExecContext(ctx, "DELETE FROM github_connect_attempts WHERE expires_at<?", now-86400); err != nil {
-		return nil, err
+		return githubConnectAttempt{}, err
 	}
 	if _, err := a.store.DB.ExecContext(ctx, "INSERT INTO github_connect_attempts(state_digest,id,workspace_id,actor_id,phase,expires_at) VALUES(?,?,?,?,'pending',?)", githubStateDigest(state), id, workspace, actor, expires); err != nil {
-		return nil, err
+		return githubConnectAttempt{}, err
 	}
-	return map[string]any{"id": id, "url": a.githubWeb() + "/apps/" + url.PathEscape(g.Slug) + "/installations/new?state=" + url.QueryEscape(state), "expires_at": expires}, nil
+	return githubConnectAttempt{id, a.githubWeb() + "/apps/" + url.PathEscape(g.Slug) + "/installations/new?state=" + url.QueryEscape(state), expires}, nil
 }
 
 var githubCallbackPage = template.Must(template.New("github").Parse(`<!doctype html>
@@ -321,6 +331,13 @@ func (a *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	state, code := q.Get("state"), q.Get("code")
 	installation, _ := strconv.ParseInt(q.Get("installation_id"), 10, 64)
+	if _, hint, ok := strings.Cut(state, "."); ok {
+		installation, _ = strconv.ParseInt(hint, 10, 64)
+	} else if state != "" && installation > 0 && code == "" && q.Get("error") == "" {
+		// Manifests cannot enable OAuth during installation. Start user authorization from the setup URL instead.
+		a.authorizeGitHubInstallation(w, r, state, installation)
+		return
+	}
 	digest := githubStateDigest(state)
 	var id, workspace, actor string
 	now := time.Now().Unix()
@@ -330,7 +347,7 @@ func (a *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.store.DB.QueryRow("SELECT id,workspace_id,actor_id FROM github_connect_attempts WHERE state_digest=?", digest).Scan(&id, &workspace, &actor)
-	link := "/workspace/" + url.PathEscape(workspace) + "/integrations"
+	link := githubWorkspaceIntegrationsURL(workspace)
 	finish := func(msg string) {
 		a.store.DB.Exec("UPDATE github_connect_attempts SET phase='failed',error=? WHERE id=?", msg, id)
 		a.publishIntegrations(workspace)
@@ -341,7 +358,7 @@ func (a *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if installation <= 0 || code == "" {
-		finish("GitHub did not return an installation authorization. Make sure the App requests user authorization during installation.")
+		finish("GitHub did not return an installation authorization. Start the connection again from Startship.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
@@ -366,6 +383,29 @@ func (a *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	a.publishIntegrations(workspace)
 	http.Redirect(w, r, link+"?connected="+url.QueryEscape(integrationID), http.StatusSeeOther)
+}
+
+func (a *Server) authorizeGitHubInstallation(w http.ResponseWriter, r *http.Request, state string, installation int64) {
+	g, err := a.githubApp()
+	if err != nil || g.ClientSecret == "" {
+		fail(w, 409, "the platform GitHub App is not fully configured")
+		return
+	}
+	// The installation ID is a hint bound to a fresh OAuth state, not proof of access.
+	next := randomID() + "." + strconv.FormatInt(installation, 10)
+	result, err := a.store.DB.ExecContext(r.Context(), `UPDATE github_connect_attempts SET state_digest=?
+		WHERE state_digest=? AND phase='pending' AND consumed_at IS NULL AND expires_at>=?`,
+		githubStateDigest(next), githubStateDigest(state), time.Now().Unix())
+	if err != nil {
+		fail(w, 500, "could not start GitHub authorization")
+		return
+	}
+	if n, _ := result.RowsAffected(); n != 1 {
+		fail(w, 400, "this GitHub connection link is invalid, expired, or already used")
+		return
+	}
+	query := url.Values{"client_id": {g.ClientID}, "state": {next}}
+	http.Redirect(w, r, a.githubWeb()+"/login/oauth/authorize?"+query.Encode(), http.StatusSeeOther)
 }
 
 func (a *Server) verifyGitHubInstaller(ctx context.Context, code string, installation int64) (githubInstallation, error) {

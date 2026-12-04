@@ -9,6 +9,7 @@ import type { GitHubIntegration, GitHubIntegrations } from "../services/types";
 import { Heading } from "../components/Heading";
 import { Icon } from "../components/Icon";
 import { Empty, ErrorMessage, Loading } from "../components/ui";
+import { useGitHubManifest } from "./useGitHubManifest";
 import "./WorkspaceIntegrationsView.css";
 
 const statusLabels: Record<GitHubIntegration["status"], string> = {
@@ -34,6 +35,7 @@ export function WorkspaceIntegrationsView() {
     workspace_id: id,
   });
   const data = live.data ?? fallback.data;
+  const manifest = useGitHubManifest();
   const base = `workspaces/${id}/integrations`;
   const connect = async () => {
     const attempt = await request<{ url: string }>(
@@ -59,10 +61,23 @@ export function WorkspaceIntegrationsView() {
               <Icon name="github" />
               Connect GitHub
             </button>
+          ) : data &&
+            !data.configured &&
+            data.can_manage &&
+            user?.platform_admin ? (
+            <button
+              className="primary"
+              disabled={manifest.isPending}
+              onClick={() => manifest.mutate({ workspace_id: id })}
+            >
+              <Icon name="github" />
+              {manifest.isPending ? "Opening GitHub…" : "Create GitHub App"}
+            </button>
           ) : undefined
         }
       />
       {params.get("error") && <ErrorMessage error={params.get("error")} />}
+      <ErrorMessage error={manifest.error} />
       {params.get("connected") && (
         <p className="note" role="status">
           GitHub installation connected.
@@ -77,10 +92,18 @@ export function WorkspaceIntegrationsView() {
       ) : !data.configured ? (
         <Empty title="GitHub App not registered">
           {user?.platform_admin ? (
-            <>
-              Register the instance GitHub App in{" "}
-              <Link to="/system/github">System settings</Link> first.
-            </>
+            <span>
+              Create the App on GitHub, then choose which repositories this
+              workspace can access. For organization-owned Apps or manual
+              registration, use{" "}
+              <Link
+                className="github-app-settings-link"
+                to={`/system/github?workspace=${encodeURIComponent(id)}`}
+              >
+                System settings
+              </Link>
+              .
+            </span>
           ) : (
             "A Platform Admin must register the instance GitHub App first."
           )}
