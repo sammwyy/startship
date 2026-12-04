@@ -23,7 +23,42 @@ Use `POST` on the environment collection to create a target, and `PATCH` or `DEL
 
 The Permissions tab and `GET,PUT /api/projects/{project}/environments/{environment}/access` manage deny-only restrictions. A PUT replaces the restrictions and takes the current `version` and a `denies` array of `subject_type` (`user` or `role`), `subject_id`, and `permission` objects. Rules apply to existing project or inherited assignments. They do not grant permissions or widen token scopes. The Platform Admin's interactive session retains emergency access; changes to policy are audited.
 
-Promotion and configuration synchronization are not included in P1.
+## Promotion and configuration sync
+
+On the destination's **Deployments** page, choose a source environment and a sealed deployment. Promotion uses the same images or static files without cloning or rebuilding. The destination supplies runtime variables, secret versions, service bindings, routes, resource limits and hooks; normal deploy permission is required, and Production additionally requires `environment.promote`. Preview artifacts cannot be promoted. A mismatch in build inputs, strategy or platform returns `promotion_requires_build`. Opt in to a clearly separate build using the destination ref if that is the intended recovery.
+
+`POST /promotions` takes `source_environment_id`, `source_deployment_id`, and optional `rebuild_if_incompatible`. The accepted response includes a deployment ID and a `Location` for its status. The optional `Idempotency-Key` matches repeated requests from the same actor and workspace.
+
+In **Environment**, preview configuration changes from another persistent target before applying. Sync adds or updates explicitly configured non-secret build and runtime variables. Destination-only variables, refs, policies, secrets, routes and service bindings stay in place. Sync doesn't start a deployment. `POST /config-sync/preview` takes `source_environment_id` and returns the diff and both versions. Send `source_environment_id`, `source_version`, and `target_version` to `POST /config-sync`. A stale preview returns `409`.
+
+```sh
+startship --json config sync api --from Staging --to Production
+startship config sync api --from Staging --to Production --apply 5 3
+startship promote api --from Staging --to Production --release RELEASE_ID --confirm --wait
+```
+
+## Deployment lifecycle hooks
+
+Manage hooks in **Pipeline** for a persistent environment. The daemon snapshots hooks at enqueue and runs them once per deployment, in phase and order, not once per container:
+
+- **Pre-deploy** runs checks after all build outputs have passed their tests.
+- **Release** blocks runtime startup and activation. Use migrations that are compatible with the old application while it still serves traffic.
+- **Post-deploy** runs after activation. A failure is a warning, not a rollback.
+
+A hook runs in a temporary non-root container without host mounts, a Docker socket, or the project's runtime network. Use a candidate output (a Compose service name or standard output root), or provide an explicit registry image pinned by a SHA-256 digest. Static-only releases need an explicit image. Configure argv as an executable and arguments, one per line. Hooks get target non-secret runtime variables and only the environment secrets or service aliases explicitly listed. Hook environment values must be single-line. Logs are bounded and redact exact configured values; don't print secrets or transform them into output. Service-bound hooks serialize access to the same bound service. There is no network when no service is selected.
+
+In **Deployments**, inspect the hook phase, attempt, exit status, logs and operator decisions. A nonzero exit or timeout blocks activation for pre-deploy and release hooks. Only hooks declared idempotent can be manually retried, and the retry retains `STARTSHIP_HOOK_KEY` across attempts. A daemon interruption after a hook may have started records an unknown result. Once the executor has been fenced, an authorized operator must attest completion or abandon the run. Verify data before deciding: application rollback never downgrades the database. Rollbacks use prior runtime inputs and do not replay mutation hooks; only checks explicitly opted in to rollback may run. Rehearse migrations and verify a separate off-host backup before making destructive changes.
+
+Use `GET,PUT /hooks` with the environment version to manage specifications under `deployment_hooks.manage`. Inspect `GET /deployments/{deployment}/hook-runs`; get redacted output from `GET /deployments/{deployment}/hook-runs/{run}/logs` with `logs.view`. `POST .../{run}/retry` takes `{"confirm":true}`. `POST .../{run}/resolve` also takes `decision` equal to `attest_completed` or `abandon`. Overrides require both `deployment_hooks.retry` and `deploy` in the target.
+
+```sh
+startship --json hooks get api Production
+startship hooks set api Production - < hooks.json
+startship --json hooks runs api Production RELEASE_ID
+startship hooks tail api Production RELEASE_ID RUN_ID --wait
+startship hooks retry api Production RELEASE_ID RUN_ID --confirm
+startship hooks resolve api Production RELEASE_ID RUN_ID attest_completed --confirm
+```
 
 ## Docker Compose
 

@@ -177,6 +177,45 @@ volumes:
 	}
 	check(first, "Production")
 	check(second, "Staging")
+	productionPath := "/environments/" + production.ID
+	call("PUT", productionPath+"/hooks", fmt.Sprintf(`{"version":%d,"hooks":[
+		{"name":"Validate candidate","phase":"release","ordinal":1,"output":"web","argv":["/bin/sh","-c","test \"$LABEL\" = Production && test ! -S /var/run/docker.sock && echo checked"],"timeout_seconds":15},
+		{"name":"Verify activation","phase":"post_deploy","ordinal":1,"output":"web","argv":["/bin/sh","-c","echo post-warning; exit 7"],"timeout_seconds":15}]}`, production.Version+1), 200)
+	promotion := wait(decodeBody[Record](t, call("POST", productionPath+"/promotions",
+		fmt.Sprintf(`{"source_environment_id":%q,"source_deployment_id":%q}`, staging.ID, second.ID), 202)).ID)
+	if promotion.Status != "running" || promotion.Commit != second.Commit || strings.Contains(promotion.Log, "Building Compose services") {
+		t.Fatalf("promotion did not reuse staging artifact: %s", promotion.Log)
+	}
+	check(promotion, "Production")
+	promotionPath := productionPath + "/deployments/" + promotion.ID
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		runs := decodeBody[[]struct {
+			ID, State string
+			ExitCode  *int `json:"exit_code"`
+		}](t, call("GET", promotionPath+"/hook-runs", "", 200))
+		if len(runs) == 2 && runs[1].State == "failed" {
+			if runs[0].State != "succeeded" || runs[1].ExitCode == nil || *runs[1].ExitCode != 7 {
+				t.Fatalf("hooks did not run once with target inputs: %+v", runs)
+			}
+			if log := call("GET", promotionPath+"/hook-runs/"+runs[1].ID+"/logs", "", 200); !strings.Contains(string(log), "post-warning") {
+				t.Fatalf("missing post-deploy log: %s", log)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("post-deploy hook did not reach failed state: %+v", runs)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	call("PUT", productionPath+"/hooks", fmt.Sprintf(`{"version":%d,"hooks":[
+		{"name":"Block activation","phase":"release","ordinal":1,"output":"web","argv":["/bin/sh","-c","exit 8"],"timeout_seconds":15}]}`, production.Version+2), 200)
+	blocked := wait(decodeBody[Record](t, call("POST", productionPath+"/promotions",
+		fmt.Sprintf(`{"source_environment_id":%q,"source_deployment_id":%q}`, staging.ID, second.ID), 202)).ID)
+	if blocked.Status != "failed" {
+		t.Fatalf("release hook did not block activation: %s", blocked.Log)
+	}
+	check(promotion, "Production")
 	volume := func(args ...string) string {
 		t.Helper()
 		base := []string{"compose", "--project-name", composeProjectName(staging.ID), "--file", filepath.Join(repo, "compose.yaml"), "exec", "-T", "web"}
@@ -218,5 +257,5 @@ volumes:
 	if failed.Status != "failed" || !strings.Contains(failed.Log, "migrate") || !strings.Contains(failed.Log, "9") {
 		t.Fatalf("nonzero dependency did not fail deployment: %s: %s", failed.Status, failed.Log)
 	}
-	check(first, "Production")
+	check(promotion, "Production")
 }

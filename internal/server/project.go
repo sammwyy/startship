@@ -165,11 +165,22 @@ func (a *Server) enqueueProjectWith(ctx context.Context, p Record, next Record, 
 		next.Branch = "main"
 	}
 	if err := a.persistProjectIntent(ctx, &next, dispatch); err != nil {
+		if errors.Is(err, errDuplicatePromotion) {
+			return next, nil
+		}
 		return next, err
 	}
+	if err := a.queueProject(next); err != nil {
+		_ = a.failProjectIntent(next, "queue_full")
+		return next, err
+	}
+	return next, nil
+}
+
+func (a *Server) queueProject(next Record) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	key := "project:" + p.ID
+	key := "project:" + next.ProjectID
 	if next.EnvironmentID != "" {
 		key += ":" + next.EnvironmentID
 	}
@@ -185,10 +196,9 @@ func (a *Server) enqueueProjectWith(ctx context.Context, p Record, next Record, 
 	}
 	select {
 	case q <- next.ID:
-		return next, nil
+		return nil
 	default:
-		_ = a.failProjectIntent(next, "queue_full")
-		return next, fmt.Errorf("project deployment queue full")
+		return fmt.Errorf("project deployment queue full")
 	}
 }
 
@@ -202,6 +212,12 @@ func (a *Server) buildProject(id string) {
 		return
 	}
 	defer a.releaseProjectLock(intent)
+	if intent.State == "running" {
+		if artifact, err := a.loadDeploymentArtifact(intent); err == nil {
+			a.runPostHooks(context.Background(), job, intent, artifact.Manifest.Outputs, &logWriter{a: a, id: id})
+		}
+		return
+	}
 	if len(job.ComposeConfig) > 0 {
 		a.buildComposeProject(job, intent)
 		return
@@ -262,7 +278,25 @@ func (a *Server) buildProject(id string) {
 	var plan []pipelineCandidate
 	var artifacts []Record
 	var artifact store.BuildArtifact
-	if job.RedeployOf != "" {
+	if intent.ArtifactID != nil {
+		artifact, artifacts, err = a.rollbackArtifact(intent, job)
+		if err != nil {
+			code = "artifact_missing"
+			return
+		}
+		sealed = true
+		for _, d := range artifacts {
+			c, e := a.store.Get(d.AppID)
+			if e != nil {
+				err = e
+				return
+			}
+			c.Env = maps.Clone(job.Env)
+			c.EnvironmentLimits = job.EnvironmentLimits
+			revisions = append(revisions, d.ID)
+			containers = append(containers, c)
+		}
+	} else if job.RedeployOf != "" {
 		source, e := a.store.Get(job.RedeployOf)
 		if e != nil {
 			err = e
@@ -312,6 +346,9 @@ func (a *Server) buildProject(id string) {
 	existing := a.store.List("apps", p.Owner)
 	skippedReadiness := false
 	var outputs []store.ArtifactOutput
+	if sealed {
+		outputs = artifact.Manifest.Outputs
+	}
 	for i, candidate := range plan {
 		c := Record{ID: randomID(), Kind: "apps", Owner: p.Owner, Parent: p.ID, ProjectID: p.ID, Name: p.Name, Created: time.Now().UTC()}
 		if candidate.RootDir != "." {
@@ -353,17 +390,15 @@ func (a *Server) buildProject(id string) {
 		containers = append(containers, c)
 		a.store.Update(id, func(r *Record) { r.ContainerReleases = append([]string(nil), revisions...) })
 		fmt.Fprintf(logger, "\n--- Container %s · %s · :%d ---\n", c.Name, c.BuildType, c.Port)
-		c.EnvironmentTarget, c.EnvironmentSecrets, c.EnvironmentBindings = job.EnvironmentTarget, job.EnvironmentSecrets, job.EnvironmentBindings
-		if err = a.buildContainer(c, d.ID, checkout, commit); err != nil {
+		if err = a.buildContainer(c, d.ID, checkout, commit, true); err != nil {
 			if errors.Is(err, errUnhealthy) {
 				code = "unhealthy"
 			}
 			return
 		}
 		built, e := a.store.Get(d.ID)
-		if e != nil || built.Status != "ready" {
-			err = fmt.Errorf("container %s did not become healthy", c.Name)
-			code = "unhealthy"
+		if e != nil || built.Status != "prepared" {
+			err = fmt.Errorf("container %s did not prepare an artifact", c.Name)
 			return
 		}
 		output := store.ArtifactOutput{LogicalKey: logicalOutputKey(built.RootDir), RootDir: built.RootDir, BuildType: built.BuildType, Port: built.Port, Kind: "container"}
@@ -380,16 +415,47 @@ func (a *Server) buildProject(id string) {
 			return
 		}
 		outputs = append(outputs, output)
-		if err = a.observeOutput(built, "ready", &output); err != nil {
+		if err = a.observeOutput(built, "starting", &output); err != nil {
 			return
 		}
-		skippedReadiness = skippedReadiness || built.StaticDir == "" && readinessDisabled(built)
 	}
-	if job.RedeployOf == "" {
-		if err = a.sealProjectArtifact(job, commit, plan, outputs); err != nil {
+	if job.RedeployOf == "" && !sealed {
+		if err = a.sealProjectArtifact(job, commit, outputs); err != nil {
 			return
 		}
 		sealed = true
+	}
+	if err = a.runBlockingHooks(context.Background(), job, intent, outputs); err != nil {
+		code = "hook_failed"
+		return
+	}
+	for i, id := range revisions {
+		d, loadErr := a.store.Get(id)
+		if loadErr != nil {
+			err = loadErr
+			return
+		}
+		c := containers[i]
+		c.EnvironmentTarget, c.EnvironmentSecrets, c.EnvironmentBindings = job.EnvironmentTarget, job.EnvironmentSecrets, job.EnvironmentBindings
+		c.Pipeline, c.Port = d.Pipeline, d.Port
+		if d.StaticDir != "" {
+			err = a.activate(c, id)
+		} else {
+			out := &logWriter{a: a, id: id, group: job.ID}
+			err = a.startRelease(c, id, outputs[i].ImageID, d.Network, out)
+		}
+		if err != nil {
+			code = "unhealthy"
+			return
+		}
+		d, err = a.store.Get(id)
+		if err != nil {
+			return
+		}
+		if err = a.observeOutput(d, "ready", &outputs[i]); err != nil {
+			return
+		}
+		skippedReadiness = skippedReadiness || d.StaticDir == "" && readinessDisabled(d)
 	}
 	if err = a.store.Tx(func(tx *store.Tx) error {
 		return setProjectIntent(tx, id, []string{"starting"}, "activating", "")
@@ -402,6 +468,7 @@ func (a *Server) buildProject(id string) {
 		err = a.activateProject(p.ID, id, containers, revisions)
 	}
 	if err == nil {
+		a.runPostHooks(context.Background(), job, intent, outputs, logger)
 		if skippedReadiness {
 			fmt.Fprintln(logger, "Project deployment activated (readiness checks skipped); all containers switched together")
 		} else {
