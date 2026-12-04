@@ -16,6 +16,12 @@
   padding: 14px clamp(18px, 4vw, 48px);
   border-bottom: 1px solid var(--line);
 }
+.instance-logo {
+  box-sizing: content-box;
+  padding: 8px 12px;
+  background: #0d1112;
+  border-radius: 7px;
+}
 .instance-main {
   display: grid;
   place-items: center;

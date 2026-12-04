@@ -310,6 +310,7 @@ func (a *Server) startGitHubConnect(ctx context.Context, workspace, actor string
 
 var githubCallbackPage = template.Must(template.New("github").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GitHub · Startship</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>body{font:15px/1.5 system-ui,sans-serif;max-width:560px;margin:12vh auto;padding:0 24px;color:#1c2024}a{color:#3e63dd}</style></head>
 <body><h1>{{.Title}}</h1><p>{{.Message}}</p>{{if .Link}}<p><a href="{{.Link}}">Return to Startship</a></p>{{end}}</body></html>`))
 
