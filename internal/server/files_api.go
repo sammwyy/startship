@@ -23,7 +23,7 @@ func (a *Server) resolveFileTarget(p []string) (fileTarget, string, bool) {
 		switch p[1] {
 		case "volumes":
 			v, err := getResource[Volume](a, "volumes", p[2])
-			if err == nil && v.Purpose != backupVolumePurpose {
+			if err == nil {
 				t = fileTarget{volume: volumeName(v.ID), workspace: v.WorkspaceID, project: v.ProjectID}
 			}
 		case "containers":

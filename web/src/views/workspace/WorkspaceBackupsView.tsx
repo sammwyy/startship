@@ -1,51 +1,54 @@
 import { Link, useParams } from "react-router-dom";
 import { useDashboard } from "../../layouts/DashboardLayout";
-import { useSession } from "../../providers/SessionProvider";
 import { useBackups, useServices } from "../../services/services";
 import { Heading } from "../../components/Heading";
 import { EngineIcon } from "../../components/EngineIcon";
 import { Icon } from "../../components/Icon";
 import { ErrorMessage } from "../../components/ui";
 import {
-  BackupStorage,
   BackupsPanel,
+  DestinationsPanel,
+  RestoresPanel,
   scheduleLabel,
+  serviceTarget,
+  useBackupPermissions,
 } from "../../components/BackupsPanel";
 export function WorkspaceBackupsView() {
   const id = useParams().workspaceId!,
     { workspace } = useDashboard(),
-    { can } = useSession(),
+    perms = useBackupPermissions(workspace),
     services = useServices(id),
     backups = useBackups(id);
-  const persistent = (services.data?.services || []).filter((s) => s.volume_id);
+  const persistent = (services.data?.services || []).filter((s) => s.volume_id),
+    targets = backups.data?.targets || [];
   return (
     <div className="services-page">
       <Heading
         title="Backups"
         kicker={workspace?.name}
-        subtitle="Scheduled copies of your service volumes, ready to restore."
+        subtitle="Verified copies of your service volumes, stored outside this host and restorable on a fresh one."
       />
       <ErrorMessage error={services.error || services.liveError} />
       <div className="service-detail-grid backups-layout">
         <div className="service-detail-main">
+          <RestoresPanel workspaceId={id} perms={perms} />
           <BackupsPanel
             workspaceId={id}
             services={services.data?.services || []}
-            allowed={can("services.manage", workspace)}
+            perms={perms}
           />
         </div>
         <aside>
+          <DestinationsPanel workspaceId={id} perms={perms} />
           <section className="panel service-panel">
             <div className="service-section-head">
-              <h2>Schedules</h2>
+              <h2>Policies</h2>
               <Icon name="history" />
             </div>
             {persistent.length ? (
               <ul className="backup-schedules">
                 {persistent.map((s) => {
-                  const last = backups.data?.backups.find(
-                    (b) => b.service_id === s.id && b.status === "completed",
-                  );
+                  const t = serviceTarget(targets, s);
                   return (
                     <li key={s.id}>
                       <Link
@@ -55,9 +58,10 @@ export function WorkspaceBackupsView() {
                         <span>
                           <strong>{s.name}</strong>
                           <span>
-                            {scheduleLabel(s.backup)}
-                            {last &&
-                              ` · last ${new Date(last.created).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+                            {scheduleLabel(t?.policy)}
+                            {t?.last_success &&
+                              ` · last ${new Date(t.last_success).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+                            {t?.last_state === "failed" && " · last run failed"}
                           </span>
                         </span>
                       </Link>
@@ -72,7 +76,6 @@ export function WorkspaceBackupsView() {
               </p>
             )}
           </section>
-          <BackupStorage workspaceId={id} />
         </aside>
       </div>
     </div>

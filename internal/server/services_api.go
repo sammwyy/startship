@@ -133,7 +133,7 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 			var vol Volume
 			if s.VolumeID != "" {
 				vol, err = getResource[Volume](a, "volumes", s.VolumeID)
-				if err != nil || vol.WorkspaceID != ws.ID || vol.ServiceID != "" || vol.ProjectID != "" || e.DataPath == "" {
+				if err != nil || vol.WorkspaceID != ws.ID || vol.ServiceID != "" || vol.ProjectID != "" || vol.Purpose != "" || e.DataPath == "" {
 					fail(w, 400, "volume unavailable")
 					return true
 				}
@@ -217,7 +217,7 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 				ProjectID string `json:"project_id"`
 				MountPath string `json:"mount_path"`
 			}
-			if decode(w, r, &input) != nil || v.ServiceID != "" || v.Purpose == backupVolumePurpose {
+			if decode(w, r, &input) != nil || v.ServiceID != "" || v.Purpose != "" {
 				fail(w, 400, "invalid volume")
 				return true
 			}
@@ -254,8 +254,10 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 				fail(w, 409, "volume is in use")
 				return true
 			}
-			if v.Purpose == backupVolumePurpose && len(a.backups(v.WorkspaceID, "")) > 0 {
-				fail(w, 409, "volume still holds backups")
+			var restoring bool
+			a.store.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM restore_runs WHERE old_volume_id=? OR scratch_volume_id=? AND state IN ('queued','verifying','restoring','validating','switching'))", v.ID, v.ID).Scan(&restoring)
+			if restoring {
+				fail(w, 409, "a restore still uses this volume; confirm or roll it back first")
 				return true
 			}
 			if _, err = a.serviceDocker("volume", "rm", volumeName(v.ID)); err != nil {
@@ -341,6 +343,10 @@ func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string,
 			a.audit(r.Context(), uid, "service.update", s.Name, scopeWorkspace, s.WorkspaceID, nil)
 			reply(w, 200, s)
 		case "DELETE":
+			if err := a.forgetServiceBackups(s.WorkspaceID, s.ID); err != nil {
+				fail(w, 409, err.Error())
+				return true
+			}
 			_, existsErr := a.serviceDocker("container", "inspect", serviceContainer(s.ID))
 			if existsErr != nil && !strings.Contains(strings.ToLower(existsErr.Error()), "no such container") && !strings.Contains(strings.ToLower(existsErr.Error()), "no such object") {
 				fail(w, 500, existsErr.Error())

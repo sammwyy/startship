@@ -40,6 +40,11 @@ type Server struct {
 	sleep                sleepRuntime
 	dockerService        func(...string) (string, error)
 	dockerStream         func(io.Writer, ...string) error
+	dockerInput          func(io.Reader, ...string) error
+	backupOnce           sync.Once
+	backupWake           chan struct{}
+	backupMu             sync.Mutex
+	backupActive         int
 	recipes              *registry.Cache[recipes.Registry]
 	serviceCatalog       *registry.Cache[catalog.Registry]
 	recipeFile           func(recipeApp, recipes.File, string, string) (string, error)
@@ -749,6 +754,14 @@ func (a *Server) api() http.Handler {
 				fail(w, 409, "delete workspace services and volumes first")
 				return
 			}
+			if old.Kind == "workspaces" {
+				var held bool
+				a.store.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM backup_destinations WHERE workspace_id=?) OR EXISTS (SELECT 1 FROM backup_runs WHERE workspace_id=?)", old.ID, old.ID).Scan(&held)
+				if held {
+					fail(w, 409, "delete workspace backups and backup destinations first")
+					return
+				}
+			}
 			workspace, project := x.scope(old)
 			deleteRecord := a.store.Delete
 			if old.Kind == "workspaces" {
@@ -757,6 +770,9 @@ func (a *Server) api() http.Handler {
 						return err
 					}
 					if _, err := a.store.DB.Exec("DELETE FROM github_integrations WHERE workspace_id=?", ws.ID); err != nil {
+						return err
+					}
+					if _, err := a.store.DB.Exec("DELETE FROM backup_targets WHERE workspace_id=?", ws.ID); err != nil {
 						return err
 					}
 					return a.store.Delete(ws)

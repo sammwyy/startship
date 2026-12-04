@@ -101,7 +101,7 @@ func Run(settings config.Daemon) {
 	go a.watchRecipeApps(metricsContext)
 	go a.watchUpdates(metricsContext)
 	go a.watchCertificates(metricsContext)
-	go a.scheduleBackups(metricsContext)
+	a.startBackups()
 	go a.watchIdle(metricsContext)
 	go a.watchUptime(metricsContext)
 	go a.runGitHubDispatcher(metricsContext)

@@ -111,7 +111,7 @@ func (s *liveSub) relevant(r Record) bool {
 		return r.Kind == "workspaces"
 	case "certificates":
 		return r.Kind == "certificates" && r.WorkspaceID == s.WorkspaceID
-	case "services", "volumes", "backups", "recipe_apps", "connections", "networks":
+	case "services", "volumes", "backup_runs", "restore_runs", "recipe_apps", "connections", "networks":
 		return r.Kind == s.Topic && r.WorkspaceID == s.WorkspaceID
 	case "release_log":
 		return r.ID == s.ReleaseID
@@ -166,7 +166,7 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 				return x, Record{}, "invalid subscription"
 			}
 		}
-	case "workspace", "domain_grants", "certificates", "services", "volumes", "firewall", "backups", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks", "integrations":
+	case "workspace", "domain_grants", "certificates", "services", "volumes", "firewall", "backup_runs", "restore_runs", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks", "integrations":
 		id, kind = s.WorkspaceID, "workspaces"
 		if s.Topic == "integrations" && !x.at(s.WorkspaceID, "")["integrations.view"] {
 			return x, Record{}, "forbidden"
@@ -179,6 +179,9 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 		}
 		if s.Topic == "firewall" {
 			perm = "firewall.view"
+		}
+		if s.Topic == "backup_runs" || s.Topic == "restore_runs" {
+			perm = "backups.view"
 		}
 		if s.Topic == "certificates" {
 			perm = "workspace.domains"
@@ -357,9 +360,18 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 	case "volumes":
 		a.refreshVolumeSizes(s.WorkspaceID)
 		return map[string]any{"volumes": listResources[Volume](a, "volumes", s.WorkspaceID)}, nil, r, ""
-	case "backups":
-		a.refreshVolumeSizes(s.WorkspaceID)
-		return a.backupsData(s.WorkspaceID, ""), nil, r, ""
+	case "backup_runs":
+		data, err := a.backupsLive(s.WorkspaceID)
+		if err != nil {
+			return nil, nil, r, "backups unavailable"
+		}
+		return data, nil, r, ""
+	case "restore_runs":
+		list, err := a.restoreRuns(s.WorkspaceID, 50)
+		if err != nil {
+			return nil, nil, r, "restores unavailable"
+		}
+		return map[string]any{"restores": list}, nil, r, ""
 	case "certificates":
 		return map[string]any{"certificates": a.certificates(s.WorkspaceID)}, nil, r, ""
 	case "uptime":
@@ -751,7 +763,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					drop(s, why)
 					continue
 				}
-				if key != "" || periodic || s.Topic == "certificates" || s.Topic == "services" || s.Topic == "volumes" || s.Topic == "firewall" || s.Topic == "backups" || s.Topic == "recipe_apps" || s.Topic == "connections" || s.Topic == "networks" {
+				if key != "" || periodic || s.Topic == "certificates" || s.Topic == "services" || s.Topic == "volumes" || s.Topic == "firewall" || s.Topic == "backup_runs" || s.Topic == "restore_runs" || s.Topic == "recipe_apps" || s.Topic == "connections" || s.Topic == "networks" {
 					if run, ok := data.(CronRun); ok {
 						s.logEnd = len(run.Log)
 					}

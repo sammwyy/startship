@@ -304,7 +304,7 @@ export function workspaceCommands(
         "hard-drive",
       ),
     );
-    if (scope && can("files.read", scope) && volume.purpose !== "backups") {
+    if (scope && can("files.read", scope) && !volume.purpose) {
       commands.push(
         ...runtimeActions(
           `volumes/${volume.id}`,
