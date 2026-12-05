@@ -11,6 +11,7 @@ import { ServicePicker } from "../../components/ServiceUI";
 import type { DeploymentEnvironment } from "../../services/types";
 import { queries } from "../../services/queries";
 import { ConfigSync } from "./DeploymentLifecycle";
+import { MaintenanceCard } from "./MaintenanceCard";
 import { PlacementPanel } from "../../components/PlacementPanel";
 
 interface DenyRule {
@@ -31,7 +32,8 @@ function toVariables(data?: Record<string, string>) {
 }
 
 export function EnvironmentView() {
-  const { project, refresh, environment, setEnvironment } = useProject(),
+  const { project, refresh, environment, setEnvironment, routes } =
+      useProject(),
     { can } = useSession(),
     ui = useUI();
   const editable = can("project.environment", project);
@@ -154,6 +156,14 @@ export function EnvironmentView() {
                     })
                 : undefined
             }
+          />
+          <MaintenanceCard
+            key={`${environment.id}:maintenance:${environment.version}`}
+            path={path}
+            environment={environment}
+            host={routes?.[0]?.host}
+            editable={manage}
+            onSave={changed}
           />
           <ErrorMessage
             error={inputs.error || secrets.error || bindings.error}

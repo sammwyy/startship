@@ -364,6 +364,10 @@ const usage = `startship [--json] COMMAND
   environment access PROJECT ENVIRONMENT [JSON]
   environment secrets|set-secret|revoke-secret PROJECT ENVIRONMENT [NAME]
   environment bindings|bind|unbind PROJECT ENVIRONMENT [JSON|BINDING_ID]
+  maintenance status PROJECT [--environment NAME|ID]
+  maintenance on PROJECT [--environment NAME|ID] [--headline TEXT] [--message TEXT]
+                 [--retry-after SECONDS] [--eta TEXT] [--bypass-cidr CIDR,...] [--bypass-token TOKEN]
+  maintenance off PROJECT [--environment NAME|ID]
   rollback PROJECT ENVIRONMENT RELEASE --confirm-compatibility [--wait]
   promote PROJECT --from ENVIRONMENT --to ENVIRONMENT --release RELEASE --confirm [--rebuild-if-incompatible] [--wait]
   config sync PROJECT --from ENVIRONMENT --to ENVIRONMENT [--apply SOURCE_VERSION TARGET_VERSION]
@@ -521,6 +525,9 @@ func (c *cli) run(args []string) error {
 	a = a[1:]
 	if cmd == "environment" {
 		return c.runEnvironmentWrite(a)
+	}
+	if cmd == "maintenance" {
+		return c.runMaintenance(a)
 	}
 	if cmd == "environments" || cmd == "deployments" && len(a) > 0 && a[0] != "list" && a[0] != "get" {
 		return c.runEnvironmentReads(cmd, a)

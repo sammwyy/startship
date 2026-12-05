@@ -48,8 +48,8 @@ func TestWakeProject(t *testing.T) {
 				t.Fatalf("wake calls = %d", wakes)
 			}
 			if wakeError {
-				if w.Code != 503 || w.Body.String() != "Startship: project failed to wake.\n" || calls.Load() != 0 {
-					t.Fatal(w.Code, w.Body.String(), calls.Load())
+				if w.Code != 503 || !strings.Contains(w.Body.String(), "Project failed to wake") || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || calls.Load() != 0 {
+					t.Fatal(w.Code, w.Header().Get("Content-Type"), w.Body.String(), calls.Load())
 				}
 			} else {
 				if w.Code != 200 || calls.Load() != 1 || w.Header().Get("X-Startship-Woke") == "" {
@@ -195,8 +195,8 @@ func TestUpstreamFailureLog(t *testing.T) {
 		r.Update(snapshot)
 		logs.Reset()
 		w := request(r, "GET", "/fail", "", "")
-		if w.Code != http.StatusBadGateway || w.Body.String() != "Startship: upstream unavailable.\n" {
-			t.Fatalf("upstream failure: status = %d, body = %q", w.Code, w.Body.String())
+		if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "Upstream unavailable") || !strings.Contains(w.Header().Get("Content-Type"), "text/html") {
+			t.Fatalf("upstream failure: status = %d, ct = %q, body = %q", w.Code, w.Header().Get("Content-Type"), w.Body.String())
 		}
 		want := fmt.Sprintf("proxy: upstream unavailable: host=%q target=%q project=%q deployment=%q: %q\n", "app.test", address, tc.wantProject, tc.deployment, "EOF")
 		if got := logs.String(); strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, want) {

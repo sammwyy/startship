@@ -30,13 +30,14 @@ type environmentRead struct {
 	ExpiresAt   *int64                  `json:"expires_at"`
 	Limits      store.EnvironmentLimits `json:"limits"`
 	TrafficView bool                    `json:"traffic_view"`
+	Maintenance maintenanceRead         `json:"maintenance"`
 }
 
-func readEnvironment(e store.Environment, trafficView bool) environmentRead {
+func readEnvironment(e store.Environment, trafficView, manage bool) environmentRead {
 	var limits store.EnvironmentLimits
 	_ = json.Unmarshal([]byte(e.Limits), &limits)
 	return environmentRead{e.ID, e.ProjectID, e.WorkspaceID, e.Name, e.Kind, e.Production, e.AutoDeploy,
-		e.RefKind, e.SourceRef, e.Version, e.State, e.CreatedAt, e.ExpiresAt, limits, trafficView}
+		e.RefKind, e.SourceRef, e.Version, e.State, e.CreatedAt, e.ExpiresAt, limits, trafficView, readMaintenance(e, manage)}
 }
 
 type outputRead struct {
@@ -155,6 +156,10 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 		a.environmentConfigSyncAPI(w, r, x, project, path)
 		return
 	}
+	if len(path) == 2 && path[1] == "maintenance" {
+		a.environmentMaintenanceAPI(w, r, x, project, path[0])
+		return
+	}
 	if len(path) == 2 && path[1] == "hooks" {
 		a.environmentHooksAPI(w, r, x, project, path[0])
 		return
@@ -174,6 +179,7 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 	var result any
 	var badRequest error
 	traffic := x.can(project, "traffic.view")
+	manage := x.can(project, "environments.manage")
 	err := a.store.Tx(func(tx *store.Tx) error {
 		current, err := tx.Get(project.ID)
 		if err != nil {
@@ -190,7 +196,7 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 			views := make([]environmentRead, 0, len(envs))
 			for _, e := range envs {
 				if x.environmentAllows(tx, project, e.ID, "project.view") {
-					views = append(views, readEnvironment(e, traffic && x.environmentAllows(tx, project, e.ID, "traffic.view")))
+					views = append(views, readEnvironment(e, traffic && x.environmentAllows(tx, project, e.ID, "traffic.view"), manage && x.environmentAllows(tx, project, e.ID, "environments.manage")))
 				}
 			}
 			result = views
@@ -207,7 +213,7 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 			return sql.ErrNoRows
 		}
 		if len(path) == 1 {
-			result = readEnvironment(env, traffic && x.environmentAllows(tx, project, env.ID, "traffic.view"))
+			result = readEnvironment(env, traffic && x.environmentAllows(tx, project, env.ID, "traffic.view"), manage && x.environmentAllows(tx, project, env.ID, "environments.manage"))
 			return nil
 		}
 		active, err := tx.ActiveDeployment(env.ID)
