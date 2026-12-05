@@ -15,6 +15,7 @@ import (
 	"github.com/sammwyy/startship/internal/firewall"
 	"github.com/sammwyy/startship/internal/router"
 	"github.com/sammwyy/startship/internal/routing"
+	"github.com/sammwyy/startship/internal/store"
 )
 
 type Target = routing.Target
@@ -112,6 +113,17 @@ func (a *Server) refreshLocked() error {
 	routeWorkspace := map[string]string{}
 	asleep := map[string]bool{}
 	addresses := map[string][]string{}
+	maintenance := map[string]router.MaintenancePolicy{}
+	envByID := map[string]store.Environment{}
+	prodEnvByProject := map[string]store.Environment{}
+	if envs, err := a.store.ActiveEnvironments(); err == nil {
+		for _, env := range envs {
+			envByID[env.ID] = env
+			if env.Production {
+				prodEnvByProject[env.ProjectID] = env
+			}
+		}
+	}
 	for _, p := range a.store.List("projects", "") {
 		asleep[p.ID] = p.Sleeping
 	}
@@ -150,6 +162,32 @@ func (a *Server) refreshLocked() error {
 				ws = project.Parent
 			}
 			routeWorkspace[r.ID] = ws
+			envID := r.EnvironmentID
+			if envID == "" {
+				envID = app.EnvironmentID
+			}
+			var routeEnv store.Environment
+			var hasEnv bool
+			if envID != "" {
+				routeEnv, hasEnv = envByID[envID]
+			} else {
+				routeEnv, hasEnv = prodEnvByProject[projectID]
+			}
+			if hasEnv {
+				if cfg := routeEnv.MaintenanceConfig(); cfg.Enabled {
+					maintenance[r.ID] = router.MaintenancePolicy{
+						Enabled:           true,
+						Headline:          cfg.Headline,
+						Message:           cfg.Message,
+						RetryAfterSeconds: cfg.RetryAfterSeconds,
+						ETA:               cfg.ETA,
+						BypassPrefixes:    cfg.ParseBypassPrefixes(),
+						BypassToken:       cfg.BypassToken,
+						ProjectName:       project.Name,
+						EnvironmentName:   routeEnv.Name,
+					}
+				}
+			}
 			if app.EnvironmentID != "" || app.BuildType == "compose" {
 				continue
 			}
@@ -236,7 +274,7 @@ func (a *Server) refreshLocked() error {
 		}
 		policies[ws] = engine
 	}
-	a.publicRouter().Update(router.Snapshot{Targets: targets, RouteWorkspace: routeWorkspace, Policies: policies, Asleep: asleep})
+	a.publicRouter().Update(router.Snapshot{Targets: targets, RouteWorkspace: routeWorkspace, Policies: policies, Asleep: asleep, Maintenance: maintenance})
 	for id, values := range addresses {
 		p, err := a.store.Get(id)
 		if err != nil || slices.Equal(p.Addresses, values) {

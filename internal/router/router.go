@@ -32,6 +32,7 @@ type Snapshot struct {
 	Targets        []Target
 	RouteWorkspace map[string]string
 	Policies       map[string]*firewall.Engine
+	Maintenance    map[string]MaintenancePolicy
 }
 type Traffic struct {
 	ProjectID, Method, Route   string
@@ -86,7 +87,13 @@ func (r *Router) HTTPSPort() string {
 
 // Update takes ownership of copies of the routing slices and maps. Engines are immutable.
 func (r *Router) Update(s Snapshot) {
-	copy := Snapshot{Targets: append([]Target(nil), s.Targets...), RouteWorkspace: map[string]string{}, Policies: map[string]*firewall.Engine{}, Asleep: map[string]bool{}}
+	copy := Snapshot{
+		Targets:        append([]Target(nil), s.Targets...),
+		RouteWorkspace: map[string]string{},
+		Policies:       map[string]*firewall.Engine{},
+		Asleep:         map[string]bool{},
+		Maintenance:    map[string]MaintenancePolicy{},
+	}
 	for id, asleep := range s.Asleep {
 		copy.Asleep[id] = asleep
 	}
@@ -95,6 +102,9 @@ func (r *Router) Update(s Snapshot) {
 	}
 	for ws, e := range s.Policies {
 		copy.Policies[ws] = e
+	}
+	for id, m := range s.Maintenance {
+		copy.Maintenance[id] = m.clone()
 	}
 	r.snapshot.Store(&copy)
 }
@@ -158,6 +168,14 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		defer release()
 	}
+	if policy, ok := snapshot.Maintenance[target.Route.ID]; ok && policy.Enabled {
+		if a.maintenanceBypassed(r, policy) {
+			w.Header().Set("X-Startship-Maintenance-Bypass", "1")
+		} else {
+			writeMaintenanceResponse(w, r, policy)
+			return
+		}
+	}
 	if a.hooks.Activity != nil {
 		if done := a.hooks.Activity(target.Route.ProjectID); done != nil {
 			defer done()
@@ -167,7 +185,7 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if snapshot.Asleep[target.Route.ProjectID] {
 		start := time.Now()
 		if a.hooks.Wake == nil || a.hooks.Wake(r.Context(), target.Route.ProjectID) != nil {
-			http.Error(w, "Startship: project failed to wake.", 503)
+			writeProxyError(w, r, http.StatusServiceUnavailable, "Project failed to wake", "The sleeping application could not be started in time. Try again in a moment.")
 			return
 		}
 		snapshot = a.snapshot.Load()
@@ -181,7 +199,7 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	d := target.Deployment
 	if d.Status != "running" {
-		http.Error(w, "Startship: this container has no healthy deployment yet.", 502)
+		writeProxyError(w, r, http.StatusBadGateway, "Deployment unavailable", "This container does not have a healthy running deployment yet.")
 		return
 	}
 	if target.Route.StripPrefix {
@@ -213,7 +231,7 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if d.IP == "" && d.RemoteRuntime == "" {
-		http.Error(w, "Startship: app unavailable.", 502)
+		writeProxyError(w, r, http.StatusBadGateway, "Application unavailable", "No reachable container endpoint is registered for this deployment.")
 		return
 	}
 	host := d.IP
@@ -224,12 +242,12 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
 	if d.RemoteRuntime != "" {
 		if a.hooks.Remote == nil {
-			http.Error(w, "Startship: agent unavailable.", 502)
+			writeProxyError(w, r, http.StatusBadGateway, "Node agent unavailable", "The remote node agent hosting this deployment is currently unreachable.")
 			return
 		}
 		proxy.Transport = a.hooks.Remote(d, target.Port)
 		if proxy.Transport == nil {
-			http.Error(w, "Startship: agent unavailable.", 502)
+			writeProxyError(w, r, http.StatusBadGateway, "Node agent unavailable", "The remote node agent hosting this deployment is currently unreachable.")
 			return
 		}
 	}
@@ -246,7 +264,12 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			projectID = d.ProjectID
 		}
 		log.Printf("proxy: upstream unavailable: host=%q target=%q project=%q deployment=%q: %q", r.Host, upstream.String(), projectID, d.ID, err)
-		http.Error(w, "Startship: upstream unavailable.", 502)
+		var netErr net.Error
+		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+			writeProxyError(w, r, http.StatusGatewayTimeout, "Gateway timeout", "The upstream application took too long to respond.")
+			return
+		}
+		writeProxyError(w, r, http.StatusBadGateway, "Upstream unavailable", "The upstream application did not accept the connection or closed it unexpectedly.")
 	}
 	proxy.ServeHTTP(w, r)
 }
