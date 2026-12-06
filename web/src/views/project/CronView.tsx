@@ -502,9 +502,11 @@ export function CronView() {
                             </span>
                             <span>
                               Next run:{" "}
-                              {job.enabled
-                                ? job.next_run_human || "Calculating"
-                                : "Paused"}
+                              {!job.enabled
+                                ? "Paused"
+                                : data.paused_by_maintenance
+                                  ? "Paused for maintenance"
+                                  : job.next_run_human || "Calculating"}
                             </span>
                             <span>Timeout: {job.timeout_seconds}s</span>
                           </div>

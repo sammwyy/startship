@@ -147,7 +147,8 @@ describe("CronView", () => {
     mockSnapshot = { ...mockSnapshot, paused_by_maintenance: true };
     renderView();
     expect(screen.getByText("Paused")).toBeInTheDocument();
-    expect(screen.queryByText("in 4h 12m")).not.toBeInTheDocument();
+    expect(screen.getByText(/Paused for maintenance/)).toBeInTheDocument();
+    expect(screen.queryByText(/in 4h 12m/)).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
       "paused while Production is in maintenance mode",
     );
