@@ -29,6 +29,8 @@ type blueprintPlannedProject struct {
 	record  Record
 	compose *composeStrategy
 	envs    []blueprintPlannedEnvironment
+	update  bool
+	save    bool
 }
 
 type blueprintPlannedEnvironment struct {
@@ -36,22 +38,34 @@ type blueprintPlannedEnvironment struct {
 	inputs   map[string]map[string]string
 	secrets  map[string]string
 	bindings map[string]string
+	update   bool
+	changed  bool
+	change   int
 }
 
 type blueprintPlan struct {
-	preview     blueprintPreview
-	projects    []blueprintPlannedProject
-	volumes     []Volume
-	services    []Service
-	connections []Connection
+	preview       blueprintPreview
+	projects      []blueprintPlannedProject
+	volumes       []Volume
+	services      []Service
+	connections   []Connection
+	extra         []func(*store.Tx) error
+	existing      map[string]bool
+	notifications []Record
 }
 
 type blueprintPlanner struct {
 	blueprintPlan
-	request  blueprintRequest
-	perms    map[string]bool
-	required map[string]bool
-	missing  bool
+	request        blueprintRequest
+	perms          map[string]bool
+	required       map[string]bool
+	missing        bool
+	matched        map[string]bool
+	reuse          map[string]string
+	servicePorts   map[int]bool
+	backupServices map[string]bool
+	domains        []WorkspaceDomain
+	projectPerms   map[string]map[string]bool
 }
 
 func (p *blueprintPlanner) change(kind, name, action, reason string) {
@@ -62,7 +76,10 @@ func (p *blueprintPlanner) change(kind, name, action, reason string) {
 }
 
 func (p *blueprintPlanner) name(kind, name string, used map[string]bool, valid func(string) bool, dependent bool) (string, bool, error) {
-	name = p.request.Prefix + name
+	return p.named(kind, p.request.Prefix+name, used, valid, dependent, func(name string) string { return name })
+}
+
+func (p *blueprintPlanner) named(kind, name string, used map[string]bool, valid func(string) bool, dependent bool, fold func(string) string) (string, bool, error) {
 	if !valid(name) {
 		return "", false, invalidBlueprint("invalid " + kind + " name with the selected prefix")
 	}
@@ -70,7 +87,16 @@ func (p *blueprintPlanner) name(kind, name string, used map[string]bool, valid f
 		p.change(kind, name, "skip", "dependency will not be created")
 		return name, false, nil
 	}
-	if used[name] {
+	if used[fold(name)] {
+		if p.request.Mode == "sync" {
+			key := kind + "\x00" + fold(name)
+			if p.matched[key] {
+				return "", false, invalidBlueprint("duplicate " + kind + " name")
+			}
+			p.matched[key] = true
+			p.change(kind, name, "update", "")
+			return name, true, nil
+		}
 		switch p.request.Conflict {
 		case "skip":
 			p.change(kind, name, "skip", "name already in use")
@@ -84,11 +110,11 @@ func (p *blueprintPlanner) name(kind, name string, used map[string]bool, valid f
 					max = 255
 				}
 				name = strings.ToValidUTF8(base[:min(len(base), max-len(suffix))], "") + suffix
-				if !used[name] {
+				if !used[fold(name)] {
 					break
 				}
 			}
-			used[name] = true
+			used[fold(name)] = true
 			p.change(kind, name, "create", "renamed from "+base)
 			return name, true, nil
 		default:
@@ -96,7 +122,8 @@ func (p *blueprintPlanner) name(kind, name string, used map[string]bool, valid f
 			return name, false, nil
 		}
 	}
-	used[name] = true
+	used[fold(name)] = true
+	p.matched[kind+"\x00"+fold(name)] = true
 	p.change(kind, name, "create", "")
 	return name, true, nil
 }
@@ -109,8 +136,13 @@ func (p *blueprintPlanner) secret(ref, sample string, active bool) (string, erro
 	if !active {
 		return sample, nil
 	}
-	p.required[m[1]] = true
 	value, supplied := p.request.Secrets[m[1]]
+	if !supplied {
+		if value, ok := p.reuse[ref]; ok {
+			return value, nil
+		}
+	}
+	p.required[m[1]] = true
 	if !supplied {
 		p.missing = true
 		return sample, nil
@@ -199,7 +231,7 @@ func (p *blueprintPlanner) environments(project Record, input blueprintProject, 
 			action = "skip"
 		}
 		p.change("environment", project.Name+" / "+e.Name, action, "")
-		envs = append(envs, blueprintPlannedEnvironment{e, map[string]map[string]string{"build": build, "runtime": runtime}, secrets, maps.Clone(in.Bindings)})
+		envs = append(envs, blueprintPlannedEnvironment{env: e, inputs: map[string]map[string]string{"build": build, "runtime": runtime}, secrets: secrets, bindings: maps.Clone(in.Bindings), changed: true, change: len(p.preview.Changes) - 1})
 	}
 	if !production {
 		return nil, invalidBlueprint("each project needs a production environment")
@@ -207,8 +239,11 @@ func (p *blueprintPlanner) environments(project Record, input blueprintProject, 
 	return envs, nil
 }
 
-func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[string]bool, b stackBlueprint, request blueprintRequest) (blueprintPlan, error) {
-	p := blueprintPlanner{request: request, perms: perms, required: map[string]bool{}}
+func (a *Server) planBlueprint(tx *store.Tx, ws Record, x *access, perms map[string]bool, projectPerms map[string]map[string]bool, b stackBlueprint, request blueprintRequest) (blueprintPlan, error) {
+	uid := x.uid
+	p := blueprintPlanner{request: request, perms: perms, projectPerms: projectPerms, required: map[string]bool{}, matched: map[string]bool{}}
+	p.existing = map[string]bool{}
+	p.backupServices = map[string]bool{}
 	p.preview = blueprintPreview{Changes: []blueprintChange{}, CanApply: true, Notes: b.Notes}
 	if (len(b.Projects) > 0 && !perms["projects.create"]) ||
 		(len(b.Services)+len(b.Volumes) > 0 && !perms["services.manage"]) ||
@@ -228,19 +263,24 @@ func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[st
 		return p.blueprintPlan, err
 	}
 	projectNames, serviceNames, volumeNames, ports := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[int]bool{}
+	oldProjects, oldServices, oldVolumes := map[string]Record{}, map[string]Service{}, map[string]Volume{}
 	for _, v := range projects {
 		if projectWorkspace(v) == ws.ID {
 			projectNames[v.Name] = true
+			oldProjects[v.Name] = v
 		}
 	}
 	for _, v := range services {
 		if v.WorkspaceID == ws.ID {
 			serviceNames[v.Name] = true
+			oldServices[v.Name] = v
 		}
 		ports[v.ExternalPort] = true
 	}
+	p.servicePorts = ports
 	for _, v := range volumes {
 		volumeNames[v.Name] = true
+		oldVolumes[v.Name] = v
 	}
 	apps, err := blueprintResources[recipeApp](tx, "recipe_apps", "")
 	if err != nil {
@@ -270,11 +310,42 @@ func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[st
 		if err != nil {
 			return p.blueprintPlan, err
 		}
+		change := len(p.preview.Changes) - 1
+		old := oldProjects[name]
+		var oldEnvs []store.Environment
+		if request.Mode == "sync" && old.ID != "" {
+			for _, permission := range blueprintProjectPermissionKeys {
+				if !projectPerms[old.ID][permission] {
+					return p.blueprintPlan, errBlueprintForbidden
+				}
+			}
+			oldEnvs, err = a.blueprintProjectSecrets(tx, &p, x, old, v)
+			if err != nil {
+				return p.blueprintPlan, err
+			}
+		}
 		project, err := p.project(v, ws, name, now, create)
+		p.reuse = nil
 		if err != nil {
 			return p.blueprintPlan, err
 		}
 		if create {
+			project.save = true
+			if oldEnvs != nil {
+				if err := a.reconcileBlueprintProject(tx, x, &p, old, oldEnvs, &project, v, change); err != nil {
+					return p.blueprintPlan, err
+				}
+			}
+			if err := p.planGitHub(tx, &project, v, change); err != nil {
+				return p.blueprintPlan, err
+			}
+			for i, env := range v.Environments {
+				if env.Access != nil {
+					if err := p.planAccess(tx, x, old, &project.envs[i], *env.Access); err != nil {
+						return p.blueprintPlan, err
+					}
+				}
+			}
 			projectIDs[v.Key] = project.record.ID
 		}
 		allProjects = append(allProjects, project)
@@ -305,6 +376,17 @@ func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[st
 		}
 		if create {
 			id := randomID()
+			old := oldVolumes[name]
+			if request.Mode == "sync" && old.ID != "" {
+				if old.Purpose != "" || old.ServiceID != "" && serviceVolumeOwners[v.Key] == "" {
+					return p.blueprintPlan, invalidBlueprint("volume name belongs to a volume managed outside this blueprint")
+				}
+				if old.ProjectID != "" && old.ProjectID != projectID {
+					p.change("volume mount", name, "conflict", "sync cannot move an existing project's volume to another owner")
+				}
+				id = old.ID
+				p.existing[id] = true
+			}
 			volumeIDs[v.Key] = id
 			p.volumes = append(p.volumes, Volume{ID: id, Name: name, WorkspaceID: ws.ID, ProjectID: projectID,
 				MountPath: v.MountPath, CreatedBy: uid, Created: now})
@@ -331,7 +413,9 @@ func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[st
 			return p.blueprintPlan, err
 		}
 		port := v.ExternalPort
-		if create && port != 0 && (ports[port] || a.daemonPortReserved(port) || slices.ContainsFunc(apps, func(app recipeApp) bool {
+		old := oldServices[name]
+		update := request.Mode == "sync" && old.ID != ""
+		if create && port != 0 && (!update || port != old.ExternalPort) && (ports[port] || a.daemonPortReserved(port) || slices.ContainsFunc(apps, func(app recipeApp) bool {
 			return recipePortUsed(app, port, "tcp")
 		})) {
 			action := "conflict"
@@ -344,7 +428,12 @@ func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[st
 			create = false
 			delete(serviceNames, name)
 		}
+		if update && old.Engine == v.Engine {
+			p.reuse = map[string]string{}
+			p.reuseMap(v.Config, old.Config)
+		}
 		cfg, err := p.serviceConfig(v, e, create)
+		p.reuse = nil
 		if err != nil {
 			return p.blueprintPlan, err
 		}
@@ -353,6 +442,25 @@ func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[st
 		}
 		ports[port] = true
 		id, volumeID := randomID(), volumeIDs[v.Volume]
+		change := len(p.preview.Changes) - 1
+		if update {
+			id = old.ID
+			p.existing[id] = true
+			if v.Volume == "" && e.DataPath != "" {
+				volumeID = old.VolumeID
+			}
+		}
+		if update && (old.Engine != e.ID || old.VolumeID != volumeID) {
+			p.preview.Changes[change].Action, p.preview.Changes[change].Reason = "conflict", "sync cannot change an existing service's engine or move its data volume"
+			p.preview.CanApply = false
+			continue
+		}
+		for _, volume := range oldVolumes {
+			if volume.ID == volumeID && volume.ServiceID != "" && volume.ServiceID != id {
+				p.preview.Changes[change].Action, p.preview.Changes[change].Reason = "conflict", "data volume belongs to another service"
+				p.preview.CanApply = false
+			}
+		}
 		serviceIDs[v.Key] = id
 		if volumeID == "" && e.DataPath != "" {
 			volumeName, ok, err := p.name("volume", v.Name+"-data", volumeNames, serviceName.MatchString, false)
@@ -365,13 +473,34 @@ func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[st
 			volumeID = randomID()
 			p.volumes = append(p.volumes, Volume{ID: volumeID, WorkspaceID: ws.ID, Name: volumeName, Created: now, CreatedBy: uid})
 		}
-		p.services = append(p.services, Service{ID: id, WorkspaceID: ws.ID, Name: name, Engine: e.ID, Definition: &e,
+		p.backupServices[id] = volumeID != ""
+		service := Service{ID: id, WorkspaceID: ws.ID, Name: name, Engine: e.ID, Definition: &e,
 			Version: v.Version, Config: cfg, ExternalPort: port, VolumeID: volumeID, Status: "stopped",
-			Created: now, Updated: now, CreatedBy: uid})
+			Created: now, Updated: now, CreatedBy: uid}
+		if update {
+			service = old
+			service.Engine, service.Definition, service.Version, service.Config, service.ExternalPort, service.VolumeID = e.ID, &e, v.Version, cfg, port, volumeID
+			if old.Engine == service.Engine && old.Version == service.Version && maps.Equal(old.Config, cfg) && old.ExternalPort == port && old.VolumeID == volumeID {
+				p.preview.Changes[change].Action = "unchanged"
+				continue
+			}
+			if old.Status != "stopped" && old.Status != "" {
+				p.preview.Changes[change].Action, p.preview.Changes[change].Reason = "conflict", "stop the service before changing its configuration"
+				p.preview.CanApply = false
+				continue
+			}
+			service.Updated = now
+		}
+		p.services = append(p.services, service)
 	}
 	volumeServices := map[string]string{}
 	for _, s := range p.services {
 		volumeServices[s.VolumeID] = s.ID
+	}
+	for _, s := range oldServices {
+		if volumeServices[s.VolumeID] == "" {
+			volumeServices[s.VolumeID] = s.ID
+		}
 	}
 	p.volumes = slices.DeleteFunc(p.volumes, func(v Volume) bool {
 		for key, id := range volumeIDs {
@@ -390,8 +519,47 @@ func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[st
 	for i := range p.volumes {
 		p.volumes[i].ServiceID = volumeServices[p.volumes[i].ID]
 	}
+	for i := range p.volumes {
+		v := &p.volumes[i]
+		if p.existing[v.ID] {
+			old := oldVolumes[v.Name]
+			v.Created, v.CreatedBy = old.Created, old.CreatedBy
+		}
+		for _, old := range oldVolumes {
+			if v.ID != old.ID && v.ProjectID != "" && v.ProjectID == old.ProjectID && v.MountPath == old.MountPath {
+				p.change("volume mount", v.Name, "conflict", "mount path is already in use")
+			}
+		}
+	}
+	p.volumes = slices.DeleteFunc(p.volumes, func(v Volume) bool {
+		if !p.existing[v.ID] {
+			return false
+		}
+		old := oldVolumes[v.Name]
+		if old.ProjectID != v.ProjectID || old.MountPath != v.MountPath || old.ServiceID != v.ServiceID {
+			return false
+		}
+		for i := range p.preview.Changes {
+			change := &p.preview.Changes[i]
+			if change.Kind == "volume" && change.Name == v.Name {
+				change.Action = "unchanged"
+			}
+		}
+		return true
+	})
 	for _, project := range allProjects {
-		for _, env := range project.envs {
+		for i := range project.envs {
+			env := &project.envs[i]
+			previous := map[string]string{}
+			if env.update {
+				bindings, err := tx.EnvironmentBindings(env.env.ID)
+				if err != nil {
+					return p.blueprintPlan, err
+				}
+				for _, binding := range bindings {
+					previous[binding.Alias] = binding.ServiceID
+				}
+			}
 			for _, alias := range slices.Sorted(maps.Keys(env.bindings)) {
 				id, exists := serviceIDs[env.bindings[alias]]
 				if !exists {
@@ -403,15 +571,32 @@ func (a *Server) planBlueprint(tx *store.Tx, ws Record, uid string, perms map[st
 					p.change("binding", name, "skip", "dependency will not be created")
 				} else {
 					env.bindings[alias] = id
-					p.change("binding", name, "create", "")
+					action := "create"
+					if old, ok := previous[alias]; ok {
+						action = "update"
+						if old == id {
+							action = "unchanged"
+						}
+					}
+					p.change("binding", name, action, "")
 				}
+			}
+			if env.update && !maps.Equal(previous, env.bindings) {
+				if !perms["services.manage"] {
+					return p.blueprintPlan, errBlueprintForbidden
+				}
+				env.changed = true
+				p.preview.Changes[env.change].Action = "update"
 			}
 		}
 		if project.record.ID != "" {
 			p.projects = append(p.projects, project)
 		}
 	}
-	if err := p.planConnections(b.Connections, ws.ID, uid, now, projectIDs, serviceIDs); err != nil {
+	if err := p.planConnections(tx, b.Connections, ws.ID, uid, now, projectIDs, serviceIDs); err != nil {
+		return p.blueprintPlan, err
+	}
+	if err := a.planBlueprintExtras(tx, &p, ws.ID, uid, b, projectIDs, serviceIDs, apps); err != nil {
 		return p.blueprintPlan, err
 	}
 	p.preview.RequiredSecrets = append([]string{}, slices.Sorted(maps.Keys(p.required))...)
@@ -517,7 +702,11 @@ func (p *blueprintPlanner) serviceConfig(v blueprintService, engine catalog.Engi
 	return cfg, nil
 }
 
-func (p *blueprintPlanner) planConnections(connections []blueprintConnection, ws, uid string, now time.Time, projects, services map[string]string) error {
+func (p *blueprintPlanner) planConnections(tx *store.Tx, connections []blueprintConnection, ws, uid string, now time.Time, projects, services map[string]string) error {
+	old, err := blueprintResources[Connection](tx, "connections", ws)
+	if err != nil {
+		return err
+	}
 	endpoints := map[string]map[string]string{"project": projects, "service": services}
 	pairs, aliases := map[[2]blueprintEndpoint]bool{}, map[blueprintEndpoint]map[string]bool{}
 	for _, v := range connections {
@@ -544,9 +733,25 @@ func (p *blueprintPlanner) planConnections(connections []blueprintConnection, ws
 			p.change("connection", name, "skip", "dependency will not be created")
 			continue
 		}
-		p.change("connection", name, "create", "")
-		p.connections = append(p.connections, Connection{ID: randomID(), WorkspaceID: ws, Alias: v.Alias,
-			From: Endpoint{v.From.Kind, from}, To: Endpoint{v.To.Kind, to}, Created: now, CreatedBy: uid})
+		c := Connection{ID: randomID(), WorkspaceID: ws, Alias: v.Alias,
+			From: Endpoint{v.From.Kind, from}, To: Endpoint{v.To.Kind, to}, Created: now, CreatedBy: uid}
+		action := "create"
+		for _, existing := range old {
+			if c.From == existing.From && c.To == existing.To && p.request.Mode == "sync" {
+				action = "update"
+				c.ID, c.Created, c.CreatedBy = existing.ID, existing.Created, existing.CreatedBy
+				if c.Alias == existing.Alias {
+					action = "unchanged"
+				}
+			} else if c.From == existing.From && envPrefix(c.Alias) == envPrefix(existing.Alias) {
+				action = "conflict"
+				break
+			}
+		}
+		p.change("connection", name, action, "")
+		if action == "create" || action == "update" {
+			p.connections = append(p.connections, c)
+		}
 	}
 	return nil
 }
@@ -556,7 +761,7 @@ func insertBlueprintResource(tx *store.Tx, table, id, ws string, value any) erro
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec("INSERT INTO "+table+" VALUES(?,?,?)", id, ws, string(body))
+	_, err = tx.Exec("INSERT INTO "+table+" VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", id, ws, string(body))
 	return err
 }
 
@@ -577,32 +782,48 @@ func (a *Server) writeBlueprint(tx *store.Tx, plan blueprintPlan) error {
 		}
 	}
 	for _, p := range plan.projects {
-		if err := tx.Save(p.record); err != nil {
-			return err
-		}
-		kind, config := "standard", []byte("{}")
-		if p.compose != nil {
-			kind = "compose"
-			var err error
-			config, err = json.Marshal(p.compose)
-			if err != nil {
+		if p.save {
+			if err := tx.Save(p.record); err != nil {
 				return err
 			}
-		}
-		if _, err := tx.Exec("INSERT INTO project_deploy_strategies(project_id,kind,config) VALUES(?,?,?)", p.record.ID, kind, string(config)); err != nil {
-			return err
+			kind, config := "standard", []byte("{}")
+			if p.compose != nil {
+				kind = "compose"
+				var err error
+				config, err = json.Marshal(p.compose)
+				if err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec("INSERT INTO project_deploy_strategies(project_id,kind,config) VALUES(?,?,?) ON CONFLICT(project_id) DO UPDATE SET kind=excluded.kind,config=excluded.config", p.record.ID, kind, string(config)); err != nil {
+				return err
+			}
 		}
 		for _, e := range p.envs {
-			if err := a.writeBlueprintEnvironment(tx, e); err != nil {
-				return err
+			if e.changed {
+				if err := a.writeBlueprintEnvironment(tx, e); err != nil {
+					return err
+				}
 			}
+		}
+	}
+	for _, write := range plan.extra {
+		if err := write(tx); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 func (a *Server) writeBlueprintEnvironment(tx *store.Tx, e blueprintPlannedEnvironment) error {
-	if err := tx.CreateEnvironment(e.env); err != nil {
+	if e.update {
+		if err := tx.UpdateEnvironment(e.env); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM environment_service_bindings WHERE environment_id=?", e.env.ID); err != nil {
+			return err
+		}
+	} else if err := tx.CreateEnvironment(e.env); err != nil {
 		return err
 	}
 	if err := tx.ReplaceEnvironmentInputs(e.env.ID, e.inputs); err != nil {
@@ -628,15 +849,17 @@ func (a *Server) writeBlueprintEnvironment(tx *store.Tx, e blueprintPlannedEnvir
 			return err
 		}
 		sealed := box.Seal(nonce, nonce, []byte(value), environmentSecretAAD(e.env.ID, name, id))
-		if _, err := tx.Exec("INSERT INTO environment_secret_versions(id,environment_id,name,version,ciphertext) VALUES(?,?,?,1,?)",
-			id, e.env.ID, name, sealed); err != nil {
+		if _, err := tx.Exec(`INSERT INTO environment_secret_versions(id,environment_id,name,version,ciphertext)
+			VALUES(?,?,?,(SELECT coalesce(max(version),0)+1 FROM environment_secret_versions WHERE environment_id=? AND name=?),?)`,
+			id, e.env.ID, name, e.env.ID, name, sealed); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws Record, uid string, perms map[string]bool, apply bool) {
+func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws Record, x *access, perms map[string]bool, apply bool) {
+	uid := x.uid
 	var req blueprintRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 	decoder.DisallowUnknownFields()
@@ -652,6 +875,10 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 		fail(w, 400, "conflict strategy must be fail, skip or rename")
 		return
 	}
+	if req.Mode != "" && req.Mode != "import" && req.Mode != "sync" || req.Mode == "sync" && req.Conflict != "" && req.Conflict != "fail" {
+		fail(w, 400, "mode must be import or sync; sync does not accept a conflict strategy")
+		return
+	}
 	b, err := parseBlueprint(req.YAML)
 	if err != nil {
 		fail(w, 400, err.Error())
@@ -664,12 +891,20 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 		a.resourcesMu.Lock()
 		defer a.resourcesMu.Unlock()
 	}
+	projectPerms := map[string]map[string]bool{}
+	if req.Mode == "sync" {
+		for _, project := range a.store.List("projects", ws.Owner) {
+			if projectWorkspace(project) == ws.ID {
+				projectPerms[project.ID] = x.at(ws.ID, project.ID)
+			}
+		}
+	}
 	err = a.store.Tx(func(tx *store.Tx) error {
 		current, err := tx.Get(ws.ID)
 		if err != nil || current.Kind != "workspaces" {
 			return errors.New("workspace no longer available")
 		}
-		plan, err = a.planBlueprint(tx, current, uid, perms, b, req)
+		plan, err = a.planBlueprint(tx, current, x, perms, projectPerms, b, req)
 		if err != nil || !apply {
 			return err
 		}
@@ -680,10 +915,18 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 			return err
 		}
 		for _, v := range plan.volumes {
+			if plan.existing[v.ID] {
+				continue
+			}
 			if _, err := a.serviceDocker("volume", "create", volumeName(v.ID)); err != nil {
 				return err
 			}
 			createdVolumes = append(createdVolumes, v)
+		}
+		if req.Mode == "sync" && !slices.ContainsFunc(plan.preview.Changes, func(c blueprintChange) bool {
+			return c.Action == "create" || c.Action == "update" || c.Action == "delete"
+		}) {
+			return nil
 		}
 		return writeAudit(tx, requestSession(r.Context()), uid, "blueprint.apply", "Stack blueprint", "system", scope, nil)
 	})
@@ -713,6 +956,14 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if apply {
+		for _, record := range plan.notifications {
+			a.store.Notify(record)
+		}
+		for _, project := range plan.projects {
+			if slices.ContainsFunc(project.envs, func(e blueprintPlannedEnvironment) bool { return e.changed }) {
+				a.live.publish(liveEvent{changeKey: "environments:" + project.record.ID, record: project.record})
+			}
+		}
 		for _, v := range plan.volumes {
 			a.store.Notify(Record{ID: v.ID, Kind: "volumes", WorkspaceID: ws.ID})
 		}
@@ -721,6 +972,17 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 		}
 		for _, c := range plan.connections {
 			a.store.Notify(Record{ID: c.ID, Kind: "connections", WorkspaceID: ws.ID})
+		}
+		if slices.ContainsFunc(plan.preview.Changes, func(c blueprintChange) bool {
+			return (c.Kind == "domain" || c.Kind == "domain grant" || c.Kind == "app") && (c.Action == "create" || c.Action == "update" || c.Action == "delete")
+		}) {
+			a.publishDomains(ws.ID)
+			a.refresh()
+		}
+		if slices.ContainsFunc(plan.preview.Changes, func(c blueprintChange) bool {
+			return strings.HasPrefix(c.Kind, "backup ") && (c.Action == "create" || c.Action == "update" || c.Action == "delete")
+		}) {
+			a.backupsChanged(ws.ID)
 		}
 		a.publishActivity(uid, scope)
 		reply(w, 201, plan.preview)

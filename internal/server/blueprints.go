@@ -27,6 +27,9 @@ type stackBlueprint struct {
 	Volumes     []blueprintVolume     `json:"volumes,omitempty"`
 	Services    []blueprintService    `json:"services,omitempty"`
 	Connections []blueprintConnection `json:"connections,omitempty"`
+	Domains     []blueprintDomain     `json:"domains,omitempty"`
+	Apps        []blueprintApp        `json:"apps,omitempty"`
+	Backups     *blueprintBackups     `json:"backups,omitempty"`
 	Notes       []string              `json:"notes,omitempty"`
 }
 
@@ -47,6 +50,7 @@ type blueprintProject struct {
 	AutoDeploy   bool                   `json:"auto_deploy,omitempty"`
 	Env          map[string]string      `json:"env,omitempty"`
 	Environments []blueprintEnvironment `json:"environments,omitempty"`
+	GitHub       *blueprintGitHub       `json:"github,omitempty"`
 }
 
 type blueprintEnvironment struct {
@@ -61,6 +65,7 @@ type blueprintEnvironment struct {
 	Runtime    map[string]string       `json:"runtime,omitempty"`
 	Secrets    map[string]string       `json:"secrets,omitempty"`
 	Bindings   map[string]string       `json:"bindings,omitempty"`
+	Access     *[]blueprintDeny        `json:"access,omitempty"`
 }
 
 type blueprintVolume struct {
@@ -92,6 +97,7 @@ type blueprintConnection struct {
 }
 
 type blueprintRequest struct {
+	Mode     string            `json:"mode,omitempty"`
 	YAML     string            `json:"yaml"`
 	Prefix   string            `json:"prefix"`
 	Conflict string            `json:"conflict"`
@@ -194,8 +200,10 @@ func blueprintGitURL(raw string) string {
 	return u.String()
 }
 
+var blueprintProjectPermissionKeys = []string{"project.view", "project.source", "project.settings", "project.environment", "environments.manage", "environment.secrets.manage"}
+
 func blueprintProjectPermissions(x *access, project Record) bool {
-	for _, perm := range []string{"project.view", "project.source", "project.settings", "project.environment", "environments.manage", "environment.secrets.manage"} {
+	for _, perm := range blueprintProjectPermissionKeys {
 		if !x.can(project, perm) {
 			return false
 		}
@@ -228,8 +236,20 @@ func exportBlueprint(tx *store.Tx, x *access, ws Record, selected string, projec
 		if p.GitToken != "" && v.GitURL != "" {
 			v.GitToken = blueprintPlaceholder(key + ".git_token")
 		}
-		if p.SourceArchiveID != "" || p.GitURL != v.GitURL || p.GitHub != nil {
-			notes["Reconnect local archives, GitHub integrations, or Git URL credentials after importing."] = true
+		if p.SourceArchiveID != "" || p.GitURL != v.GitURL {
+			notes["Reconnect local archives or Git URL credentials after importing."] = true
+		}
+		if p.GitHub != nil {
+			if !perms["integrations.view"] {
+				return out, errBlueprintForbidden
+			}
+			var gh blueprintGitHub
+			if err := tx.QueryRow("SELECT account_login FROM github_integrations WHERE id=? AND workspace_id=?", p.GitHub.IntegrationID, ws.ID).Scan(&gh.Account); err != nil {
+				return out, err
+			}
+			gh.Repository = p.GitHub.Repository
+			v.GitHub = &gh
+			v.GitURL, v.GitToken = "", ""
 		}
 		strategy, err := readStrategy(tx, p.ID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -253,6 +273,9 @@ func exportBlueprint(tx *store.Tx, x *access, ws Record, selected string, projec
 			}
 			env, err := exportBlueprintEnvironment(tx, e, fmt.Sprintf("%s.environment-%d", key, len(v.Environments)+1))
 			if err != nil {
+				return out, err
+			}
+			if err := exportBlueprintAccess(tx, x, p, e.ID, &env); err != nil {
 				return out, err
 			}
 			for _, id := range env.Bindings {
@@ -344,6 +367,9 @@ func exportBlueprint(tx *store.Tx, x *access, ws Record, selected string, projec
 	if (len(out.Services)+len(out.Volumes) > 0 && !perms["services.manage"]) ||
 		(len(out.Connections) > 0 && !perms["networks.manage"]) {
 		return out, errBlueprintForbidden
+	}
+	if err := exportBlueprintExtras(tx, ws.ID, selected, perms, projectKeys, serviceKeys, &out); err != nil {
+		return out, err
 	}
 	for note := range notes {
 		out.Notes = append(out.Notes, note)
@@ -441,7 +467,7 @@ func (a *Server) blueprintAPI(w http.ResponseWriter, r *http.Request, path []str
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(data)
 	case len(path) == 5 && target.Kind == "workspaces" && r.Method == http.MethodPost && (path[4] == "validate" || path[4] == "apply"):
-		a.importBlueprintAPI(w, r, ws, x.uid, perms, path[4] == "apply")
+		a.importBlueprintAPI(w, r, ws, x, perms, path[4] == "apply")
 	default:
 		fail(w, 405, "method not allowed")
 	}

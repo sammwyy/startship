@@ -160,6 +160,133 @@ func TestBlueprintAuthorization(t *testing.T) {
 	accountRequest(t, f.h, "POST", path+"/validate", `{"yaml":"apiVersion: startship.io/v1alpha1\nkind: StackBlueprint\nprojects: [{key: a, name: a}]"}`, f.bob, 403)
 }
 
+func TestBlueprintExtendedRoundTripAndSync(t *testing.T) {
+	source, target := newRBACFixture(t), newRBACFixture(t)
+	for i, f := range []rbacFixture{source, target} {
+		f.assign(t, f.alice, f.bobID, "member", scopeWorkspace, f.workspace.ID, 201)
+		f.a.dockerService = func(args ...string) (string, error) { return "ok", nil }
+		f.a.recipes = nil
+		integration := []string{"source-integration", "target-integration"}[i]
+		err := f.a.store.Tx(func(tx *store.Tx) error {
+			key, err := f.a.sealSecret(tx, nil, "blueprint-test", "test-key")
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO github_app_registration VALUES(1,1,'client','app',?,?,NULL,0)", key, key); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO github_integrations(id,workspace_id,registration_id,installation_id,account_id,account_login,account_type,status,connected_at,connected_actor)
+				VALUES(?,?,1,5,1,'org','Organization','active',0,'actor')`, integration, f.workspace.ID); err != nil {
+				return err
+			}
+			_, err = tx.Exec("INSERT INTO github_repositories(integration_id,repository_id,full_name,default_branch,private,available) VALUES(?,4,'org/repo','main',1,1)", integration)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := func(f rbacFixture) string { return "workspaces/" + f.workspace.ID + "/blueprint" }
+	const yml = `apiVersion: startship.io/v1alpha1
+kind: StackBlueprint
+projects:
+  - key: p
+    name: stack-api
+    port: 8080
+    github: {account: org, repository: org/repo}
+    environments:
+      - name: Production
+        production: true
+        access: [{subject_type: user, subject: bob, permission: logs.view}]
+services:
+  - key: cache
+    name: stack-cache
+    engine: redis
+    version: "7.4"
+    config: {password: "${secret:redis.password}"}
+domains:
+  - name: stack.example.test
+    policies: {apex: selected, descendants: all}
+    grants: [{project: p, environment: Production, coverage: apex, pattern_kind: zone}]
+apps:
+  - key: game
+    name: stack-game
+    recipe: minecraft
+    config: {eula: "TRUE"}
+    ports: {game: 25575}
+backups:
+  destinations:
+    - {key: local, name: Local snapshots, kind: local, enabled: true}
+  policies:
+    - {service: cache, destination: local, enabled: true, keep_count: 5, keep_days: 14}
+`
+	first := blueprintRequest{YAML: yml, Secrets: map[string]string{"redis.password": "fixture-redis-secret"}}
+	blueprintTestRequest(t, source, path(source)+"/apply", first, 201)
+	exported := accountRequest(t, source.h, "GET", path(source), "", source.alice, 200).Body.String()
+	for _, field := range []string{"domains:", "access:", "backups:", "apps:", "github:"} {
+		if !strings.Contains(exported, field) {
+			t.Errorf("missing %s", field)
+		}
+	}
+	for _, value := range []string{"fixture-redis-secret", "source-integration", source.bobID} {
+		if strings.Contains(exported, value) {
+			t.Errorf("export leaked %q", value)
+		}
+	}
+	manifest, err := parseBlueprint(exported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.Projects = slices.DeleteFunc(manifest.Projects, func(p blueprintProject) bool { return p.Name != "stack-api" })
+	data, err := marshalBlueprint(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := blueprintRequest{YAML: string(data), Mode: "sync"}
+	preview := blueprintTestRequest(t, target, path(target)+"/validate", req, 200)
+	req.Secrets = map[string]string{}
+	for _, key := range preview.RequiredSecrets {
+		switch key {
+		case "app.stack-game.config.eula":
+			req.Secrets[key] = "TRUE"
+		case "app.stack-game.config.version":
+			req.Secrets[key] = "latest"
+		case "app.stack-game.config.memory":
+			req.Secrets[key] = "2G"
+		default:
+			req.Secrets[key] = "fixture-redis-secret"
+		}
+	}
+	blueprintTestRequest(t, target, path(target)+"/apply", req, 201)
+	req.Secrets = nil
+	preview = blueprintTestRequest(t, target, path(target)+"/validate", req, 200)
+	if !preview.CanApply || len(preview.RequiredSecrets) != 0 {
+		t.Fatalf("no-op sync requested secrets: %+v", preview)
+	}
+	for _, c := range preview.Changes {
+		if c.Action != "unchanged" {
+			t.Errorf("second sync: %+v", c)
+		}
+	}
+	noOp := blueprintTestRequest(t, target, path(target)+"/apply", req, 201)
+	if !slices.Equal(noOp.Changes, preview.Changes) {
+		t.Fatalf("applying the no-op disagreed with its diff: %+v", noOp)
+	}
+	req.YAML = strings.Replace(req.YAML, "port: 8080", "port: 9090", 1)
+	req.YAML = strings.Replace(req.YAML, "keep_count: 5", "keep_count: 8", 1)
+	result := blueprintTestRequest(t, target, path(target)+"/apply", req, 201)
+	for _, kind := range []string{"project", "backup policy"} {
+		if !slices.ContainsFunc(result.Changes, func(c blueprintChange) bool { return c.Kind == kind && c.Action == "update" }) {
+			t.Errorf("no update for %s: %+v", kind, result)
+		}
+	}
+	projects := target.a.store.List("projects", "")
+	index := slices.IndexFunc(projects, func(p Record) bool { return p.Name == "stack-api" })
+	if index < 0 || projects[index].Port != 9090 || projects[index].GitHub == nil || projects[index].GitHub.IntegrationID != "target-integration" {
+		t.Fatal("project config did not reconcile against the target GitHub integration")
+	}
+}
+
 func blueprintTestRequest(t *testing.T, f rbacFixture, path string, req blueprintRequest, status int) blueprintPreview {
 	t.Helper()
 	body, err := json.Marshal(req)
