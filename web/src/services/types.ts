@@ -416,6 +416,17 @@ export interface DomainRoute {
   certificate_id?: string;
   force_https?: boolean;
 }
+export interface EnvironmentMaintenance {
+  enabled: boolean;
+  headline?: string;
+  message?: string;
+  retry_after_seconds?: number;
+  eta?: string;
+  bypass_cidrs?: string[];
+  bypass_token?: string;
+  bypass_token_configured?: boolean;
+  updated_at?: number;
+}
 export interface DeploymentEnvironment {
   id: string;
   kind: "persistent" | "preview";
@@ -428,6 +439,7 @@ export interface DeploymentEnvironment {
   state: "enabled" | "disabled";
   version: number;
   limits: { memory_mb?: number; cpus?: number };
+  maintenance?: EnvironmentMaintenance;
 }
 export interface ProjectStrategy {
   kind: "standard" | "compose";
