@@ -434,6 +434,9 @@ func (a *Server) api() http.Handler {
 		if a.placementAPI(w, r, p, uid, x) {
 			return
 		}
+		if a.blueprintAPI(w, r, p, x) {
+			return
+		}
 		if a.transfersAPI(w, r, p, uid, x) || a.catalogAPI(w, r, p, x) || a.networkAPI(w, r, p, uid, x) || a.firewallAPI(w, r, p, uid, x) || a.backupsAPI(w, r, p, uid, x) || a.servicesAPI(w, r, p, uid, x) || a.networkingAPI(w, r, p, uid, x) || a.certificatesAPI(w, r, p, uid, x) || a.recipeAppsAPI(w, r, p, uid, x) {
 			return
 		}

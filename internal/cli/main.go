@@ -335,6 +335,9 @@ const usage = `startship [--json] COMMAND
   transfer plan KIND ID | transfer copy|move KIND ID DESTINATION [--only | --include KIND:ID ...] [--detach-routes]
                                  kind: projects, apps, services, volumes
                                  includes all linked resources by default
+  blueprint export (--workspace ID | --project ID) [--output startship.yaml]
+  blueprint validate|apply --workspace ID [--file startship.yaml] [--prefix TEXT]
+                           [--conflict fail|skip|rename] [--secret KEY=VALUE ...] [--secrets-file FILE]
   projects list [WORKSPACE] | projects get ID|create NAME WORKSPACE|delete ID
   projects update ID JSON        project settings (same fields as API)
   projects sleep ID | projects wake ID
@@ -527,6 +530,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "transfer" {
 		return c.runTransfer(a)
+	}
+	if cmd == "blueprint" {
+		return c.runBlueprint(a)
 	}
 	if cmd == "config" {
 		if len(a) > 0 && a[0] == "sync" {
