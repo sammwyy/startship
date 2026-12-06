@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useProject } from "../../layouts/ProjectLayout";
 import { ProjectHeading } from "../../components/ProjectHeading";
+import { BlueprintButton } from "../../components/BlueprintDialog";
 import { ResourceTransfer } from "../../components/ResourceTransfer";
 import { ScopedActivityTabs } from "../../components/ScopedActivityTabs";
 import { ProjectSettingsForm } from "../../components/ProjectSettingsForm";
@@ -21,14 +22,23 @@ export function OverviewView() {
       <ProjectHeading
         title={project.name}
         actions={
-          can("project.delete", project) && (
-            <ResourceTransfer
-              kind="projects"
-              id={project.id}
-              name={project.name}
-              workspaceId={project.workspace_id}
-            />
-          )
+          <>
+            {can("project.settings", project) && (
+              <BlueprintButton
+                kind="projects"
+                id={project.id}
+                workspaceId={project.workspace_id}
+              />
+            )}
+            {can("project.delete", project) && (
+              <ResourceTransfer
+                kind="projects"
+                id={project.id}
+                name={project.name}
+                workspaceId={project.workspace_id}
+              />
+            )}
+          </>
         }
       />
       <ScopedActivityTabs scope="project" resource={project} />

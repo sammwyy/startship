@@ -122,6 +122,10 @@ export async function request<T>(
   return data as T;
 }
 
+export async function requestText(path: string, signal?: AbortSignal) {
+  return (await requestResponse(path, undefined, "GET", signal)).text();
+}
+
 export async function download(path: string, filename: string) {
   const response = await requestResponse(path);
   const url = URL.createObjectURL(await response.blob());

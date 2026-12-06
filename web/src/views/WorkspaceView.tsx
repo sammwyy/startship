@@ -10,6 +10,7 @@ import type { Project } from "../services/types";
 import { sourceRequest, sortReleases, text } from "../lib/project";
 import { SourceFields } from "../components/SourceFields";
 import { Heading } from "../components/Heading";
+import { BlueprintButton } from "../components/BlueprintDialog";
 import { ScopedActivityTabs } from "../components/ScopedActivityTabs";
 import { Badge, Empty } from "../components/ui";
 import { Icon } from "../components/Icon";
@@ -76,12 +77,19 @@ export function WorkspaceView() {
         kicker={workspace?.name || "Workspace"}
         subtitle="Your projects, deployments, and everything running."
         actions={
-          can("projects.create", workspace) && (
-            <button className="primary" onClick={create}>
-              <Icon name="plus" />
-              New project
-            </button>
-          )
+          <>
+            {(can("workspace.manage", workspace) ||
+              can("projects.create", workspace) ||
+              can("services.manage", workspace)) && (
+              <BlueprintButton kind="workspaces" id={id} workspaceId={id} />
+            )}
+            {can("projects.create", workspace) && (
+              <button className="primary" onClick={create}>
+                <Icon name="plus" />
+                New project
+              </button>
+            )}
+          </>
         }
       />
       <ScopedActivityTabs

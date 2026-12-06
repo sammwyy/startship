@@ -1,0 +1,164 @@
+.blueprint-dialog {
+  width: min(780px, calc(100vw - 32px));
+}
+
+.blueprint-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 30px;
+  border-bottom: 1px solid var(--line);
+}
+
+.blueprint-tabs button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.blueprint-body {
+  overflow: auto;
+  padding: 16px 30px 20px;
+  display: grid;
+  gap: 12px;
+}
+
+.blueprint-file-head,
+.blueprint-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.blueprint-file-head {
+  justify-content: space-between;
+  min-height: 25px;
+  font-size: 12px;
+}
+
+.blueprint-file-head > :first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.blueprint-file-head .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.blueprint-yaml {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: inherit;
+  font: 12px/1.65 var(--font-mono, monospace);
+  overflow: auto;
+}
+
+pre.blueprint-yaml {
+  max-height: 380px;
+}
+
+textarea.blueprint-yaml {
+  height: 125px;
+  resize: vertical;
+}
+
+.blueprint-options,
+.blueprint-secrets label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.blueprint-options label,
+.blueprint-secrets label {
+  font-size: 12px;
+}
+
+.blueprint-options input {
+  margin-top: 5px;
+}
+
+.blueprint-upload {
+  position: relative;
+  cursor: pointer;
+}
+
+.blueprint-upload:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.blueprint-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.blueprint-diff {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.blueprint-diff .blueprint-file-head,
+.blueprint-diff p {
+  padding: 8px 12px;
+  margin: 0;
+}
+
+.blueprint-diff table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.blueprint-diff :is(th, td) {
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  text-align: left;
+}
+
+.blueprint-diff td:first-child {
+  text-transform: capitalize;
+}
+
+.blueprint-diff small {
+  display: block;
+}
+
+.blueprint-secrets {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 12px 12px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.blueprint-secrets label {
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 550px) {
+  .blueprint-tabs,
+  .blueprint-body,
+  .blueprint-footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .blueprint-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
