@@ -495,13 +495,20 @@ func (a *Server) buildProject(id string) {
 	}
 }
 
-func (a *Server) activateProject(projectID, releaseID string, containers []Record, revisions []string) error {
+func (a *Server) activateProject(projectID, releaseID string, containers []Record, revisions []string) (err error) {
+	defer func() {
+		if err == nil {
+			if job, e := a.store.Get(releaseID); e == nil && job.PreviewID == "" {
+				a.maintenanceAfterActivate(projectID, job.EnvironmentID)
+			}
+		}
+	}()
 	state := a.projectSleepState(projectID)
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	var retired []Record
 	currentRuntimes := map[string]bool{}
-	err := a.store.Tx(func(tx *store.Tx) error {
+	err = a.store.Tx(func(tx *store.Tx) error {
 		p, err := tx.Get(projectID)
 		if err != nil {
 			return err

@@ -303,9 +303,21 @@ export function CronView() {
                   ? "Next scheduled run · live"
                   : "Next scheduled run · offline"}
               </span>
-              <strong>{nextScheduledJob?.next_run_human || "None"}</strong>
+              <strong>
+                {data.paused_by_maintenance
+                  ? "Paused"
+                  : nextScheduledJob?.next_run_human || "None"}
+              </strong>
             </div>
           </div>
+
+          {data.paused_by_maintenance && (
+            <div className="cron-notice" role="status">
+              Scheduled runs are paused while Production is in maintenance mode.
+              They resume automatically when maintenance is turned off; Run now
+              still works.
+            </div>
+          )}
 
           {!data.has_active_image && (
             <div className="cron-notice" role="status">
@@ -490,9 +502,11 @@ export function CronView() {
                             </span>
                             <span>
                               Next run:{" "}
-                              {job.enabled
-                                ? job.next_run_human || "Calculating"
-                                : "Paused"}
+                              {!job.enabled
+                                ? "Paused"
+                                : data.paused_by_maintenance
+                                  ? "Paused for maintenance"
+                                  : job.next_run_human || "Calculating"}
                             </span>
                             <span>Timeout: {job.timeout_seconds}s</span>
                           </div>

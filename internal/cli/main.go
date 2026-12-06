@@ -372,6 +372,7 @@ const usage = `startship [--json] COMMAND
   maintenance status PROJECT [--environment NAME|ID]
   maintenance on PROJECT [--environment NAME|ID] [--headline TEXT] [--message TEXT]
                  [--retry-after SECONDS] [--eta TEXT] [--bypass-cidr CIDR,...] [--bypass-token TOKEN]
+                 [--pause-cron|--no-pause-cron] [--stop-containers|--no-stop-containers]
   maintenance off PROJECT [--environment NAME|ID]
   rollback PROJECT ENVIRONMENT RELEASE --confirm-compatibility [--wait]
   promote PROJECT --from ENVIRONMENT --to ENVIRONMENT --release RELEASE --confirm [--rebuild-if-incompatible] [--wait]

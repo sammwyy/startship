@@ -80,6 +80,8 @@ type CronSnapshot struct {
 	HasActiveImage bool                  `json:"has_active_image"`
 	CanManage      bool                  `json:"can_manage"`
 	CanRun         bool                  `json:"can_run"`
+	// PausedByMaintenance is set while Production maintenance mode pauses scheduled runs.
+	PausedByMaintenance bool `json:"paused_by_maintenance"`
 }
 
 type cronExecRequest struct {
@@ -194,6 +196,10 @@ func (a *Server) tickCron(ctx context.Context, now time.Time) {
 
 		project, err := a.store.Get(job.ProjectID)
 		if err != nil || project.Kind != "projects" {
+			continue
+		}
+		if a.cronPausedByMaintenance(project.ID) {
+			log.Printf("cron job %s (%s): skipped, paused by maintenance mode", job.ID, job.Name)
 			continue
 		}
 		if _, err := a.triggerCronJob(ctx, project, job, "schedule"); err != nil && !errors.Is(err, errCronAlreadyRunning) {
@@ -699,6 +705,8 @@ func (a *Server) cronSnapshot(project Record, x *access) (CronSnapshot, error) {
 		HasActiveImage: primaryImage != "",
 		CanManage:      x.canProduction(project, "project.settings"),
 		CanRun:         x.productionAllows(project, "deploy") && (x.can(project, "deploy") || x.canProduction(project, "project.settings")),
+
+		PausedByMaintenance: a.cronPausedByMaintenance(project.ID),
 	}, nil
 }
 

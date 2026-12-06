@@ -81,6 +81,10 @@ func (c *cli) runMaintenance(args []string) error {
 				return err
 			}
 			body["bypass_token"] = val
+		case "--pause-cron", "--no-pause-cron":
+			body["pause_cron"] = flag == "--pause-cron"
+		case "--stop-containers", "--no-stop-containers":
+			body["stop_containers"] = flag == "--stop-containers"
 		default:
 			return fmt.Errorf("unknown maintenance option %q", flag)
 		}
@@ -159,6 +163,18 @@ func (c *cli) printMaintenanceStatus(v any) error {
 	}
 	if configured, _ := maint["bypass_token_configured"].(bool); configured {
 		fmt.Fprintf(c.out, "Bypass token: configured\n")
+	}
+	if pause, _ := maint["pause_cron"].(bool); pause {
+		fmt.Fprintf(c.out, "Cron jobs:   paused while on\n")
+	}
+	if stop, _ := maint["stop_containers"].(bool); stop {
+		fmt.Fprintf(c.out, "Containers:  stopped while on\n")
+	}
+	if n, ok := m["containers_stopped"].(float64); ok && n > 0 {
+		fmt.Fprintf(c.out, "Stopped now: %d container(s)\n", int(n))
+	}
+	if msg := field(m, "runtime_error"); msg != "" {
+		return fmt.Errorf("maintenance settings saved, but containers were not fully reconciled: %s", msg)
 	}
 	return nil
 }

@@ -29,8 +29,16 @@ type MaintenanceConfig struct {
 	ETA               string   `json:"eta,omitempty"`
 	BypassCIDRs       []string `json:"bypass_cidrs,omitempty"`
 	BypassToken       string   `json:"bypass_token,omitempty"`
+	PauseCron         bool     `json:"pause_cron,omitempty"`
+	StopContainers    bool     `json:"stop_containers,omitempty"`
 	UpdatedAt         int64    `json:"updated_at,omitempty"`
 }
+
+// PausesCron reports whether scheduled jobs must be skipped right now.
+func (m MaintenanceConfig) PausesCron() bool { return m.Enabled && m.PauseCron }
+
+// StopsContainers reports whether the environment's containers must be stopped right now.
+func (m MaintenanceConfig) StopsContainers() bool { return m.Enabled && m.StopContainers }
 
 func hasControlChars(s string, allowNewline bool) bool {
 	for _, r := range s {
@@ -53,6 +61,8 @@ func (m MaintenanceConfig) Validate() (MaintenanceConfig, error) {
 		RetryAfterSeconds: m.RetryAfterSeconds,
 		ETA:               strings.TrimSpace(m.ETA),
 		BypassToken:       strings.TrimSpace(m.BypassToken),
+		PauseCron:         m.PauseCron,
+		StopContainers:    m.StopContainers,
 		UpdatedAt:         m.UpdatedAt,
 	}
 	if len(out.Headline) > MaxMaintenanceHeadlineLen || hasControlChars(out.Headline, false) {

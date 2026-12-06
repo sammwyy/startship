@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { AsyncForm, Field } from "../../components/ui";
 import { request } from "../../services/api";
-import type { DeploymentEnvironment } from "../../services/types";
+import type {
+  DeploymentEnvironment,
+  MaintenanceResponse,
+} from "../../services/types";
 import "./MaintenanceCard.css";
 
 const DEFAULT_HEADLINE = "Scheduled maintenance";
@@ -63,6 +66,11 @@ export function MaintenanceCard({
     (current?.bypass_cidrs ?? []).join(", "),
   );
   const [bypassToken, setBypassToken] = useState(current?.bypass_token ?? "");
+  const [pauseCron, setPauseCron] = useState(Boolean(current?.pause_cron));
+  const [stopContainers, setStopContainers] = useState(
+    Boolean(current?.stop_containers),
+  );
+  const [runtimeError, setRuntimeError] = useState("");
   const [previewTheme, setPreviewTheme] = useState<"dark" | "light">("dark");
   const [toggling, setToggling] = useState(false);
 
@@ -71,7 +79,8 @@ export function MaintenanceCard({
   const previewMessage = message.trim() || DEFAULT_MESSAGE;
 
   async function save(nextEnabled: boolean, notice: string) {
-    await request(
+    setRuntimeError("");
+    const result = await request<MaintenanceResponse | undefined>(
       `${path}/maintenance`,
       {
         version: environment.version,
@@ -82,11 +91,24 @@ export function MaintenanceCard({
         eta: eta.trim(),
         bypass_cidrs: parseBypassList(bypassCidrs),
         bypass_token: bypassToken.trim(),
+        pause_cron: environment.production && pauseCron,
+        stop_containers: stopContainers,
       },
       "PUT",
     );
     await onSave(notice);
+    if (result?.runtime_error) {
+      setRuntimeError(result.runtime_error);
+    }
   }
+
+  const activeLabel = [
+    "Active · 503",
+    current?.pause_cron && "cron paused",
+    current?.stop_containers && "containers stopped",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <section className="panel panel-pad maintenance-card">
@@ -96,7 +118,7 @@ export function MaintenanceCard({
           <span
             className={`maintenance-pill${current?.enabled ? " active" : ""}`}
           >
-            {current?.enabled ? "Active · 503" : "Inactive"}
+            {current?.enabled ? activeLabel : "Inactive"}
           </span>
         </div>
         {editable && (
@@ -179,6 +201,40 @@ export function MaintenanceCard({
               value={eta}
               onChange={(event) => setEta(event.target.value)}
             />
+          </div>
+          <div className="maintenance-bypass">
+            <span className="maintenance-bypass-title">Background work</span>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={environment.production && pauseCron}
+                disabled={!environment.production}
+                onChange={(event) => setPauseCron(event.target.checked)}
+              />{" "}
+              Pause scheduled jobs
+            </label>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={stopContainers}
+                onChange={(event) => setStopContainers(event.target.checked)}
+              />{" "}
+              Stop deployment containers
+            </label>
+            <p className="maintenance-hint">
+              {environment.production
+                ? "Scheduled jobs skip their runs and containers are stopped, so workers and cron writes halt during migrations."
+                : "Containers are stopped, so workers halt during migrations. Scheduled jobs run against Production and are paused there."}{" "}
+              Both resume automatically when maintenance mode is turned off. A
+              deploy during maintenance still starts its containers briefly for
+              health checks before they are stopped.
+            </p>
+            {runtimeError && (
+              <p className="maintenance-hint maintenance-error" role="alert">
+                Settings saved, but some containers could not be reconciled:{" "}
+                {runtimeError}
+              </p>
+            )}
           </div>
           <div className="maintenance-bypass">
             <span className="maintenance-bypass-title">Admin bypass</span>

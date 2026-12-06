@@ -112,6 +112,10 @@
   color: var(--muted);
 }
 
+.maintenance-hint.maintenance-error {
+  color: var(--error);
+}
+
 .maintenance-actions {
   display: flex;
   align-items: center;

@@ -98,6 +98,7 @@ func Run(settings config.Daemon) {
 		log.Fatal(e)
 	}
 	a.restore()
+	go a.reconcileAllMaintenance()
 	a.reconcileServices()
 	metricsDone := a.startObservability(metricsContext)
 	a.initNetwork(settings)

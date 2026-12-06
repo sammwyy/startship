@@ -40,7 +40,9 @@ func TestMaintenanceCLI(t *testing.T) {
 					"eta":                     "10m",
 					"bypass_cidrs":            []string{"10.0.0.0/8", "203.0.113.5"},
 					"bypass_token_configured": true,
+					"stop_containers":         true,
 				},
+				"containers_stopped": 2,
 			})
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
@@ -69,10 +71,13 @@ func TestMaintenanceCLI(t *testing.T) {
 		"--eta", "10m",
 		"--bypass-cidr", "10.0.0.0/8,203.0.113.5",
 		"--bypass-token", "adm-tok",
+		"--stop-containers",
+		"--no-pause-cron",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Maintenance: on") || !strings.Contains(out.String(), "DB migration") || !strings.Contains(out.String(), "Bypass token: configured") {
+	if !strings.Contains(out.String(), "Maintenance: on") || !strings.Contains(out.String(), "DB migration") || !strings.Contains(out.String(), "Bypass token: configured") ||
+		!strings.Contains(out.String(), "Containers:  stopped while on") || !strings.Contains(out.String(), "Stopped now: 2 container(s)") {
 		t.Fatalf("on output = %s", out.String())
 	}
 
@@ -90,6 +95,8 @@ func TestMaintenanceCLI(t *testing.T) {
 		"eta":                 "10m",
 		"bypass_cidrs":        []any{"10.0.0.0/8", "203.0.113.5"},
 		"bypass_token":        "adm-tok",
+		"pause_cron":          false,
+		"stop_containers":     true,
 	}
 	if !reflect.DeepEqual(puts[0], wantOn) {
 		t.Fatalf("on body = %#v, want %#v", puts[0], wantOn)
