@@ -170,7 +170,10 @@ function BlueprintImport({ path }: { path: string }) {
   async function submit(action: "validate" | "apply") {
     setBusy(action);
     setError("");
-    if (action === "validate") setPreview(undefined);
+    if (action === "validate") {
+      setApplied(false);
+      setPreview(undefined);
+    }
     try {
       const result = await request<Preview>(`${path}/${action}`, {
         yaml,

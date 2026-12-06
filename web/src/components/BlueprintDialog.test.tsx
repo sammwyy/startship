@@ -104,4 +104,18 @@ it("requires a dry run and secret values before importing into the workspace", a
       },
     ),
   );
+  expect(screen.getByText("Import result")).toBeInTheDocument();
+
+  vi.mocked(request).mockResolvedValueOnce({
+    ...preview,
+    changes: [{ kind: "project", name: "copy-API", action: "conflict" }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
+  expect(await screen.findByText("Dry-run preview")).toBeInTheDocument();
+  expect(screen.getByText("conflict")).toBeInTheDocument();
+  expect(screen.getByLabelText("project.env.API_KEY")).toHaveValue("");
+  expect(screen.queryByText("Import result")).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Resources are created in this workspace.",
+  );
 });
