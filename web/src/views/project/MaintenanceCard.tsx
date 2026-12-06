@@ -225,7 +225,9 @@ export function MaintenanceCard({
               {environment.production
                 ? "Scheduled jobs skip their runs and containers are stopped, so workers and cron writes halt during migrations."
                 : "Containers are stopped, so workers halt during migrations. Scheduled jobs run against Production and are paused there."}{" "}
-              Both resume automatically when maintenance mode is turned off.
+              Both resume automatically when maintenance mode is turned off. A
+              deploy during maintenance still starts its containers briefly for
+              health checks before they are stopped.
             </p>
             {runtimeError && (
               <p className="maintenance-hint maintenance-error" role="alert">
