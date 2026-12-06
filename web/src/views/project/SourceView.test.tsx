@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -117,6 +117,12 @@ it("previews applied fields, dashboard overrides, and unsupported features", asy
                 value: "dist",
               },
               {
+                name: "outputDirectory",
+                target: "deploy.static",
+                source: "startship.yaml",
+                value: false,
+              },
+              {
                 name: "buildCommand",
                 target: "build.build_command",
                 source: "manual",
@@ -134,6 +140,17 @@ it("previews applied fields, dashboard overrides, and unsupported features", asy
   expect(await screen.findByText("frontend/vercel.json")).toBeVisible();
   expect(screen.getByText("Applied")).toBeVisible();
   expect(screen.getByText("dist")).toBeVisible();
+  const artifactTarget = screen.getByText("deploy.artifact");
+  const staticTarget = screen.getByText("deploy.static");
+  expect(artifactTarget).toBeVisible();
+  expect(staticTarget).toBeVisible();
+  expect(artifactTarget.closest("dt")).toHaveTextContent("outputDirectory");
+  expect(staticTarget.closest("dt")).toHaveTextContent("outputDirectory");
+  expect(
+    within(screen.getByText("false").closest("div")!).getByText(
+      "deploy.static",
+    ),
+  ).toBeVisible();
   expect(screen.getByText("Dashboard override")).toBeVisible();
   expect(screen.getByText("npm run release")).toBeVisible();
   expect(screen.getByText("Unsupported field: functions")).toBeVisible();

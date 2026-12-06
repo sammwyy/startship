@@ -197,6 +197,7 @@
 .source-config-fields dd {
   margin: 0;
 }
+.source-config-fields dt > code,
 .source-config-fields dd > code {
   display: block;
 }

@@ -88,6 +88,7 @@ function ExternalConfigPreview({ projectId }: { projectId: string }) {
                     <div key={field.target}>
                       <dt>
                         <code>{field.name}</code>
+                        <code className="small muted">{field.target}</code>
                       </dt>
                       <dd>
                         <span className="small muted">
