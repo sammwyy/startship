@@ -4,6 +4,7 @@
 
 .blueprint-tabs {
   display: flex;
+  flex-shrink: 0;
   gap: 6px;
   padding: 10px 30px;
   border-bottom: 1px solid var(--line);
@@ -16,8 +17,10 @@
 
 .blueprint-body {
   overflow: auto;
+  min-height: 0;
   padding: 16px 30px 20px;
   display: grid;
+  grid-auto-rows: max-content;
   gap: 12px;
 }
 

@@ -198,6 +198,14 @@ function BlueprintImport({ path }: { path: string }) {
   const hasConflict = preview?.changes.some(
     (change) => change.action === "conflict",
   );
+  const changes = preview?.changes ?? [];
+  const diffRows =
+    mode === "sync"
+      ? [
+          ...changes.filter(({ action }) => action !== "unchanged"),
+          ...changes.filter(({ action }) => action === "unchanged"),
+        ]
+      : changes;
   const ready =
     preview &&
     !hasConflict &&
@@ -318,24 +326,22 @@ function BlueprintImport({ path }: { path: string }) {
                 </tr>
               </thead>
               <tbody>
-                {preview.changes.map(
-                  ({ action, kind, name, reason }, index) => (
-                    <tr key={index}>
-                      <td>
-                        {applied && action === "create"
-                          ? "Created"
-                          : applied && action === "update"
-                            ? "Updated"
-                            : action}
-                      </td>
-                      <td>{kind}</td>
-                      <td>
-                        {name}
-                        {reason && <small>{reason}</small>}
-                      </td>
-                    </tr>
-                  ),
-                )}
+                {diffRows.map(({ action, kind, name, reason }, index) => (
+                  <tr key={index}>
+                    <td>
+                      {applied && action === "create"
+                        ? "Created"
+                        : applied && action === "update"
+                          ? "Updated"
+                          : action}
+                    </td>
+                    <td>{kind}</td>
+                    <td>
+                      {name}
+                      {reason && <small>{reason}</small>}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
             {preview.notes?.map((note) => (

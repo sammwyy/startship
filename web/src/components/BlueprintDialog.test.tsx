@@ -123,7 +123,11 @@ it("requires a dry run and secret values before importing into the workspace", a
 it("previews sync updates and reports a no-op sync", async () => {
   vi.mocked(request)
     .mockResolvedValueOnce({
-      changes: [{ kind: "project", name: "API", action: "update" }],
+      changes: [
+        { kind: "project", name: "Stable", action: "unchanged" },
+        { kind: "project", name: "API", action: "update" },
+        { kind: "project", name: "New", action: "create" },
+      ],
       required_secrets: [],
       can_apply: true,
     })
@@ -154,6 +158,12 @@ it("previews sync updates and reports a no-op sync", async () => {
   expect(sync).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
   await screen.findByText("update");
+  expect(
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.textContent),
+  ).toEqual(["updateprojectAPI", "createprojectNew", "unchangedprojectStable"]);
   expect(sync).toBeEnabled();
   fireEvent.click(sync);
   await screen.findByText("Sync result");
