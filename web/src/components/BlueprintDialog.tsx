@@ -13,7 +13,7 @@ type Preview = {
   changes: {
     kind: string;
     name: string;
-    action: "create" | "conflict" | "skip";
+    action: "create" | "update" | "unchanged" | "conflict" | "skip";
     reason?: string;
   }[];
   required_secrets: string[];
@@ -153,6 +153,7 @@ function BlueprintExport({ path }: { path: string }) {
 function BlueprintImport({ path }: { path: string }) {
   const [yaml, setYAML] = useState("");
   const [prefix, setPrefix] = useState("");
+  const [mode, setMode] = useState("import");
   const [conflict, setConflict] = useState("fail");
   const [preview, setPreview] = useState<Preview>();
   const [secrets, setSecrets] = useState<Record<string, string>>({});
@@ -178,7 +179,7 @@ function BlueprintImport({ path }: { path: string }) {
       const result = await request<Preview>(`${path}/${action}`, {
         yaml,
         prefix,
-        conflict,
+        ...(mode === "sync" ? { mode } : { conflict }),
         secrets,
       });
       setPreview(result);
@@ -245,6 +246,19 @@ function BlueprintImport({ path }: { path: string }) {
           }}
         />
         <div className="blueprint-options">
+          <ServicePicker
+            label="Mode"
+            value={mode}
+            disabled={!!busy}
+            options={[
+              { value: "import", label: "Create new resources" },
+              { value: "sync", label: "Sync existing resources" },
+            ]}
+            onChange={(value) => {
+              reset();
+              setMode(value);
+            }}
+          />
           <label>
             Name prefix
             <input
@@ -258,27 +272,42 @@ function BlueprintImport({ path }: { path: string }) {
               }}
             />
           </label>
-          <ServicePicker
-            label="Name conflicts"
-            value={conflict}
-            disabled={!!busy}
-            options={[
-              { value: "fail", label: "Stop on conflict" },
-              { value: "skip", label: "Skip conflicting resources" },
-              { value: "rename", label: "Rename conflicting resources" },
-            ]}
-            onChange={(value) => {
-              reset();
-              setConflict(value);
-            }}
-          />
+          {mode === "import" && (
+            <ServicePicker
+              label="Name conflicts"
+              value={conflict}
+              disabled={!!busy}
+              options={[
+                { value: "fail", label: "Stop on conflict" },
+                { value: "skip", label: "Skip conflicting resources" },
+                { value: "rename", label: "Rename conflicting resources" },
+              ]}
+              onChange={(value) => {
+                reset();
+                setConflict(value);
+              }}
+            />
+          )}
         </div>
         {error && <p role="alert">{error}</p>}
         {preview && (
           <section aria-label="Resource diff" className="blueprint-diff">
             <div className="blueprint-file-head">
-              <strong>{applied ? "Import result" : "Dry-run preview"}</strong>
-              <span>{preview.changes.length} changes</span>
+              <strong>
+                {applied
+                  ? mode === "sync"
+                    ? "Sync result"
+                    : "Import result"
+                  : "Dry-run preview"}
+              </strong>
+              <span>
+                {
+                  preview.changes.filter(
+                    ({ action }) => action === "create" || action === "update",
+                  ).length
+                }{" "}
+                changes
+              </span>
             </div>
             <table>
               <thead>
@@ -293,7 +322,11 @@ function BlueprintImport({ path }: { path: string }) {
                   ({ action, kind, name, reason }, index) => (
                     <tr key={index}>
                       <td>
-                        {applied && action === "create" ? "Created" : action}
+                        {applied && action === "create"
+                          ? "Created"
+                          : applied && action === "update"
+                            ? "Updated"
+                            : action}
                       </td>
                       <td>{kind}</td>
                       <td>
@@ -336,7 +369,9 @@ function BlueprintImport({ path }: { path: string }) {
         <span className="small muted" role="status">
           {applied
             ? "Blueprint applied. No workloads were started."
-            : "Resources are created in this workspace."}
+            : mode === "sync"
+              ? "Match by name. Resources not listed are kept."
+              : "Resources are created in this workspace."}
         </span>
         <div className="blueprint-actions">
           <button
@@ -352,7 +387,11 @@ function BlueprintImport({ path }: { path: string }) {
             disabled={!ready || !!busy || applied}
             onClick={() => void submit("apply")}
           >
-            {busy === "apply" ? "Applying…" : "Apply blueprint"}
+            {busy === "apply"
+              ? "Applying…"
+              : mode === "sync"
+                ? "Sync blueprint"
+                : "Apply blueprint"}
           </button>
         </div>
       </div>

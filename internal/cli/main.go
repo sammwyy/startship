@@ -338,6 +338,8 @@ const usage = `startship [--json] COMMAND
   blueprint export (--workspace ID | --project ID) [--output startship.yaml]
   blueprint validate|apply --workspace ID [--file startship.yaml] [--prefix TEXT]
                            [--conflict fail|skip|rename] [--secret KEY=VALUE ...] [--secrets-file FILE]
+  blueprint sync --workspace ID [--file startship.yaml] [--prefix TEXT] [--dry-run]
+                 [--secret KEY=VALUE ...] [--secrets-file FILE]
   projects list [WORKSPACE] | projects get ID|create NAME WORKSPACE|delete ID
   projects update ID JSON        project settings (same fields as API)
   projects sleep ID | projects wake ID

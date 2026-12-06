@@ -65,11 +65,15 @@ func (a *Server) sealSecret(db sqlExec, workspace any, purpose, plaintext string
 }
 
 func (a *Server) openSecret(id string) (string, error) {
+	return a.readSecret(a.store.DB, id)
+}
+
+func (a *Server) readSecret(q interface{ QueryRow(string, ...any) *sql.Row }, id string) (string, error) {
 	var purpose, keyID string
 	var workspace sql.NullString
 	var nonce, sealed []byte
 	var revoked sql.NullInt64
-	if err := a.store.DB.QueryRow("SELECT workspace_id,purpose,key_id,nonce,ciphertext,revoked_at FROM secret_versions WHERE id=?", id).Scan(&workspace, &purpose, &keyID, &nonce, &sealed, &revoked); err != nil {
+	if err := q.QueryRow("SELECT workspace_id,purpose,key_id,nonce,ciphertext,revoked_at FROM secret_versions WHERE id=?", id).Scan(&workspace, &purpose, &keyID, &nonce, &sealed, &revoked); err != nil {
 		return "", errors.New("secret unavailable")
 	}
 	key, currentID, err := a.secretKey()

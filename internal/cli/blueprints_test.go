@@ -58,3 +58,31 @@ func TestBlueprintCommands(t *testing.T) {
 		t.Fatal("expected one dry run and one apply")
 	}
 }
+
+func TestBlueprintSyncRoutesPreviewAndApply(t *testing.T) {
+	var actions []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/workspaces" {
+			w.Write([]byte(`[{"id":"w1","name":"Team"}]`))
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["mode"] != "sync" || body["conflict"] != nil {
+			t.Errorf("expected sync mode without an import conflict strategy: %v", err)
+		}
+		actions = append(actions, r.URL.Path)
+		w.Write([]byte(`{"can_apply":true,"changes":[{"kind":"project","action":"unchanged","name":"API"}]}`))
+	}))
+	defer server.Close()
+	var out bytes.Buffer
+	c := &cli{config: config{Server: server.URL}, client: server.Client(), out: &out}
+	for _, options := range [][]string{{"--dry-run"}, {}} {
+		c.in = bufio.NewReader(strings.NewReader("blueprint"))
+		if err := c.run(append([]string{"blueprint", "sync", "--workspace", "Team", "--file", "-"}, options...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Join(actions, " ") != "/api/workspaces/w1/blueprint/validate /api/workspaces/w1/blueprint/apply" || !strings.Contains(out.String(), "unchanged") {
+		t.Fatalf("unexpected sync actions or diff: %v, %s", actions, out.String())
+	}
+}

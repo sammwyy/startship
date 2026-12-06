@@ -119,3 +119,50 @@ it("requires a dry run and secret values before importing into the workspace", a
     "Resources are created in this workspace.",
   );
 });
+
+it("previews sync updates and reports a no-op sync", async () => {
+  vi.mocked(request)
+    .mockResolvedValueOnce({
+      changes: [{ kind: "project", name: "API", action: "update" }],
+      required_secrets: [],
+      can_apply: true,
+    })
+    .mockResolvedValueOnce({
+      changes: [{ kind: "project", name: "API", action: "unchanged" }],
+      required_secrets: [],
+      can_apply: true,
+    });
+  render(
+    <BlueprintButton
+      kind="workspaces"
+      id="workspace-id"
+      workspaceId="workspace-id"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Blueprint" }));
+  await screen.findByText(/apiVersion: startship.io/);
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mode" }));
+  fireEvent.click(
+    screen.getByRole("option", { name: "Sync existing resources" }),
+  );
+  expect(screen.queryByRole("button", { name: "Name conflicts" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Blueprint YAML"), {
+    target: { value: yaml },
+  });
+  const sync = screen.getByRole("button", { name: "Sync blueprint" });
+  expect(sync).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
+  await screen.findByText("update");
+  expect(sync).toBeEnabled();
+  fireEvent.click(sync);
+  await screen.findByText("Sync result");
+  expect(screen.getByText("0 changes")).toBeInTheDocument();
+  expect(screen.getByText("unchanged")).toBeInTheDocument();
+  expect(vi.mocked(request).mock.calls).toEqual(
+    ["validate", "apply"].map((action) => [
+      `workspaces/workspace-id/blueprint/${action}`,
+      { yaml, prefix: "", mode: "sync", secrets: {} },
+    ]),
+  );
+});

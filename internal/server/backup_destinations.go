@@ -124,6 +124,10 @@ func within(root, p string) bool {
 }
 
 func (a *Server) validLocalConfig(ws, id string, raw json.RawMessage) (json.RawMessage, error) {
+	return a.validateLocalDestination(a.store.DB, ws, id, raw, true)
+}
+
+func (a *Server) validateLocalDestination(q domainQuery, ws, id string, raw json.RawMessage, prepare bool) (json.RawMessage, error) {
 	var c localDestinationConfig
 	if len(raw) > 0 && string(raw) != "null" {
 		d := json.NewDecoder(strings.NewReader(string(raw)))
@@ -147,7 +151,7 @@ func (a *Server) validLocalConfig(ws, id string, raw json.RawMessage) (json.RawM
 		return nil, fmt.Errorf("path must be inside %s", strings.Join(roots, " or "))
 	}
 	// Another destination's directory would expose its backups through import.
-	rows, err := a.store.DB.Query("SELECT id,config FROM backup_destinations WHERE kind='local' AND id!=?", id)
+	rows, err := q.Query("SELECT id,config FROM backup_destinations WHERE kind='local' AND id!=?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -161,6 +165,12 @@ func (a *Server) validLocalConfig(ws, id string, raw json.RawMessage) (json.RawM
 		if json.Unmarshal([]byte(config), &oc) == nil && (within(oc.Path, c.Path) || within(c.Path, oc.Path)) {
 			return nil, errors.New("path overlaps another backup destination")
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !prepare {
+		return json.Marshal(c)
 	}
 	if err := os.MkdirAll(c.Path, 0o750); err != nil {
 		return nil, fmt.Errorf("create %s: %w", c.Path, err)

@@ -14,8 +14,8 @@ import (
 )
 
 func (c *cli) runBlueprint(args []string) error {
-	if len(args) == 0 || args[0] != "export" && args[0] != "validate" && args[0] != "apply" {
-		return errors.New("expected blueprint export, validate or apply")
+	if len(args) == 0 || args[0] != "export" && args[0] != "validate" && args[0] != "apply" && args[0] != "sync" {
+		return errors.New("expected blueprint export, validate, apply or sync")
 	}
 	action := args[0]
 	flags := flag.NewFlagSet("blueprint "+action, flag.ContinueOnError)
@@ -27,6 +27,7 @@ func (c *cli) runBlueprint(args []string) error {
 	}
 	workspace := flags.String("workspace", "", "workspace name or ID")
 	var project, output, file, prefix, conflict, secretsFile *string
+	dryRun := false
 	secrets := map[string]string{}
 	if action == "export" {
 		project = flags.String("project", "", "project name or ID")
@@ -34,7 +35,11 @@ func (c *cli) runBlueprint(args []string) error {
 	} else {
 		file = flags.String("file", "startship.yaml", "YAML input file, or - for stdin")
 		prefix = flags.String("prefix", "", "prefix for resource names")
-		conflict = flags.String("conflict", "fail", "fail, skip or rename conflicting resources")
+		if action == "sync" {
+			flags.BoolVar(&dryRun, "dry-run", false, "preview reconciliation without making changes")
+		} else {
+			conflict = flags.String("conflict", "fail", "fail, skip or rename conflicting resources")
+		}
 		secretsFile = flags.String("secrets-file", "", "path to a JSON object of secret names and values")
 		flags.Func("secret", "secret KEY=VALUE (repeatable)", func(arg string) error {
 			key, value, ok := strings.Cut(arg, "=")
@@ -67,7 +72,7 @@ func (c *cli) runBlueprint(args []string) error {
 	if *workspace == "" {
 		return errors.New("--workspace is required")
 	}
-	if *conflict != "fail" && *conflict != "skip" && *conflict != "rename" {
+	if conflict != nil && *conflict != "fail" && *conflict != "skip" && *conflict != "rename" {
 		return errors.New("--conflict must be fail, skip or rename")
 	}
 	if *secretsFile != "" {
@@ -93,7 +98,16 @@ func (c *cli) runBlueprint(args []string) error {
 	if err != nil {
 		return err
 	}
-	body := map[string]any{"yaml": string(yml), "prefix": *prefix, "conflict": *conflict, "secrets": secrets}
+	body := map[string]any{"yaml": string(yml), "prefix": *prefix, "secrets": secrets}
+	if action == "sync" {
+		body["mode"] = "sync"
+		action = "apply"
+		if dryRun {
+			action = "validate"
+		}
+	} else {
+		body["conflict"] = *conflict
+	}
 	result, err := c.request(http.MethodPost, "workspaces/"+url.PathEscape(id)+"/blueprint/"+action, body)
 	if err != nil {
 		return err
