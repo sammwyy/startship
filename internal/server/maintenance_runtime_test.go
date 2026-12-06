@@ -96,6 +96,30 @@ func TestMaintenancePausesCronAndStopsContainers(t *testing.T) {
 	}
 	mu.Unlock()
 
+	// A release activated during maintenance is stopped too; the old marker is dropped.
+	dep2, _ := f.a.store.Get(dep.ID)
+	dep2.ID, dep2.Container, dep2.MaintenanceStopped = randomID(), "web-2", false
+	if err := f.a.store.Save(dep2); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.store.Update(dep.ID, func(r *Record) { r.Status = "superseded" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.store.Update(app.ID, func(r *Record) { r.Active = dep2.ID }); err != nil {
+		t.Fatal(err)
+	}
+	f.a.maintenanceAfterActivate(project.ID, "")
+	if !strings.Contains(calls(), "stop web-2\n") {
+		t.Fatalf("docker calls = %q", calls())
+	}
+	if d, _ := f.a.store.Get(dep.ID); d.MaintenanceStopped {
+		t.Fatal("superseded deployment kept its maintenance marker")
+	}
+	if got := decodeBody[maintenanceResponse](t, accountRequest(t, f.h, "GET", maintPath, "", f.alice, 200).Body.Bytes()); got.ContainersStopped != 1 {
+		t.Fatalf("stopped after redeploy: %+v", got)
+	}
+	dep = dep2
+
 	// Waking a sleeping production project is refused while containers are stopped.
 	if err := f.a.store.Update(project.ID, func(r *Record) { r.Sleeping = true }); err != nil {
 		t.Fatal(err)
@@ -115,7 +139,7 @@ func TestMaintenancePausesCronAndStopsContainers(t *testing.T) {
 	if d.MaintenanceStopped || d.Status != "running" || d.IP != "127.0.0.1" {
 		t.Fatalf("deployment after resume: %+v", d)
 	}
-	if !strings.Contains(calls(), "start web-1\n") {
+	if !strings.Contains(calls(), "start web-2\n") {
 		t.Fatalf("docker calls = %q", calls())
 	}
 	f.a.cron.lastMin = nil

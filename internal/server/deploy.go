@@ -677,7 +677,14 @@ func copyStatic(src, dest string) error {
 		return closeErr
 	})
 }
-func (a *Server) activate(app Record, id string) error {
+func (a *Server) activate(app Record, id string) (err error) {
+	if d, e := a.store.Get(id); e == nil && d.ReleaseID == "" && app.ProjectID != "" && app.PreviewID == "" {
+		defer func() {
+			if err == nil {
+				a.maintenanceAfterActivate(app.ProjectID, app.EnvironmentID)
+			}
+		}()
+	}
 	if d, err := a.store.Get(id); err == nil && d.ReleaseID != "" {
 		return a.store.Update(id, func(r *Record) { r.Status = "ready"; now := time.Now(); r.Finished = &now })
 	}

@@ -81,6 +81,7 @@ func (a *Server) reconcileMaintenance(projectID, environmentID string) (int, err
 	}); err != nil {
 		return 0, err
 	}
+	a.clearStaleMaintenanceMarkers(env)
 	var err error
 	if env.Kind == "persistent" && env.State != "archived" && env.MaintenanceConfig().StopsContainers() {
 		err = a.stopMaintenanceContainers(env)
@@ -91,6 +92,39 @@ func (a *Server) reconcileMaintenance(projectID, environmentID string) (int, err
 	a.refresh()
 	a.live.publish(liveEvent{changeKey: "environments:" + projectID})
 	return stopped, err
+}
+
+// clearStaleMaintenanceMarkers drops markers left on deployments that are no longer active.
+func (a *Server) clearStaleMaintenanceMarkers(env store.Environment) {
+	for _, d := range a.maintenanceStoppedDeployments(env) {
+		if app, err := a.store.Get(d.AppID); err == nil && app.Active == d.ID && d.Status == "running" {
+			continue
+		}
+		_ = a.store.Update(d.ID, func(r *Record) { r.MaintenanceStopped = false })
+	}
+}
+
+// maintenanceAfterActivate keeps containers of a release activated during
+// maintenance stopped when the environment asks for it.
+func (a *Server) maintenanceAfterActivate(projectID, environmentID string) {
+	var env store.Environment
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		var err error
+		if environmentID == "" {
+			env, err = tx.ProductionEnvironment(projectID)
+		} else {
+			env, err = tx.GetEnvironment(projectID, environmentID)
+		}
+		return err
+	}); err != nil {
+		return
+	}
+	if !env.MaintenanceConfig().StopsContainers() && len(a.maintenanceStoppedDeployments(env)) == 0 {
+		return
+	}
+	if _, err := a.reconcileMaintenance(projectID, env.ID); err != nil {
+		log.Printf("Maintenance after activation %s: %v", env.ID, err)
+	}
 }
 
 func (a *Server) stopMaintenanceContainers(env store.Environment) error {
