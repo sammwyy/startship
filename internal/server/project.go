@@ -47,21 +47,33 @@ func runnable(dir, kind string) bool {
 
 // Workspace manifests are not servers; stop descending after finding a runnable root.
 type pipelineCandidate struct {
-	RootDir   string             `json:"root_dir"`
-	BuildType string             `json:"build_type"`
-	Port      int                `json:"port"`
-	Template  string             `json:"template"`
-	Pipeline  *pipeline.Pipeline `json:"pipeline"`
+	RootDir   string                    `json:"root_dir"`
+	BuildType string                    `json:"build_type"`
+	Port      int                       `json:"port"`
+	Template  string                    `json:"template"`
+	Pipeline  *pipeline.Pipeline        `json:"pipeline"`
+	External  []pipeline.ExternalConfig `json:"external_config,omitempty"`
 }
 
 func resolvedCandidate(dir, root, kind string, p Record) (pipelineCandidate, error) {
+	return declarativeCandidate(dir, root, kind, p, nil, nil)
+}
+
+func declarativeCandidate(dir, root, kind string, p Record, external []pipeline.ExternalConfig, native pipeline.Settings) (pipelineCandidate, error) {
 	var resolved pipeline.Pipeline
 	var err error
-	if p.BuildType != "" && p.BuildType != "auto" && p.Pipeline != nil {
+	originalKind := kind
+	if v, ok := native["build_type"].(string); ok {
+		kind = v
+	}
+	if kind == "" {
+		kind = "custom"
+	}
+	if kind == originalKind && p.BuildType != "" && p.BuildType != "auto" && p.Pipeline != nil {
 		resolved = *p.Pipeline
 	} else {
 		resolved, err = pipeline.Resolve(kind, dir)
-		if err != nil {
+		if err != nil && !pipeline.HasDeclarativeBuild(external, native) {
 			return pipelineCandidate{}, err
 		}
 		if p.Pipeline != nil {
@@ -98,16 +110,81 @@ func resolvedCandidate(dir, root, kind string, p Record) (pipelineCandidate, err
 			resolved.Deploy.Port, _ = strconv.Atoi(string(match[1]))
 		}
 	}
-	return pipelineCandidate{RootDir: root, BuildType: kind, Port: resolved.Deploy.Port, Template: kind, Pipeline: &resolved}, resolved.Validate()
+	if len(external) != 0 || len(native) != 0 {
+		manual := pipeline.Settings{}
+		if p.Port != 0 {
+			manual["deploy.port"] = p.Port
+		}
+		if p.Pipeline != nil {
+			saved := pipeline.PipelineSettings(*p.Pipeline)
+			if p.BuildType != "" && p.BuildType != "auto" {
+				manual = saved
+				manual["deploy.static"] = p.Pipeline.Deploy.Static
+				if p.Port != 0 {
+					manual["deploy.port"] = resolved.Deploy.Port
+				}
+			} else {
+				for _, field := range []string{"build.engine", "deploy.port", "deploy.health_path", "deploy.expect_status", "deploy.health_timeout", "deploy.health_disabled", "deploy.restart_policy", "deploy.watch_patterns"} {
+					if saved[field] != nil {
+						manual[field] = saved[field]
+					}
+				}
+				if externalEngine(p.Pipeline) {
+					for _, field := range []string{"deploy.command", "deploy.artifact", "deploy.static"} {
+						if saved[field] != nil {
+							manual[field] = saved[field]
+						}
+					}
+				}
+			}
+		}
+		if p.WebhookFilters != nil && p.WebhookFilters.IncludePaths != nil {
+			manual["deploy.watch_patterns"] = p.WebhookFilters.IncludePaths
+		}
+		resolved, err = pipeline.ResolveSettings(resolved, external, manual, native, p.Env)
+	} else {
+		err = resolved.Validate()
+	}
+	return pipelineCandidate{RootDir: root, BuildType: kind, Port: resolved.Deploy.Port, Template: kind, Pipeline: &resolved, External: external}, err
 }
 
 func projectCandidates(checkout string, p Record) ([]pipelineCandidate, error) {
+	return discoverProjectCandidates(checkout, p, false)
+}
+
+func discoverProjectCandidates(checkout string, p Record, preview bool) ([]pipelineCandidate, error) {
 	root, err := checkoutRoot(checkout, p.RootDir)
 	if err != nil {
 		return nil, err
 	}
+	repository, err := pipeline.ReadNative(checkout)
+	if err != nil {
+		return nil, err
+	}
+	resolve := func(path, relative string, kind string) (pipelineCandidate, bool, error) {
+		external := pipeline.ReadExternal(path)
+		native := pipeline.NativeSettings(repository, relative)
+		if path != checkout {
+			local, err := pipeline.ReadNative(path)
+			if err != nil {
+				return pipelineCandidate{}, false, err
+			}
+			if len(local) != 0 {
+				if native == nil {
+					native = pipeline.Settings{}
+				}
+				maps.Copy(native, pipeline.NativeSettings(local, "."))
+			}
+		}
+		buildable := p.BuildType != "" && p.BuildType != "auto" || runnable(path, kind) || pipeline.HasDeclarativeBuild(external, native)
+		if !buildable && (!preview || len(external) == 0) {
+			return pipelineCandidate{}, false, nil
+		}
+		candidate, err := declarativeCandidate(path, relative, kind, p, external, native)
+		return candidate, buildable, err
+	}
 	if p.BuildType != "" && p.BuildType != "auto" {
-		c, err := resolvedCandidate(root, filepath.Clean(p.RootDir), p.BuildType, p)
+		c, _, err := resolve(root, filepath.Clean(p.RootDir), p.BuildType)
 		return []pipelineCandidate{c}, err
 	}
 	var found []pipelineCandidate
@@ -123,18 +200,20 @@ func projectCandidates(checkout string, p Record) ([]pipelineCandidate, error) {
 			return filepath.SkipDir
 		}
 		kind := pipeline.DetectTemplate(path)
-		if !runnable(path, kind) {
-			return nil
-		}
 		rel, _ = filepath.Rel(checkout, path)
-		c, err := resolvedCandidate(path, rel, kind, p)
+		c, buildable, err := resolve(path, rel, kind)
 		if err != nil {
 			return err
 		}
-		found = append(found, c)
-		return filepath.SkipDir
+		if c.Pipeline != nil {
+			found = append(found, c)
+		}
+		if buildable {
+			return filepath.SkipDir
+		}
+		return nil
 	})
-	if err == nil && len(found) == 0 {
+	if err == nil && len(found) == 0 && !preview {
 		err = fmt.Errorf("no runnable containers detected; add a Dockerfile, supported server entrypoint, or static index.html")
 	}
 	return found, err
@@ -153,7 +232,7 @@ func (a *Server) enqueueProjectWith(ctx context.Context, p Record, next Record, 
 	next.GitURL, next.GitToken, next.Branch = p.GitURL, p.GitToken, p.Branch
 	next.GitHub = p.GitHub
 	next.SourceArchiveID, next.SourceArchive = p.SourceArchiveID, p.SourceArchive
-	next.RootDir, next.BuildType, next.Port, next.Env, next.TestCommand = p.RootDir, p.BuildType, p.Port, maps.Clone(p.Env), p.TestCommand
+	next.RootDir, next.BuildType, next.Port, next.Env, next.TestCommand, next.WebhookFilters = p.RootDir, p.BuildType, p.Port, maps.Clone(p.Env), p.TestCommand, p.WebhookFilters
 	if p.Pipeline != nil {
 		b, _ := json.Marshal(p.Pipeline)
 		_ = json.Unmarshal(b, &next.Pipeline)

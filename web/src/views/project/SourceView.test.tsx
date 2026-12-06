@@ -32,7 +32,10 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const project = {
   id: "project-1",
@@ -94,6 +97,50 @@ it("hides manual webhook controls for a GitHub App source even if it has a secre
   expect(
     screen.queryByRole("button", { name: "Show secret" }),
   ).not.toBeInTheDocument();
+});
+
+it("previews applied fields, dashboard overrides, and unsupported features", async () => {
+  state.project = { ...project, source_archive: "site.zip" };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json([
+      {
+        root_dir: "frontend",
+        configs: [
+          {
+            file: "vercel.json",
+            platform: "Vercel",
+            fields: [
+              {
+                name: "outputDirectory",
+                target: "deploy.artifact",
+                source: "external",
+                value: "dist",
+              },
+              {
+                name: "buildCommand",
+                target: "build.build_command",
+                source: "manual",
+                value: "npm run release",
+              },
+            ],
+            warnings: ["Unsupported field: functions"],
+          },
+        ],
+      },
+    ]),
+  );
+  renderSource();
+  await userEvent.click(screen.getByRole("button", { name: "Check source" }));
+  expect(await screen.findByText("frontend/vercel.json")).toBeVisible();
+  expect(screen.getByText("Applied")).toBeVisible();
+  expect(screen.getByText("dist")).toBeVisible();
+  expect(screen.getByText("Dashboard override")).toBeVisible();
+  expect(screen.getByText("npm run release")).toBeVisible();
+  expect(screen.getByText("Unsupported field: functions")).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/projects/project-1/source/external-config",
+    expect.anything(),
+  );
 });
 
 it("switches among ZIP, Git, and GitHub without mixing source fields", () => {

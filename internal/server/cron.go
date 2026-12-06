@@ -97,10 +97,11 @@ type cronExecRequest struct {
 }
 
 type cronRuntime struct {
-	mu      sync.Mutex
-	running map[string]context.CancelFunc
-	lastMin map[string]int64
-	run     func(ctx context.Context, req cronExecRequest, out io.Writer) (int, error)
+	mu         sync.Mutex
+	running    map[string]context.CancelFunc
+	lastMin    map[string]int64
+	httpMinute int64
+	run        func(ctx context.Context, req cronExecRequest, out io.Writer) (int, error)
 }
 
 func (a *Server) publishCron(projectID string) {
@@ -144,6 +145,7 @@ func (a *Server) watchCron(ctx context.Context) {
 			return
 		case now := <-ticker.C:
 			a.tickCron(ctx, now)
+			a.tickRepositoryCron(ctx, now)
 		}
 	}
 }

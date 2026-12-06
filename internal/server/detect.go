@@ -2,11 +2,94 @@ package server
 
 import (
 	"github.com/sammwyy/startship/internal/pipeline"
+	"github.com/sammwyy/startship/internal/store"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+type externalRootPreview struct {
+	Root    string                    `json:"root_dir"`
+	Configs []pipeline.ExternalConfig `json:"configs"`
+}
+
+func (a *Server) externalConfigAPI(w http.ResponseWriter, r *http.Request, x *access, project Record) {
+	if r.Method != http.MethodGet {
+		fail(w, 405, "method not allowed")
+		return
+	}
+	if !x.can(project, "project.settings") {
+		forbidden(w)
+		return
+	}
+	source, err := a.projectSource(Record{ProjectID: project.ID, Owner: project.Owner})
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	if err := a.store.Tx(func(tx *store.Tx) error {
+		strategy, err := readStrategy(tx, project.ID)
+		if err != nil {
+			return err
+		}
+		if strategy.Kind == "compose" {
+			source.ComposeConfig = []byte("{}")
+		}
+		env, err := tx.ProductionEnvironment(project.ID)
+		if err != nil {
+			return err
+		}
+		if env.SourceRef != nil && source.SourceArchiveID == "" {
+			source.Branch = *env.SourceRef
+		}
+		inputs, err := tx.EnvironmentInputs(env.ID)
+		if err != nil {
+			return err
+		}
+		for key, value := range inputs["runtime"] {
+			if source.Env == nil {
+				source.Env = map[string]string{}
+			}
+			source.Env[key] = value
+		}
+		return nil
+	}); err != nil {
+		fail(w, 500, "could not read project deployment settings")
+		return
+	}
+	dir, err := os.MkdirTemp(a.data, "external-config-")
+	if err != nil {
+		fail(w, 500, "could not prepare source checkout")
+		return
+	}
+	defer os.RemoveAll(dir)
+	if err := a.clone(source, dir, nil); err != nil {
+		fail(w, 400, "could not check out project source")
+		return
+	}
+	candidates, err := discoverProjectCandidates(dir, source, true)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	result := make([]externalRootPreview, 0)
+	for _, candidate := range candidates {
+		if len(candidate.External) != 0 {
+			if len(source.ComposeConfig) != 0 {
+				for i := range candidate.External {
+					config := &candidate.External[i]
+					config.Warnings = append(config.Warnings, "External configuration is not applied to Docker Compose deployments.")
+					for j := range config.Fields {
+						config.Fields[j].Source, config.Fields[j].Value = "compose", nil
+					}
+				}
+			}
+			result = append(result, externalRootPreview{candidate.RootDir, candidate.External})
+		}
+	}
+	reply(w, 200, result)
+}
 
 func (a *Server) detectAPI(w http.ResponseWriter, r *http.Request, x *access) {
 	var v Record

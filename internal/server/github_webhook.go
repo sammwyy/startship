@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -136,6 +137,108 @@ func webhookPushAllowed(f *store.WebhookFilters, branch string, e githubWebhookE
 		}
 	}
 	return false
+}
+
+func (a *Server) declarativePushAllowed(project Record, environment, branch string, event githubWebhookEvent) bool {
+	var filters store.WebhookFilters
+	if project.WebhookFilters != nil {
+		filters = *project.WebhookFilters
+	}
+	active := project.Active
+	if environment != "" {
+		active = ""
+		_ = a.store.Tx(func(tx *store.Tx) error {
+			d, err := tx.ActiveDeployment(environment)
+			active = d.ID
+			return err
+		})
+	}
+	release, err := a.store.Get(active)
+	if err != nil || len(release.ContainerReleases) == 0 {
+		return webhookPushAllowed(&filters, branch, event)
+	}
+	for _, id := range release.ContainerReleases {
+		revision, err := a.store.Get(id)
+		if err != nil || revision.Pipeline == nil {
+			if webhookPushAllowed(&filters, branch, event) {
+				return true
+			}
+			continue
+		}
+		d := revision.Pipeline.Deploy
+		effective := filters
+		if d.WatchSource == "startship.yaml" {
+			effective.IncludePaths = nil
+		}
+		if !webhookPushAllowed(&effective, branch, event) {
+			continue
+		}
+		if (d.WatchSource == "external" && filters.IncludePaths == nil || d.WatchSource == "startship.yaml") &&
+			!declarativeWatchedChange(revision.RootDir, d.WatchPatterns, event) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func declarativeWatchedChange(root string, patterns []string, event githubWebhookEvent) bool {
+	if len(patterns) == 0 {
+		return true
+	}
+	files := map[string]bool{}
+	addFiles := func(commit githubCommit) {
+		for _, changes := range [][]string{commit.Added, commit.Modified, commit.Removed} {
+			for _, file := range changes {
+				files[file] = true
+			}
+		}
+	}
+	for _, commit := range event.Commits {
+		addFiles(commit)
+	}
+	if event.HeadCommit != nil {
+		addFiles(*event.HeadCommit)
+	}
+	root = filepath.ToSlash(filepath.Clean(root))
+	for file := range files {
+		if file == "startship.yaml" {
+			return true
+		}
+		if root != "." {
+			if !strings.HasPrefix(file, root+"/") {
+				continue
+			}
+			file = strings.TrimPrefix(file, root+"/")
+		}
+		switch file {
+		case "startship.yaml", "railway.toml", "railway.json":
+			return true
+		}
+		matched := true
+		for _, pattern := range patterns {
+			if !strings.HasPrefix(pattern, "!") {
+				matched = false
+				break
+			}
+		}
+		for _, rule := range patterns {
+			pattern := strings.TrimPrefix(rule, "!")
+			anchored := strings.HasPrefix(pattern, "/")
+			pattern = strings.Trim(pattern, "/")
+			hit := webhookGlob(pattern, file) || webhookGlob(pattern+"/**", file)
+			if !anchored && !strings.Contains(pattern, "/") {
+				hit = hit || webhookGlob("**/"+pattern, file) || webhookGlob("**/"+pattern+"/**", file)
+			}
+			if hit {
+				matched = !strings.HasPrefix(rule, "!")
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return len(files) == 0
 }
 
 var githubAppEvents = map[string]bool{"installation": true, "installation_repositories": true, "push": true, "delete": true, "pull_request": true}

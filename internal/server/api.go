@@ -1212,9 +1212,6 @@ func (a *Server) webhook(w http.ResponseWriter, r *http.Request, id string) {
 
 func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind string, event githubWebhookEvent, delivery string) (int, any) {
 	branch := strings.TrimPrefix(event.Ref, "refs/heads/")
-	if kind == "push" && !event.Deleted && strings.HasPrefix(event.Ref, "refs/heads/") && !webhookPushAllowed(project.WebhookFilters, branch, event) {
-		return 200, map[string]bool{"ignored": true}
-	}
 	remove := kind == "push" && event.Deleted
 	if kind == "delete" && event.RefType == "branch" {
 		branch, remove = event.Ref, true
@@ -1253,12 +1250,18 @@ func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind str
 			matching = append(matching, store.Environment{})
 		}
 		for _, env := range matching {
+			if !a.declarativePushAllowed(project, env.ID, branch, event) {
+				continue
+			}
 			release, err := a.enqueueProjectWith(ctx, project, Record{EnvironmentID: env.ID, Commit: event.After},
 				projectDispatch{trigger: "webhook", delivery: delivery})
 			if err != nil {
 				return 409, map[string]string{"error": err.Error()}
 			}
 			releases = append(releases, publicRecord(release))
+		}
+		if len(releases) == 0 {
+			return 200, map[string]bool{"ignored": true}
 		}
 		return 202, map[string]any{"deployments": releases}
 	}
@@ -1275,6 +1278,9 @@ func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind str
 			return 200, map[string]bool{"deleted": true}
 		}
 		if project.AutoDeploy {
+			if !webhookPushAllowed(project.WebhookFilters, branch, event) {
+				return 200, map[string]bool{"ignored": true}
+			}
 			preview, err := a.previewForBranch(project, branch)
 			if err != nil {
 				return 500, map[string]string{"error": err.Error()}
@@ -1288,7 +1294,7 @@ func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind str
 			return 202, publicRecord(d)
 		}
 	}
-	if !isPush || branch != productionBranch || !productionEnabled || !project.AutoDeploy {
+	if !isPush || branch != productionBranch || !productionEnabled || !project.AutoDeploy || !a.declarativePushAllowed(project, "", branch, event) {
 		return 200, map[string]bool{"ignored": true}
 	}
 	d, err := a.enqueueProjectWith(ctx, project, Record{Commit: event.After},

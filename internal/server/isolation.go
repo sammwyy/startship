@@ -53,7 +53,11 @@ func appRunArgs(app Record, network string, test bool) []string {
 	if test {
 		args = append(args, "--rm", "--label", "startship.test="+app.ID)
 	} else {
-		args = append(args, "-d", "--restart", "unless-stopped", "--label", "startship.managed=true", "--label", "startship.app="+app.ID)
+		restart := "unless-stopped"
+		if app.Pipeline != nil && app.Pipeline.Deploy.RestartPolicy != "" {
+			restart = app.Pipeline.Deploy.RestartPolicy
+		}
+		args = append(args, "-d", "--restart", restart, "--label", "startship.managed=true", "--label", "startship.app="+app.ID)
 	}
 	for k, v := range app.Env {
 		args = append(args, "-e", k+"="+v)

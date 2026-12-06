@@ -86,7 +86,7 @@ func TestNixpacksVariables(t *testing.T) {
 		}
 	}
 	t.Setenv("STARTSHIP_NIXPACKS", filepath.Join(t.TempDir(), "missing"))
-	if err := buildNixpacks(t.TempDir(), t.TempDir(), io.Discard, "project", "app", false); err == nil || !strings.Contains(err.Error(), "install nixpacks 1.41.0") {
+	if err := buildNixpacks(t.TempDir(), t.TempDir(), io.Discard, "project", "app", false, pipeline.Build{}); err == nil || !strings.Contains(err.Error(), "install nixpacks 1.41.0") {
 		t.Fatal(err)
 	}
 }

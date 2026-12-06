@@ -209,6 +209,13 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path = routing.Stripped(r.URL.Path, target.Route.PathPrefix)
 		r.URL.RawPath = ""
 	}
+	if d.Pipeline != nil {
+		var redirected bool
+		r, redirected = applyRepositoryRoutes(w, r, d.Pipeline.Deploy)
+		if redirected {
+			return
+		}
+	}
 	if d.StaticDir != "" {
 		clean := path.Clean("/" + r.URL.Path)
 		file := filepath.Join(d.StaticDir, filepath.FromSlash(clean))
@@ -220,7 +227,9 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		w.Header().Set("Cache-Control", "no-cache")
+		if w.Header().Get("Cache-Control") == "" {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		etag := sha256.Sum256([]byte(d.ID + ":" + clean))
 		w.Header().Set("ETag", fmt.Sprintf(`"%x"`, etag))
 		if _, err = os.Stat(file); os.IsNotExist(err) {

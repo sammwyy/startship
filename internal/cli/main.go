@@ -349,6 +349,8 @@ const usage = `startship [--json] COMMAND
   projects source ID JSON        git_url, branch, git_token, build defaults
   projects source ID --zip FILE  replace the source with a ZIP archive
   projects source ID             show the project's source and whether it is available
+  projects source external-config ID
+                                 preview external configuration on the production source
   projects source repos ID --integration INTEGRATION
                                  repositories the workspace integration can deploy
   projects source ID --github INTEGRATION --repo OWNER/NAME|ID [--branch BRANCH]
