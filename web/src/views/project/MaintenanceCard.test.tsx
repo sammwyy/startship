@@ -83,6 +83,9 @@ it("updates live 503 preview and submits maintenance settings", async () => {
     "true",
   );
 
+  fireEvent.click(screen.getByLabelText("Pause scheduled jobs"));
+  fireEvent.click(screen.getByLabelText("Stop deployment containers"));
+
   // Quick Turn on button sends PUT with enabled=true.
   fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
   await waitFor(() =>
@@ -97,9 +100,46 @@ it("updates live 503 preview and submits maintenance settings", async () => {
         eta: "10 minutes",
         bypass_cidrs: ["203.0.113.5", "10.0.0.0/24"],
         bypass_token: "ops-secret",
+        pause_cron: true,
+        stop_containers: true,
       },
       "PUT",
     ),
   );
   expect(onSave).toHaveBeenCalled();
+});
+
+it("disables cron pausing outside Production and surfaces runtime errors", async () => {
+  requestMock.mockReset();
+  requestMock.mockResolvedValue({ runtime_error: "stop web-1: exit 1" });
+  const onSave = vi.fn().mockResolvedValue(undefined);
+  render(
+    <MaintenanceCard
+      path="projects/proj-1/environments/env-stage"
+      environment={sampleEnv({
+        id: "env-stage",
+        name: "Staging",
+        production: false,
+      })}
+      editable={true}
+      onSave={onSave}
+    />,
+  );
+  expect(screen.getByLabelText("Pause scheduled jobs")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Stop deployment containers"));
+  fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+  await waitFor(() =>
+    expect(requestMock).toHaveBeenCalledWith(
+      "projects/proj-1/environments/env-stage/maintenance",
+      expect.objectContaining({
+        enabled: true,
+        pause_cron: false,
+        stop_containers: true,
+      }),
+      "PUT",
+    ),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "stop web-1: exit 1",
+  );
 });

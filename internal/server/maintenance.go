@@ -2,6 +2,8 @@ package server
 
 import (
 	"database/sql"
+	"errors"
+	"log"
 	"net/http"
 	"time"
 
@@ -17,6 +19,8 @@ type maintenanceRead struct {
 	BypassCIDRs           []string `json:"bypass_cidrs,omitempty"`
 	BypassToken           string   `json:"bypass_token,omitempty"`
 	BypassTokenConfigured bool     `json:"bypass_token_configured"`
+	PauseCron             bool     `json:"pause_cron"`
+	StopContainers        bool     `json:"stop_containers"`
 	UpdatedAt             int64    `json:"updated_at,omitempty"`
 }
 
@@ -25,6 +29,9 @@ type maintenanceResponse struct {
 	EnvironmentName string          `json:"environment_name"`
 	Version         int64           `json:"version"`
 	Maintenance     maintenanceRead `json:"maintenance"`
+	// ContainersStopped counts the environment's containers currently stopped by maintenance mode.
+	ContainersStopped int    `json:"containers_stopped"`
+	RuntimeError      string `json:"runtime_error,omitempty"`
 }
 
 type maintenancePatch struct {
@@ -36,6 +43,8 @@ type maintenancePatch struct {
 	ETA               *string   `json:"eta"`
 	BypassCIDRs       *[]string `json:"bypass_cidrs"`
 	BypassToken       *string   `json:"bypass_token"`
+	PauseCron         *bool     `json:"pause_cron"`
+	StopContainers    *bool     `json:"stop_containers"`
 }
 
 func readMaintenance(e store.Environment, includeToken bool) maintenanceRead {
@@ -48,6 +57,8 @@ func readMaintenance(e store.Environment, includeToken bool) maintenanceRead {
 		ETA:                   cfg.ETA,
 		BypassCIDRs:           append([]string(nil), cfg.BypassCIDRs...),
 		BypassTokenConfigured: cfg.BypassToken != "",
+		PauseCron:             cfg.PauseCron,
+		StopContainers:        cfg.StopContainers,
 		UpdatedAt:             cfg.UpdatedAt,
 	}
 	if includeToken {
@@ -118,6 +129,16 @@ func (a *Server) environmentMaintenanceAPI(w http.ResponseWriter, r *http.Reques
 		if patch.BypassToken != nil {
 			cfg.BypassToken = *patch.BypassToken
 		}
+		if patch.PauseCron != nil {
+			cfg.PauseCron = *patch.PauseCron
+		}
+		if patch.StopContainers != nil {
+			cfg.StopContainers = *patch.StopContainers
+		}
+		if cfg.PauseCron && !env.Production {
+			bad = errors.New("scheduled jobs run against the Production environment; pause_cron is only available there")
+			return bad
+		}
 		cfg.UpdatedAt = time.Now().Unix()
 		if err := env.SetMaintenanceConfig(cfg); err != nil {
 			bad = err
@@ -136,15 +157,25 @@ func (a *Server) environmentMaintenanceAPI(w http.ResponseWriter, r *http.Reques
 	if !environmentWriteResult(w, err, bad) {
 		return
 	}
-	if r.Method == http.MethodPut {
-		a.refresh()
-		a.publishActivity(x.uid, activityScope{kind: scopeProject, id: project.ID, workspace: project.Parent})
-		a.live.publish(liveEvent{changeKey: "environments:" + project.ID})
-	}
-	reply(w, 200, maintenanceResponse{
+	res := maintenanceResponse{
 		EnvironmentID:   env.ID,
 		EnvironmentName: env.Name,
 		Version:         env.Version,
 		Maintenance:     readMaintenance(env, includeToken),
-	})
+	}
+	if r.Method == http.MethodPut {
+		a.refresh()
+		stopped, err := a.reconcileMaintenance(project.ID, env.ID)
+		if err != nil {
+			log.Printf("Maintenance %s: %v", env.ID, err)
+			res.RuntimeError = err.Error()
+		}
+		res.ContainersStopped = stopped
+		a.publishActivity(x.uid, activityScope{kind: scopeProject, id: project.ID, workspace: project.Parent})
+		a.live.publish(liveEvent{changeKey: "environments:" + project.ID})
+		a.publishCron(project.ID)
+	} else {
+		res.ContainersStopped = len(a.maintenanceStoppedDeployments(env))
+	}
+	reply(w, 200, res)
 }

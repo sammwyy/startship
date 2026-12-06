@@ -122,6 +122,9 @@ func (a *Server) sampleUptime(p Record) {
 		if d.StaticDir != "" {
 			continue
 		}
+		if d.MaintenanceStopped {
+			return
+		}
 		probed = true
 		start := time.Now()
 		if d.Status != "running" || d.IP == "" || d.Port == 0 {

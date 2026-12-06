@@ -69,6 +69,7 @@ type Record struct {
 	Active              string               `json:"active_deployment,omitempty"`
 	SleepAfter          int                  `json:"sleep_after,omitempty"`
 	Sleeping            bool                 `json:"sleeping,omitempty"`
+	MaintenanceStopped  bool                 `json:"maintenance_stopped,omitempty"`
 	UptimeMonitoring    bool                 `json:"uptime_monitoring,omitempty"`
 	UptimeSince         int64                `json:"uptime_since,omitempty"`
 	ResourcesUpdated    *time.Time           `json:"resources_updated,omitempty"`

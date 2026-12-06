@@ -766,6 +766,9 @@ func (a *Server) restore() {
 			if p, err := a.store.Get(d.ProjectID); d.PreviewID == "" && d.EnvironmentID == "" && err == nil && p.Sleeping {
 				continue
 			}
+			if d.MaintenanceStopped {
+				continue
+			}
 			if d.Container != "" {
 				if d.Network != "" {
 					if e := connectSelf(d.Network); e != nil {

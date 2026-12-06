@@ -425,7 +425,17 @@ export interface EnvironmentMaintenance {
   bypass_cidrs?: string[];
   bypass_token?: string;
   bypass_token_configured?: boolean;
+  pause_cron?: boolean;
+  stop_containers?: boolean;
   updated_at?: number;
+}
+export interface MaintenanceResponse {
+  environment_id: string;
+  environment_name: string;
+  version: number;
+  maintenance: EnvironmentMaintenance;
+  containers_stopped: number;
+  runtime_error?: string;
 }
 export interface DeploymentEnvironment {
   id: string;

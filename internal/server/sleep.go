@@ -196,6 +196,9 @@ func (a *Server) startSleepingProject(id string, s *projectSleep) error {
 	if err != nil || !p.Sleeping {
 		return err
 	}
+	if p.Kind == "projects" && a.productionMaintenance(id).StopsContainers() {
+		return errMaintenanceStopped
+	}
 	start := time.Now()
 	deployments, err := a.sleepDeployments(p)
 	if err != nil {
