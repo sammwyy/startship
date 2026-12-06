@@ -166,6 +166,45 @@
 .source-settings button[type="submit"] {
   margin-top: 12px;
 }
+.source-external-config > button {
+  margin-bottom: 12px;
+}
+.source-config-file {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 8px;
+  padding: 12px;
+}
+.source-config-file h4,
+.source-config-file h5 {
+  margin: 0;
+}
+.source-config-file h4 code {
+  margin-inline-start: 8px;
+  overflow-wrap: anywhere;
+}
+.source-config-fields {
+  margin: 8px 0;
+}
+.source-config-fields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.source-config-fields dd {
+  margin: 0;
+}
+.source-config-fields dt > code,
+.source-config-fields dd > code {
+  display: block;
+}
+.source-config-file ul {
+  padding-inline-start: 18px;
+  margin: 4px 0 0;
+}
 .source-repository > span {
   display: block;
 }

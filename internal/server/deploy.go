@@ -283,23 +283,38 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 		return
 	}
 	p := app.Pipeline
-	if p == nil {
+	if checkout == "" {
 		kind := app.BuildType
-		if kind == "auto" {
+		if kind == "" || kind == "auto" {
 			kind = pipeline.DetectTemplate(root)
 		}
-		var resolved pipeline.Pipeline
-		resolved, e = pipeline.Resolve(kind, root)
-		if e != nil {
-			return
+		repository, err := pipeline.ReadNative(dir)
+		if err != nil {
+			return err
 		}
-		if app.TestCommand != "" {
-			resolved.Test.Commands = []string{app.TestCommand}
+		native := pipeline.NativeSettings(repository, app.RootDir)
+		if root != dir {
+			local, err := pipeline.ReadNative(root)
+			if err != nil {
+				return err
+			}
+			if native == nil {
+				native = pipeline.Settings{}
+			}
+			maps.Copy(native, pipeline.NativeSettings(local, "."))
 		}
-		if app.Port != 0 {
-			resolved.Deploy.Port = app.Port
+		external := pipeline.ReadExternal(root)
+		if p == nil || len(external) != 0 || len(native) != 0 {
+			candidate, err := declarativeCandidate(root, app.RootDir, kind, app, external, native)
+			if err != nil {
+				return err
+			}
+			p = candidate.Pipeline
 		}
-		p = &resolved
+	}
+	if p == nil {
+		e = fmt.Errorf("pipeline configuration unavailable")
+		return
 	}
 	if e = p.Validate(); e != nil {
 		return
@@ -315,7 +330,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 	image := "startship/" + app.ID + ":" + id
 	dockerPath := p.Build.Dockerfile
 	generated := !engine && dockerPath == ""
-	staticDirect := !engine && p.Deploy.Static && len(p.Build.Commands) == 0 && len(p.Test.Commands) == 0 && generated
+	staticDirect := !engine && p.Deploy.Static && len(p.BuildSteps()) == 0 && len(p.Test.Commands) == 0 && generated
 	if engine {
 		if e = buildEngine(root, logger, app.ProjectID, image, p, d.NoCache); e != nil {
 			return
@@ -353,7 +368,9 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 				return
 			}
 		}
-		args, _ := a.projectRunArgs(app, network, true)
+		testApp := app
+		testApp.Env = declarativeRuntimeEnv(app)
+		args, _ := a.projectRunArgs(testApp, network, true)
 		testImage := image
 		if engine && p.Test.Image != "" {
 			testImage = image + "-test"
@@ -484,6 +501,18 @@ func releaseAvailable(d Record) error {
 	return nil
 }
 
+func declarativeRuntimeEnv(app Record) map[string]string {
+	env := map[string]string{}
+	if app.Pipeline != nil {
+		maps.Copy(env, app.Pipeline.Deploy.EnvDefaults)
+	}
+	maps.Copy(env, app.Env)
+	if app.Pipeline != nil {
+		maps.Copy(env, app.Pipeline.Deploy.Env)
+	}
+	return env
+}
+
 func (a *Server) startRelease(app Record, id, image, network string, logger io.Writer) (e error) {
 	values, joins, err := a.environmentRuntime(app)
 	if err != nil {
@@ -492,10 +521,7 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 	if log, ok := logger.(*logWriter); ok {
 		log.values = values
 	}
-	app.Env = maps.Clone(app.Env)
-	if app.Env == nil {
-		app.Env = map[string]string{}
-	}
+	app.Env = declarativeRuntimeEnv(app)
 	maps.Copy(app.Env, values)
 	if e = a.status(id, "starting"); e != nil {
 		return
@@ -510,6 +536,8 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 	args = append(args, "--name", container)
 	if externalEngine(app.Pipeline) && app.Pipeline.Deploy.Command != "" {
 		args = append(args, engineCommand(app.Pipeline, image, "exec "+app.Pipeline.Deploy.Command, app.Pipeline.Deploy.Image != "")...)
+	} else if app.Pipeline != nil && app.Pipeline.Build.Dockerfile != "" && app.Pipeline.Deploy.CommandOverride && app.Pipeline.Deploy.Command != "" {
+		args = append(args, "--entrypoint", "sh", image, "-c", app.Pipeline.Deploy.Command)
 	} else {
 		args = append(args, image)
 	}

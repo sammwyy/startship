@@ -58,6 +58,8 @@ func TestGitHubIntegrationCommands(t *testing.T) {
 			w.Write([]byte(`{"id":"p1","branch":"main"}`))
 		case "GET /api/projects/p1/source":
 			w.Write([]byte(`{"kind":"github","github":{"repository":"my-org/api"}}`))
+		case "GET /api/projects/p1/source/external-config":
+			w.Write([]byte(`[{"root_dir":".","configs":[{"file":"vercel.json"}]}]`))
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -79,6 +81,7 @@ func TestGitHubIntegrationCommands(t *testing.T) {
 		{[]string{"projects", "source", "repos", "api", "--integration", "i1"}, "my-org/api"},
 		{[]string{"projects", "source", "api", "--github", "i1", "--repo", "my-org/api"}, "p1"},
 		{[]string{"projects", "source", "api"}, "my-org/api"},
+		{[]string{"projects", "source", "external-config", "api"}, "vercel.json"},
 	} {
 		out.Reset()
 		if err := c.run(tc.args); err != nil || !strings.Contains(out.String(), tc.want) {

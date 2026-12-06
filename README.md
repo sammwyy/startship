@@ -166,6 +166,7 @@ See [the recipe format](docs/recipes.md) and [catalog refresh and remote registr
 | Manage Startship from a terminal | [CLI guide](docs/cli.md) |
 | Connect AI assistants or automation with tokens | [Access tokens and MCP](docs/mcp.md) |
 | Customize build, test, or deploy stages | [Project pipelines](docs/pipelines.md) |
+| Deploy using Vercel, Railway, Render, or Fly.io config | [External configuration](docs/external-configuration.md) |
 | Write an app recipe or configure external catalogs | [App recipes](docs/recipes.md) · [Catalogs](docs/catalogs.md) |
 | Configure WAF rules or the optional network firewall | [Firewall and WAF](docs/firewall.md) |
 | Integrate with dashboard live updates | [Live API](docs/live-api.md) |

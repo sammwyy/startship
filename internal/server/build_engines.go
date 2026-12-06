@@ -70,7 +70,7 @@ func buildEngine(root string, out io.Writer, projectID, image string, p *pipelin
 	}
 	defer os.RemoveAll(stage)
 	if p.Build.Engine == "nixpacks" {
-		return buildNixpacks(root, stage, out, projectID, image, noCache)
+		return buildNixpacks(root, stage, out, projectID, image, noCache, p.Build)
 	}
 	if err = copyBuildContext(root, filepath.Join(stage, "app")); err != nil {
 		return err
@@ -192,7 +192,7 @@ func nixpacksCommand(root string, out io.Writer, args ...string) ([]byte, error)
 	return stdout.Bytes(), nil
 }
 
-func buildNixpacks(root, stage string, out io.Writer, projectID, image string, noCache bool) error {
+func buildNixpacks(root, stage string, out io.Writer, projectID, image string, noCache bool, build pipeline.Build) error {
 	version, err := nixpacksCommand(root, out, "--version")
 	if err != nil {
 		return fmt.Errorf("install nixpacks %s (see docs/pipelines.md): %w", nixpacksVersion, err)
@@ -200,7 +200,20 @@ func buildNixpacks(root, stage string, out io.Writer, projectID, image string, n
 	if strings.TrimSpace(string(version)) != "nixpacks "+nixpacksVersion {
 		return fmt.Errorf("nixpacks %s is required, got %q", nixpacksVersion, strings.TrimSpace(string(version)))
 	}
-	plan, err := nixpacksCommand(root, out, "plan", root)
+	planArgs := []string{"plan", root}
+	for _, override := range []struct {
+		flag    string
+		command *string
+	}{{"--install-cmd", build.InstallCommand}, {"--build-cmd", build.BuildCommand}} {
+		if override.command != nil {
+			command := *override.command
+			if command == "" {
+				command = ":"
+			}
+			planArgs = append(planArgs, override.flag+"="+command)
+		}
+	}
+	plan, err := nixpacksCommand(root, out, planArgs...)
 	if err != nil {
 		return err
 	}

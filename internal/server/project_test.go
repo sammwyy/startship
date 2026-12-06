@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -126,7 +127,7 @@ func TestAutoEngineUsesEngineRuntime(t *testing.T) {
 		if err != nil || len(candidates) != 1 {
 			t.Fatal(candidates, err)
 		}
-		if candidates[0].Pipeline.Deploy != p.Deploy {
+		if !reflect.DeepEqual(candidates[0].Pipeline.Deploy, p.Deploy) {
 			t.Fatal("lost project Deploy overrides", candidates[0].Pipeline)
 		}
 	}

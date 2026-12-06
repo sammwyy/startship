@@ -101,9 +101,9 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 	}
 	selected := plan[0]
 	b, d := selected.Pipeline.Build, selected.Pipeline.Deploy
-	if b.Dockerfile != "Dockerfile" || b.Image != "" || len(b.Commands) > 0 || len(selected.Pipeline.Test.Commands) > 0 ||
+	if b.Dockerfile != "Dockerfile" || externalEngine(selected.Pipeline) || b.Image != "" || len(selected.Pipeline.BuildSteps()) > 0 || len(selected.Pipeline.Test.Commands) > 0 ||
 		d.Static || d.Image != "" || d.Command != "" || d.HealthDisabled || d.HealthPath != "" && d.HealthPath != "/" ||
-		d.ExpectStatus != 0 || d.HealthTimeout != 0 || selected.Port < 1 {
+		d.ExpectStatus != 0 || d.HealthTimeout != 0 || d.RestartPolicy != "" || len(d.Cron) != 0 || selected.Port < 1 {
 		return errors.New("this Dockerfile pipeline requires the local host")
 	}
 	root, err := checkoutRoot(checkout, selected.RootDir)
@@ -119,7 +119,7 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 		return err
 	}
 	env := map[string]string{"PORT": fmt.Sprint(selected.Port)}
-	maps.Copy(env, job.Env)
+	maps.Copy(env, declarativeRuntimeEnv(Record{Env: job.Env, Pipeline: selected.Pipeline}))
 	maps.Copy(env, values)
 	command := agent.Command{ID: store.RandomID(), Operation: "deploy", DeploymentID: job.ID,
 		Generation: intent.Generation, Deadline: time.Now().Add(20 * time.Minute).Unix(), Port: selected.Port,
@@ -136,6 +136,7 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 	revision := Record{ID: store.RandomID(), Kind: "deployments", Owner: job.Owner, Parent: app.ID, AppID: app.ID,
 		ProjectID: job.ProjectID, ReleaseID: job.ID, EnvironmentID: job.EnvironmentID, Status: "starting",
 		RootDir: selected.RootDir, BuildType: "dockerfile", Port: selected.Port, Name: app.Name, Commit: commit, Created: time.Now().UTC()}
+	revision.Pipeline = selected.Pipeline
 	var node store.Node
 	var placement store.WorkloadPlacement
 	if err := a.store.Tx(func(tx *store.Tx) error {

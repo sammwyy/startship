@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -160,16 +161,17 @@ func (c *cli) pollInterval() time.Duration {
 	return 2 * time.Second
 }
 
-const projectSourceUsage = "use projects source PROJECT | projects source repos PROJECT --integration ID | projects source PROJECT --github INTEGRATION --repo OWNER/NAME|ID [--branch BRANCH]"
+const projectSourceUsage = "use projects source PROJECT | projects source external-config PROJECT | projects source repos PROJECT --integration ID | projects source PROJECT --github INTEGRATION --repo OWNER/NAME|ID [--branch BRANCH]"
 
 // projectSourceCommand reports whether `projects source` args use the GitHub-aware forms.
 func projectSourceCommand(args []string) bool {
-	return len(args) == 1 || len(args) > 1 && (args[0] == "repos" || slices.Contains(args, "--github"))
+	return len(args) == 1 || len(args) > 1 && (args[0] == "repos" || args[0] == "external-config" || slices.Contains(args, "--github"))
 }
 
 func (c *cli) runProjectSource(args []string) (bool, error) {
 	repos := args[0] == "repos"
-	if repos {
+	external := args[0] == "external-config"
+	if repos || external {
 		args = args[1:]
 	}
 	a, err := parseAccessArgs(args, "integration github repo branch")
@@ -185,6 +187,14 @@ func (c *cli) runProjectSource(args []string) (bool, error) {
 	}
 	base := "projects/" + url.PathEscape(project) + "/source"
 	switch {
+	case external:
+		preview, err := c.request("GET", base+"/external-config", nil)
+		if err != nil {
+			return true, err
+		}
+		out := json.NewEncoder(c.out)
+		out.SetIndent("", "  ")
+		return true, out.Encode(preview)
 	case repos:
 		if a.value("integration") == "" {
 			return true, errors.New(projectSourceUsage)

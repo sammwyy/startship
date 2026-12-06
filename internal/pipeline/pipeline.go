@@ -13,10 +13,12 @@ import (
 )
 
 type Build struct {
-	Engine     string   `json:"engine,omitempty"`
-	Image      string   `json:"image,omitempty"`
-	Commands   []string `json:"commands,omitempty"`
-	Dockerfile string   `json:"dockerfile,omitempty"`
+	Engine         string   `json:"engine,omitempty"`
+	Image          string   `json:"image,omitempty"`
+	Commands       []string `json:"commands,omitempty"`
+	Dockerfile     string   `json:"dockerfile,omitempty"`
+	InstallCommand *string  `json:"install_command,omitempty"`
+	BuildCommand   *string  `json:"build_command,omitempty"`
 }
 type Test struct {
 	Image          string   `json:"image,omitempty"`
@@ -25,15 +27,25 @@ type Test struct {
 	ExpectOutput   string   `json:"expect_output,omitempty"`
 }
 type Deploy struct {
-	Image          string `json:"image,omitempty"`
-	Artifact       string `json:"artifact,omitempty"`
-	Static         bool   `json:"static,omitempty"`
-	Command        string `json:"command,omitempty"`
-	Port           int    `json:"port,omitempty"`
-	HealthPath     string `json:"health_path,omitempty"`
-	ExpectStatus   int    `json:"expect_status,omitempty"`
-	HealthTimeout  int    `json:"health_timeout,omitempty"`
-	HealthDisabled bool   `json:"health_disabled,omitempty"`
+	Image           string            `json:"image,omitempty"`
+	Artifact        string            `json:"artifact,omitempty"`
+	Static          bool              `json:"static,omitempty"`
+	Command         string            `json:"command,omitempty"`
+	CommandOverride bool              `json:"command_override,omitempty"`
+	Port            int               `json:"port,omitempty"`
+	HealthPath      string            `json:"health_path,omitempty"`
+	ExpectStatus    int               `json:"expect_status,omitempty"`
+	HealthTimeout   int               `json:"health_timeout,omitempty"`
+	HealthDisabled  bool              `json:"health_disabled,omitempty"`
+	RestartPolicy   string            `json:"restart_policy,omitempty"`
+	WatchPatterns   []string          `json:"watch_patterns,omitempty"`
+	WatchSource     string            `json:"watch_source,omitempty"`
+	Env             map[string]string `json:"env,omitempty"`
+	EnvDefaults     map[string]string `json:"env_defaults,omitempty"`
+	Cron            []HTTPJob         `json:"crons,omitempty"`
+	Rewrites        []RouteRule       `json:"rewrites,omitempty"`
+	Redirects       []RouteRule       `json:"redirects,omitempty"`
+	Headers         []HeaderRule      `json:"headers,omitempty"`
 }
 type Pipeline struct {
 	Build  Build  `json:"build"`
@@ -248,6 +260,9 @@ func safePath(s string) bool {
 	return !filepath.IsAbs(s) && s != ".." && !strings.HasPrefix(filepath.Clean(s), "../") && !strings.ContainsAny(s, "\r\n\x00\\")
 }
 func (p Pipeline) Validate() error {
+	if err := p.validateDeclarative(); err != nil {
+		return err
+	}
 	if p.Deploy.HealthTimeout < 0 || p.Deploy.HealthTimeout > 600 {
 		return fmt.Errorf("health timeout must be between 0 and 600 seconds")
 	}
@@ -304,7 +319,7 @@ func (p Pipeline) Dockerfile() (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "FROM %s AS build\nUSER root\nENTRYPOINT []\nWORKDIR /app\nCOPY . .\n", p.Build.Image)
-	for _, c := range p.Build.Commands {
+	for _, c := range p.BuildSteps() {
 		v, _ := json.Marshal([]string{"sh", "-c", c})
 		fmt.Fprintf(&b, "RUN %s\n", v)
 	}

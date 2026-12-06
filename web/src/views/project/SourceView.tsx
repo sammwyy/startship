@@ -6,7 +6,127 @@ import { request } from "../../services/api";
 import { sourceRequest } from "../../lib/project";
 import { SourceFields } from "../../components/SourceFields";
 import { ProjectHeading } from "../../components/ProjectHeading";
-import { AsyncForm, Field } from "../../components/ui";
+import { AsyncForm, ErrorMessage, Field } from "../../components/ui";
+
+type ExternalConfig = {
+  file: string;
+  platform: string;
+  fields: { name: string; target: string; source: string; value: unknown }[];
+  warnings: string[];
+};
+
+type ExternalRoot = { root_dir: string; configs: ExternalConfig[] };
+
+const fieldStatus: Record<string, string> = {
+  external: "Applied",
+  manual: "Dashboard override",
+  "startship.yaml": "startship.yaml override",
+  "other external config": "Another config takes precedence",
+  unsupported: "Not applied",
+  compose: "Not applied to Docker Compose",
+};
+
+function ExternalConfigPreview({ projectId }: { projectId: string }) {
+  const [preview, setPreview] = useState<ExternalRoot[]>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>();
+
+  async function inspect() {
+    setPending(true);
+    setError(undefined);
+    try {
+      setPreview(
+        await request<ExternalRoot[]>(
+          `projects/${projectId}/source/external-config`,
+        ),
+      );
+    } catch (e) {
+      setPreview(undefined);
+      setError(e);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="source-settings-webhook source-external-config">
+      <h3>External configuration</h3>
+      <p className="small muted">
+        Preview the files Startship reads from your production source. Settings
+        in <code>startship.yaml</code> take priority over dashboard overrides,
+        then external files and auto-detection.
+      </p>
+      <button type="button" onClick={inspect} disabled={pending}>
+        {pending
+          ? "Checking source…"
+          : preview
+            ? "Refresh preview"
+            : "Check source"}
+      </button>
+      <ErrorMessage error={error} />
+      <div aria-live="polite">
+        {preview?.length === 0 && (
+          <p className="small muted">No external configuration files found.</p>
+        )}
+        {preview?.map(({ root_dir, configs }) =>
+          configs.map((config) => (
+            <article
+              key={`${root_dir}:${config.file}`}
+              className="source-config-file"
+            >
+              <h4>
+                {config.platform}{" "}
+                <code>
+                  {root_dir === "."
+                    ? config.file
+                    : `${root_dir}/${config.file}`}
+                </code>
+              </h4>
+              {config.fields.length ? (
+                <dl className="source-config-fields">
+                  {config.fields.map((field) => (
+                    <div key={field.target}>
+                      <dt>
+                        <code>{field.name}</code>
+                        <code className="small muted">{field.target}</code>
+                      </dt>
+                      <dd>
+                        <span className="small muted">
+                          {fieldStatus[field.source] || "Not applied"}
+                        </span>
+                        {field.value !== null && (
+                          <code>
+                            {typeof field.value === "string"
+                              ? field.value || '""'
+                              : JSON.stringify(field.value)}
+                          </code>
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="small muted">
+                  No supported settings found in this file.
+                </p>
+              )}
+              {!!config.warnings.length && (
+                <>
+                  <h5>Warnings</h5>
+                  <ul className="small muted">
+                    {config.warnings.map((warning, i) => (
+                      <li key={i}>{warning}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </article>
+          )),
+        )}
+      </div>
+    </section>
+  );
+}
 
 export function SourceView() {
   const { project, refresh } = useProject(),
@@ -43,6 +163,13 @@ export function SourceView() {
               Save source
             </button>
           </AsyncForm>
+          {can("project.settings", project) &&
+            (project.source_archive || project.git_url || project.github) && (
+              <ExternalConfigPreview
+                key={`${project.id}:${saved}`}
+                projectId={project.id}
+              />
+            )}
           {project.source_archive ? (
             <p className="small muted source-settings-hint">
               Deploy ZIP updates from the Deployments page. ZIP sources don’t
