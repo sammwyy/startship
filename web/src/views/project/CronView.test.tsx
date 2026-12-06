@@ -143,6 +143,16 @@ describe("CronView", () => {
     );
   });
 
+  it("shows scheduled runs as paused during maintenance", () => {
+    mockSnapshot = { ...mockSnapshot, paused_by_maintenance: true };
+    renderView();
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.queryByText("in 4h 12m")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "paused while Production is in maintenance mode",
+    );
+  });
+
   it("creates a scheduled job from the form", async () => {
     mockRequest.mockResolvedValueOnce({ id: "job-2" });
     renderView();

@@ -882,4 +882,5 @@ export interface CronSnapshot {
   has_active_image: boolean;
   can_manage: boolean;
   can_run: boolean;
+  paused_by_maintenance?: boolean;
 }
