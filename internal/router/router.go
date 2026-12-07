@@ -33,6 +33,7 @@ type Snapshot struct {
 	RouteWorkspace map[string]string
 	Policies       map[string]*firewall.Engine
 	Maintenance    map[string]MaintenancePolicy
+	Protection     map[string]ProtectionScope
 }
 type Traffic struct {
 	ProjectID, Method, Route   string
@@ -47,15 +48,18 @@ type Ban struct {
 	RuleID, RuleName string
 }
 type Hooks struct {
-	Wake      func(context.Context, string) error
-	Activity  func(string) func()
-	Challenge func(http.ResponseWriter, *http.Request) bool
-	Dashboard func(http.ResponseWriter, *http.Request) bool
-	Traffic   func(Traffic)
-	Event     func(firewall.Event)
-	Observe   func(workspace string, request *firewall.Request, decision firewall.Decision)
-	Ban       func(Ban) error
-	Remote    func(store.Record, int) http.RoundTripper
+	Wake                func(context.Context, string) error
+	Activity            func(string) func()
+	Challenge           func(http.ResponseWriter, *http.Request) bool
+	Dashboard           func(http.ResponseWriter, *http.Request) bool
+	Traffic             func(Traffic)
+	Event               func(firewall.Event)
+	Observe             func(workspace string, request *firewall.Request, decision firewall.Decision)
+	Ban                 func(Ban) error
+	Remote              func(store.Record, int) http.RoundTripper
+	ReadProtection      func(ProtectionScope) (store.Protection, error)
+	ProtectionAccess    func(ProtectionScope, string) bool
+	ProtectionDashboard func() string
 }
 type Options struct {
 	TrustedProxies []netip.Prefix
@@ -63,18 +67,26 @@ type Options struct {
 	HTTPSPort      string
 }
 type Router struct {
-	snapshot  atomic.Pointer[Snapshot]
-	httpsPort atomic.Value
-	hooks     Hooks
-	options   Options
+	snapshot   atomic.Pointer[Snapshot]
+	httpsPort  atomic.Value
+	httpPort   atomic.Value
+	protection protectionGate
+	hooks      Hooks
+	options    Options
 }
 
 func New(hooks Hooks, options Options) *Router {
 	options.TrustedProxies = append([]netip.Prefix(nil), options.TrustedProxies...)
 	r := &Router{hooks: hooks, options: options}
+	r.protection.init()
+	r.SetHTTPPort("")
 	r.SetHTTPSPort(options.HTTPSPort)
 	r.Update(Snapshot{})
 	return r
+}
+
+func (r *Router) SetHTTPPort(port string) {
+	r.httpPort.Store(port)
 }
 
 func (r *Router) SetHTTPSPort(port string) {
@@ -93,6 +105,7 @@ func (r *Router) Update(s Snapshot) {
 		Policies:       map[string]*firewall.Engine{},
 		Asleep:         map[string]bool{},
 		Maintenance:    map[string]MaintenancePolicy{},
+		Protection:     map[string]ProtectionScope{},
 	}
 	for id, asleep := range s.Asleep {
 		copy.Asleep[id] = asleep
@@ -105,6 +118,9 @@ func (r *Router) Update(s Snapshot) {
 	}
 	for id, m := range s.Maintenance {
 		copy.Maintenance[id] = m.clone()
+	}
+	for id, scope := range s.Protection {
+		copy.Protection[id] = scope
 	}
 	r.snapshot.Store(&copy)
 }
@@ -129,6 +145,7 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := *t
+	credentials := takeProtectionCredentials(r)
 	if target.Route.ForceHTTPS && r.TLS == nil {
 		host := strings.Trim(routing.NormalizeHost(target.Route.Host), "[]")
 		port := a.HTTPSPort()
@@ -168,6 +185,9 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		defer release()
 	}
+	if a.protect(w, r, target, snapshot.Protection[target.Route.ID], credentials) {
+		return
+	}
 	if policy, ok := snapshot.Maintenance[target.Route.ID]; ok && policy.Enabled {
 		if a.maintenanceBypassed(r, policy) {
 			w.Header().Set("X-Startship-Maintenance-Bypass", "1")
@@ -195,6 +215,9 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		target = *t
+		if a.protect(w, r, target, snapshot.Protection[target.Route.ID], credentials) {
+			return
+		}
 		w.Header().Set("X-Startship-Woke", fmt.Sprint(time.Since(start).Milliseconds()))
 	}
 	d := target.Deployment
@@ -262,6 +285,12 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	proxy.Rewrite = func(pr *httputil.ProxyRequest) { pr.SetURL(upstream); pr.Out.Host = pr.In.Host; pr.SetXForwarded() }
 	proxy.Director = nil
+	if w.Header().Get("Cache-Control") == "private, no-store" {
+		proxy.ModifyResponse = func(response *http.Response) error {
+			response.Header.Del("Cache-Control")
+			return nil
+		}
+	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		var max *http.MaxBytesError
 		if errors.As(err, &max) {

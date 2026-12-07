@@ -301,6 +301,12 @@ CREATE TABLE IF NOT EXISTS environments (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS environment_name ON environments(project_id,name) WHERE state!='archived';
 CREATE UNIQUE INDEX IF NOT EXISTS environment_production ON environments(project_id) WHERE production=1 AND state!='archived';
+CREATE TABLE IF NOT EXISTS deployment_protection (
+  project_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  environment_id TEXT REFERENCES environments(id) ON DELETE CASCADE,
+  config TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS deployment_protection_scope ON deployment_protection(project_id,COALESCE(environment_id,''));
 CREATE TABLE IF NOT EXISTS environment_denies (
   environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
   subject_type TEXT NOT NULL CHECK(subject_type IN ('role','user')),

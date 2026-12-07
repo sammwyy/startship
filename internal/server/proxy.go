@@ -65,6 +65,15 @@ func (a *Server) publicRouter() *router.Router {
 		a.router = router.New(router.Hooks{
 			Challenge: a.serveChallenge,
 			Remote:    a.remoteTransport,
+			ReadProtection: func(scope router.ProtectionScope) (store.Protection, error) {
+				environment := scope.Environment
+				if scope.Preview {
+					environment = ""
+				}
+				return store.ReadProtection(a.store.DB, scope.Project, environment)
+			},
+			ProtectionAccess:    a.protectionAccess,
+			ProtectionDashboard: a.protectionDashboard,
 			Dashboard: func(w http.ResponseWriter, r *http.Request) bool {
 				if a.dashboardDomain == "" || routing.NormalizeHost(r.Host) != routing.NormalizeHost(a.dashboardDomain) {
 					return false
@@ -91,6 +100,8 @@ func (a *Server) publicRouter() *router.Router {
 			Observe: a.observeFirewall,
 			Ban:     a.recordFirewallBan,
 		}, options)
+		_, port, _ := net.SplitHostPort(config.Env("STARTSHIP_HTTP_ADDR", ":80"))
+		a.router.SetHTTPPort(port)
 	})
 	return a.router
 }
@@ -114,14 +125,17 @@ func (a *Server) refreshLocked() error {
 	asleep := map[string]bool{}
 	addresses := map[string][]string{}
 	maintenance := map[string]router.MaintenancePolicy{}
+	protection := map[string]router.ProtectionScope{}
 	envByID := map[string]store.Environment{}
 	prodEnvByProject := map[string]store.Environment{}
-	if envs, err := a.store.ActiveEnvironments(); err == nil {
-		for _, env := range envs {
-			envByID[env.ID] = env
-			if env.Production {
-				prodEnvByProject[env.ProjectID] = env
-			}
+	envs, err := a.store.ActiveEnvironments()
+	if err != nil {
+		return err
+	}
+	for _, env := range envs {
+		envByID[env.ID] = env
+		if env.Production {
+			prodEnvByProject[env.ProjectID] = env
 		}
 	}
 	for _, p := range a.store.List("projects", "") {
@@ -174,6 +188,7 @@ func (a *Server) refreshLocked() error {
 				routeEnv, hasEnv = prodEnvByProject[projectID]
 			}
 			if hasEnv {
+				protection[r.ID] = router.ProtectionScope{Project: projectID, Environment: routeEnv.ID, Preview: routeEnv.Kind == "preview"}
 				if cfg := routeEnv.MaintenanceConfig(); cfg.Enabled {
 					maintenance[r.ID] = router.MaintenancePolicy{
 						Enabled:           true,
@@ -215,6 +230,7 @@ func (a *Server) refreshLocked() error {
 						previewTargets = append(previewTargets, Target{Route: pr, Deployment: pd, Port: port})
 						previewClaims = append(previewClaims, previewRouteClaim{pr.ID, r.ID, ws, preview.ID, pr.Host, pr.PathPrefix})
 						previewWorkspaces[pr.ID] = ws
+						protection[pr.ID] = router.ProtectionScope{Project: projectID, Environment: preview.ID, Preview: true}
 					}
 				}
 			}
@@ -274,7 +290,7 @@ func (a *Server) refreshLocked() error {
 		}
 		policies[ws] = engine
 	}
-	a.publicRouter().Update(router.Snapshot{Targets: targets, RouteWorkspace: routeWorkspace, Policies: policies, Asleep: asleep, Maintenance: maintenance})
+	a.publicRouter().Update(router.Snapshot{Targets: targets, RouteWorkspace: routeWorkspace, Policies: policies, Asleep: asleep, Maintenance: maintenance, Protection: protection})
 	for id, values := range addresses {
 		p, err := a.store.Get(id)
 		if err != nil || slices.Equal(p.Addresses, values) {

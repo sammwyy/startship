@@ -254,6 +254,11 @@ func (a *Server) setRouterPorts(settings config.Daemon) {
 	r := a.publicRouter()
 	a.routerOptions.HTTPSPort = port
 	r.SetHTTPSPort(port)
+	httpPort := ""
+	if len(settings.HTTPListen) > 0 {
+		_, httpPort, _ = net.SplitHostPort(settings.HTTPListen[0])
+	}
+	r.SetHTTPPort(httpPort)
 	if settings.RouterDisabled {
 		a.reserveServicePorts(settings.DashboardListen)
 	} else {

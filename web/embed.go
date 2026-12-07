@@ -12,6 +12,9 @@ import (
 //go:embed all:dist
 var files embed.FS
 
+//go:embed public/logo-brand.svg
+var BrandLogo []byte
+
 func Handler() http.Handler {
 	assets, err := fs.Sub(files, "dist")
 	if err != nil {
