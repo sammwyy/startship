@@ -230,6 +230,9 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			if r.URL.Query().Has("deployment_protection") {
+				w.Header().Set("Referrer-Policy", "no-referrer")
+			}
 			dashboard.ServeHTTP(w, r)
 			return
 		}
@@ -260,6 +263,10 @@ func (a *Server) api() http.Handler {
 		}
 		if len(p) == 4 && p[1] == "webhooks" && p[2] == "github" {
 			a.webhook(w, r, p[3])
+			return
+		}
+		if len(p) == 2 && p[1] == "deployment-protection-login" {
+			a.protectionLogin(w, r)
 			return
 		}
 		if strings.TrimRight(r.URL.Path, "/") == githubManifestCallbackPath {
@@ -520,6 +527,10 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		if kind == "projects" && len(p) >= 4 && p[3] == "previews" {
+			if len(p) == 5 && p[4] == "protection" {
+				a.protectionAPI(w, r, x, old, "", true)
+				return
+			}
 			if r.Method == "GET" && len(p) == 4 {
 				if !x.can(old, "project.view") {
 					forbidden(w)

@@ -12,6 +12,7 @@ import type { DeploymentEnvironment } from "../../services/types";
 import { queries } from "../../services/queries";
 import { ConfigSync } from "./DeploymentLifecycle";
 import { MaintenanceCard } from "./MaintenanceCard";
+import { ProtectionCard } from "./ProtectionCard";
 import { PlacementPanel } from "../../components/PlacementPanel";
 
 interface DenyRule {
@@ -156,6 +157,13 @@ export function EnvironmentView() {
                     })
                 : undefined
             }
+          />
+          <ProtectionCard
+            key={environment.id}
+            projectId={project.id}
+            environmentPath={path}
+            environmentName={environment.name}
+            onSave={changed}
           />
           <MaintenanceCard
             key={`${environment.id}:maintenance:${environment.version}`}

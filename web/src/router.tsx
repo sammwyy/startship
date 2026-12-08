@@ -4,6 +4,7 @@ import {
   Outlet,
   useRouteError,
 } from "react-router-dom";
+import { useEffect } from "react";
 import { useSession } from "./providers/SessionProvider";
 import { useDashboard, DashboardLayout } from "./layouts/DashboardLayout";
 import { ProjectLayout } from "./layouts/ProjectLayout";
@@ -23,11 +24,23 @@ function SessionGate() {
     session.setupRequired
   )
     return <AuthView />;
+  const protection = new URLSearchParams(window.location.search).get(
+    "deployment_protection",
+  );
+  if (protection) return <DeploymentSignIn state={protection} />;
   return (
     <LiveProvider>
       <Outlet />
     </LiveProvider>
   );
+}
+function DeploymentSignIn({ state }: { state: string }) {
+  useEffect(() => {
+    window.location.replace(
+      `/api/deployment-protection-login?state=${encodeURIComponent(state)}`,
+    );
+  }, [state]);
+  return <BootScreen />;
 }
 function Home() {
   const { workspace, workspacesPending } = useDashboard();

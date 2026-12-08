@@ -74,6 +74,22 @@ startship containers list website
 
 For a ZIP source, create a project with `startship projects create website Team --zip ./site.zip` or replace its source with `startship projects source website --zip ./site.zip`. Uploading does not deploy the project; run `startship deploy website --wait`. ZIP sources do not receive Git webhooks.
 
+### Deployment protection
+
+```sh
+startship protection status website --environment Staging
+startship protection set website - --environment Staging < protection.json
+startship protection set website '{"mode":"login"}' --previews
+startship protection set website '{"mode":"off"}'
+```
+
+Without a scope flag the command targets Production. `set` accepts a JSON patch
+with `mode` (`off`, `password`, or `login`), `password`, `bypass_token`, and
+`public_paths` (an array of exact paths or prefixes ending in `/*`). Omit a
+field to keep it unchanged or pass an empty `bypass_token` to remove it. For
+passwords and bypass tokens, use standard input (`-`) rather than putting
+secrets in command arguments. See [Deployment protection](environments.md#deployment-protection).
+
 ### Environments and deployment history
 
 ```sh

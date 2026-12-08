@@ -341,6 +341,9 @@ export function applyLiveMessage(
       const key = queries.environments(spec.project_id).queryKey;
       void client.cancelQueries({ queryKey: key, exact: true });
       client.setQueryData(key, event.data as DeploymentEnvironment[]);
+      void client.invalidateQueries({
+        queryKey: ["deployment-protection", spec.project_id],
+      });
     }
   } else if (spec.topic === "project") {
     const key = {

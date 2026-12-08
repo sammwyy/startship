@@ -820,6 +820,9 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = s.Topic + ":" + s.WorkspaceID
 				}
 				_, relevant := pending[key]
+				_, protectionChanged := pending["deployment_protection:"+s.ProjectID]
+				protectionChanged = protectionChanged && s.Topic == "environments"
+				relevant = relevant || protectionChanged
 				if s.Topic == "deployment_hooks" || s.Topic == "hook_log" {
 					_, policyChanged := pending["environments:"+s.ProjectID]
 					_, rolesChanged := pending["workspaces"]
@@ -857,7 +860,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 						s.logEnd = len(run.Log)
 					}
 					b, _ := json.Marshal(data)
-					if s.Topic == "traffic" || string(b) != s.update {
+					if s.Topic == "traffic" || protectionChanged || string(b) != s.update {
 						m := s.message("snapshot")
 						m["data"] = data
 						if !send(m) {

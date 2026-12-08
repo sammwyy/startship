@@ -376,6 +376,8 @@ const usage = `startship [--json] COMMAND
                  [--retry-after SECONDS] [--eta TEXT] [--bypass-cidr CIDR,...] [--bypass-token TOKEN]
                  [--pause-cron|--no-pause-cron] [--stop-containers|--no-stop-containers]
   maintenance off PROJECT [--environment NAME|ID]
+  protection status PROJECT [--environment NAME|ID | --previews]
+  protection set PROJECT JSON|- [--environment NAME|ID | --previews]
   rollback PROJECT ENVIRONMENT RELEASE --confirm-compatibility [--wait]
   promote PROJECT --from ENVIRONMENT --to ENVIRONMENT --release RELEASE --confirm [--rebuild-if-incompatible] [--wait]
   config sync PROJECT --from ENVIRONMENT --to ENVIRONMENT [--apply SOURCE_VERSION TARGET_VERSION]
@@ -536,6 +538,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "maintenance" {
 		return c.runMaintenance(a)
+	}
+	if cmd == "protection" {
+		return c.runProtection(a)
 	}
 	if cmd == "environments" || cmd == "deployments" && len(a) > 0 && a[0] != "list" && a[0] != "get" {
 		return c.runEnvironmentReads(cmd, a)

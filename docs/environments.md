@@ -4,6 +4,44 @@ Each project gets a Production environment. Add Development, Staging, or any cus
 
 Persistent targets share the project's source but can pin a branch or tag, use their own build/runtime variables and per-container resource limits, and deploy on matching branch pushes. Runtime secrets are write-only and versioned. Service bindings attach a workspace service to the selected target and require explicit acknowledgement that the service's credentials and data are shared. Deploy to apply changes; each target has its own release history and active deployment.
 
+## Deployment protection
+
+In **Project → Environment → Deployment protection**, choose the selected
+persistent environment or **All Branch Previews**. The policies are independent,
+default to **Off**, and apply to visitor traffic on the Startship router without a
+redeploy. They do not protect container ports or other ways to reach an application
+directly. Access via the CLI or dashboard is not affected.
+
+- **Password** stores a bcrypt hash. Visitors unlock each route with a signed,
+  HTTP-only cookie that lasts up to 12 hours. Rotate a password by entering a new
+  one; switching away from Password clears it.
+- **Startship Login** requires a browser session and project access, including
+  environment visibility. Configure the public dashboard origin with
+  `STARTSHIP_PROTECTION_DASHBOARD_URL` (for example, `https://dashboard.example.com`)
+  if Startship is not already hosted at a dedicated `STARTSHIP_DASHBOARD_DOMAIN`.
+  Active dashboard sessions and permissions are rechecked on subsequent visits.
+
+Use HTTPS on the dashboard and the deployment routes; applications that do not
+trust each other should not share a browser origin. Saving a policy or restarting
+the daemon invalidates unlock cookies. After enabling protection on an existing
+public deployment, purge any cached content serving traffic outside Startship.
+
+For CI or webhooks, generate a random token (e.g. `openssl rand -hex 32`). Send
+it as an `x-startship-protection-bypass` header or query parameter. Prefer the
+header to avoid exposing it in browser history and intermediary URL logs; the
+router removes it before forwarding the request. Neither the token nor password
+can be retrieved after saving. Public paths match the incoming URL path before
+any route-prefix stripping, for example exact `/health` or prefix
+`/api/webhooks/*` and `/.well-known/*`. Public paths are accessible to everyone.
+Neither option bypasses firewall rules or maintenance mode.
+
+Use `startship protection status` or `startship protection set` for CLI access.
+The management API exposes GET and PUT at
+`/api/projects/{project}/environments/{environment}/protection` and
+`/api/projects/{project}/previews/protection`.
+
+## Environment and deployment API
+
 The read endpoints below require `project.view`. The API returns `404` for invisible projects or IDs outside the requested project or environment. Personal access tokens must include the project's workspace.
 
 | GET endpoint | Response |
