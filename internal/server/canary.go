@@ -384,8 +384,12 @@ func (a *Server) canaryView(x *access, project Record, envID string) (result can
 		result.StableID = stable.ID
 		c, err := readCanary(tx, envID)
 		if errors.Is(err, sql.ErrNoRows) {
+			if stable.ID == "" {
+				return nil
+			}
 			err := tx.QueryRow(`SELECT coalesce(error_code,'') FROM environment_deployments
-				WHERE environment_id=? AND trigger='canary' ORDER BY generation DESC LIMIT 1`, envID).Scan(&result.LastOutcome)
+				WHERE environment_id=? AND trigger='canary' AND generation>? ORDER BY generation DESC LIMIT 1`,
+				envID, stable.Generation).Scan(&result.LastOutcome)
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}

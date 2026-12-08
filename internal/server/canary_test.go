@@ -164,6 +164,10 @@ func TestCanaryTrafficAndLifecycle(t *testing.T) {
 		t.Fatal("rollout survived abort", err)
 	}
 	reserve(output("unhealthy", false))
+	started := decodeBody[canaryStatus](t, accountRequest(t, f.h, "GET", path, "", f.root, 200).Body.Bytes())
+	if started.Rollout == nil || started.Rollout.ID != "unhealthy" || started.LastOutcome != "" {
+		t.Fatalf("new canary did not clear the previous outcome: %+v", started)
+	}
 	accountRequest(t, f.h, "PUT", path, `{"deployment_id":"unhealthy","policy":{"weight":15,"guardrail":{"error_rate":25,"min_requests":2}}}`, f.root, 200)
 	for range 2 {
 		a.observeCanary(router.Traffic{
@@ -181,6 +185,21 @@ func TestCanaryTrafficAndLifecycle(t *testing.T) {
 	}
 	if got := request("canary"); got != "stable" {
 		t.Fatalf("after auto-rollback = %q", got)
+	}
+	rollback := output("rollback", false)
+	if _, err := a.store.DB.Exec(`UPDATE environment_deployments SET trigger='rollback', snapshot='{"strategy":"standard"}' WHERE id=?`, rollback.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.activateProject(p.ID, rollback.ID, []Record{app}, rollback.ContainerReleases); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if update := readSnapshot(); update.StableID == rollback.ID {
+			if update.LastOutcome != "" {
+				t.Fatalf("previous outcome after ordinary rollback: %q", update.LastOutcome)
+			}
+			break
+		}
 	}
 	reserve(output("next", false))
 	accountRequest(t, f.h, "POST", path+"/promote", `{"deployment_id":"next"}`, f.root, 200)
