@@ -354,6 +354,11 @@ CREATE TABLE IF NOT EXISTS active_environment_deployments (
   environment_id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL,
   FOREIGN KEY(deployment_id,environment_id) REFERENCES environment_deployments(id,environment_id)
 );
+CREATE TABLE IF NOT EXISTS environment_canaries (
+  environment_id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL,
+  policy TEXT NOT NULL,
+  FOREIGN KEY(deployment_id,environment_id) REFERENCES environment_deployments(id,environment_id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS deployment_outputs (
   id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL REFERENCES environment_deployments(id) ON DELETE CASCADE,
   logical_key TEXT NOT NULL, replica INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL CHECK(kind IN ('container','static')),

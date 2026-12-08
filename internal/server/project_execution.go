@@ -25,6 +25,7 @@ var errUnhealthy = errors.New("container did not become healthy")
 type projectDispatch struct {
 	actor, trigger, delivery string
 	promotion                *promotionRequest
+	canary                   *canaryPolicy
 }
 
 func projectEnvironment(tx *store.Tx, j Record) (store.Environment, error) {
@@ -108,6 +109,12 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 		}
 		if env.State != "enabled" {
 			return store.ErrConflict
+		}
+		if _, err := readCanary(tx, env.ID); !errors.Is(err, sql.ErrNoRows) {
+			if err != nil {
+				return err
+			}
+			return errCanaryInProgress
 		}
 		var uncertain bool
 		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM deployment_hook_runs h JOIN environment_deployments d ON d.id=h.deployment_id
@@ -220,6 +227,11 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 		if _, err := tx.InsertDeployment(d); err != nil {
 			return err
 		}
+		if dispatch.canary != nil {
+			if err := a.reserveCanary(tx, env, j, *dispatch.canary); err != nil {
+				return err
+			}
+		}
 		if env.Kind == "persistent" {
 			specs, err := tx.HookSpecs(env.ID)
 			if err != nil {
@@ -259,6 +271,13 @@ func (a *Server) startProjectIntent(j Record) (store.Deployment, error) {
 		intent, err = tx.GetDeployment(env.ID, j.ID)
 		if err != nil {
 			return err
+		}
+		canary, err := readCanary(tx, env.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if canary.ID != "" && canary.ID != j.ID {
+			return store.ErrConflict
 		}
 		if err := tx.AcquireLock(store.ExecutionLock{
 			EnvironmentID: env.ID, OperationID: j.ID, FencingGeneration: intent.Generation,
@@ -317,6 +336,9 @@ func (a *Server) failProjectIntent(j Record, code string) error {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE deployment_outputs SET health='failed' WHERE deployment_id=?", j.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM environment_canaries WHERE deployment_id=?", j.ID); err != nil {
 			return err
 		}
 		scope = activityScope{kind: scopeProject, id: j.ProjectID, workspace: env.WorkspaceID}
@@ -606,6 +628,9 @@ func (a *Server) restoreProjectIntents() error {
 				return err
 			}
 			if _, err := tx.Exec("DELETE FROM active_environment_deployments WHERE deployment_id=?", item.id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("DELETE FROM environment_canaries WHERE deployment_id=?", item.id); err != nil {
 				return err
 			}
 			if _, err := tx.Exec("UPDATE deployment_outputs SET health='failed' WHERE deployment_id=?", item.id); err != nil {

@@ -366,6 +366,9 @@ const usage = `startship [--json] COMMAND
   redeploy PROJECT [RELEASE] [--wait]
   deployments list [PROJECT] | deployments get RELEASE
   environments PROJECT
+  canary status|start|configure|set-weight|promote|abort PROJECT [--environment ENV]
+    --weight 0..100 --sticky[=false] --header-override[=false] --source RELEASE
+    --max-5xx PERCENT --min-requests COUNT | --no-guardrail
   environment create PROJECT JSON | environment update PROJECT ENVIRONMENT JSON
   environment archive PROJECT ENVIRONMENT | environment inputs PROJECT ENVIRONMENT [JSON]
   environment access PROJECT ENVIRONMENT [JSON]
@@ -535,6 +538,9 @@ func (c *cli) run(args []string) error {
 	a = a[1:]
 	if cmd == "environment" {
 		return c.runEnvironmentWrite(a)
+	}
+	if cmd == "canary" {
+		return c.runCanary(a)
 	}
 	if cmd == "maintenance" {
 		return c.runMaintenance(a)

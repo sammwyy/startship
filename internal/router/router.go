@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -34,6 +35,7 @@ type Snapshot struct {
 	Policies       map[string]*firewall.Engine
 	Maintenance    map[string]MaintenancePolicy
 	Protection     map[string]ProtectionScope
+	Canaries       map[string]CanaryRoute
 }
 type Traffic struct {
 	ProjectID, Method, Route   string
@@ -41,6 +43,9 @@ type Traffic struct {
 	Status                     int
 	Duration                   time.Duration
 	Time                       time.Time
+	CanaryRollout              string
+	CanaryVariant              bool
+	CanaryEnvironment          string
 }
 type Ban struct {
 	WorkspaceID, IP  string
@@ -106,6 +111,7 @@ func (r *Router) Update(s Snapshot) {
 		Asleep:         map[string]bool{},
 		Maintenance:    map[string]MaintenancePolicy{},
 		Protection:     map[string]ProtectionScope{},
+		Canaries:       maps.Clone(s.Canaries),
 	}
 	for id, asleep := range s.Asleep {
 		copy.Asleep[id] = asleep
@@ -162,6 +168,8 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	workspace := snapshot.RouteWorkspace[target.Route.ID]
 	observed := &responseWriter{ResponseWriter: w}
 	w = observed
+	var rollout CanaryRoute
+	var canary bool
 	defer func() {
 		if a.hooks.Traffic != nil {
 			environment := target.Route.EnvironmentID
@@ -175,6 +183,7 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				ProjectID: target.Route.ProjectID, Method: r.Method, Route: target.Route.Host + target.Route.PathPrefix,
 				WorkspaceID: workspace, EnvironmentID: environment, Status: observed.statusCode(),
 				Duration: time.Since(started), Time: time.Now(),
+				CanaryRollout: rollout.Deployment.ReleaseID, CanaryVariant: canary, CanaryEnvironment: rollout.EnvironmentID,
 			})
 		}
 	}()
@@ -219,6 +228,10 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("X-Startship-Woke", fmt.Sprint(time.Since(start).Milliseconds()))
+	}
+	rollout = snapshot.Canaries[target.Route.ID]
+	if rollout.Deployment.ID != "" {
+		target, r, canary = rollout.selectTarget(w, r, target)
 	}
 	d := target.Deployment
 	if d.Status != "running" {

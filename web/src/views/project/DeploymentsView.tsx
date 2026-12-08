@@ -10,6 +10,8 @@ import { LogPanel, useLog } from "../../components/LogPanel";
 import { Badge } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { HookRuns, Promotion } from "./DeploymentLifecycle";
+import { CanaryRollout, type CanaryStatus } from "./CanaryRollout";
+import { useLiveFeed } from "../../providers/LiveProvider";
 
 export function DeploymentsView() {
   const { project, releases, refresh, environment, environments } =
@@ -18,12 +20,22 @@ export function DeploymentsView() {
     ui = useUI();
   const [params, setParams] = useSearchParams();
   const [pending, setPending] = useState(false);
+  const canary = useLiveFeed<CanaryStatus>(
+    environment?.kind === "persistent"
+      ? {
+          topic: "canary",
+          project_id: project.id,
+          environment_id: environment.id,
+        }
+      : null,
+  );
   const selected =
     releases.find((r) => r.id === params.get("release"))?.id ??
     releases[0]?.id ??
     "";
   const log = useLog(selected);
-  const busy = busyRelease(releases[0]) || pending;
+  const busy =
+    busyRelease(releases[0]) || pending || Boolean(canary.data?.rollout);
   const blocked =
     environment &&
     (environment.kind === "preview" || environment.state !== "enabled");
@@ -98,6 +110,16 @@ export function DeploymentsView() {
           </>
         }
       />
+      {environment?.kind === "persistent" && (
+        <CanaryRollout
+          key={environment.id}
+          status={canary.data}
+          unavailable={
+            Boolean(canary.error) || canary.status === "disconnected"
+          }
+          busy={Boolean(busyRelease(releases[0]) || pending)}
+        />
+      )}
       {environment?.kind === "persistent" &&
         environments?.some(
           (target) =>

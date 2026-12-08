@@ -1,0 +1,117 @@
+.canary-panel {
+  display: grid;
+  gap: 16px;
+  margin-block: 12px;
+  padding: 18px;
+}
+.canary-panel h2,
+.canary-panel p {
+  margin: 0;
+}
+.canary-panel h2 + p {
+  margin-top: 4px;
+}
+.canary-header,
+.canary-allocations,
+.canary-weight > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+.canary-header,
+.canary-options,
+.canary-actions {
+  flex-wrap: wrap;
+}
+.canary-comparison {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
+}
+.canary-allocations,
+.canary-weight {
+  font-size: 13px;
+}
+.canary-track {
+  display: flex;
+  justify-content: flex-end;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.canary-track > div {
+  background: var(--accent);
+}
+.canary-comparison table {
+  width: 100%;
+  margin-top: 3px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.canary-comparison th,
+.canary-comparison td {
+  white-space: nowrap;
+  font-weight: 500;
+  padding: 8px 0 4px 12px;
+  text-align: right;
+  border-bottom: 0;
+}
+.canary-comparison th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.canary-comparison thead th,
+.canary-comparison code {
+  color: var(--muted);
+}
+.canary-comparison code {
+  font-size: 11px;
+}
+.canary-form,
+.canary-form fieldset,
+.canary-form label {
+  display: grid;
+  gap: 8px;
+}
+.canary-form fieldset {
+  margin: 0;
+  padding: 10px 0 0;
+  border: 0;
+  min-width: 0;
+}
+.canary-form legend {
+  font-weight: 600;
+  padding: 0;
+}
+.canary-form input[type="range"] {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--accent-ink);
+}
+.canary-form .service-picker {
+  width: min(320px, 100%);
+}
+.canary-options,
+.canary-actions {
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+}
+.canary-options label {
+  display: inline-flex;
+  align-items: center;
+}
+.canary-thresholds {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+}
+.canary-actions {
+  justify-content: flex-end;
+}

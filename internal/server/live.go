@@ -110,6 +110,8 @@ func (s *liveSub) relevant(r Record) bool {
 		return r.ID == s.WorkspaceID
 	case "project":
 		return r.ID == s.ProjectID || r.ProjectID == s.ProjectID
+	case "canary":
+		return r.Kind == "releases" && r.ProjectID == s.ProjectID
 	case "workspace":
 		return r.ID == s.WorkspaceID || r.Kind == "projects" && r.WorkspaceID == s.WorkspaceID
 	case "workspaces":
@@ -164,7 +166,7 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 		}
 		_, r, why := a.liveEnvironmentScope(x, s, p, "logs.view")
 		return x, r, why
-	case "project", "environments", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
+	case "project", "environments", "canary", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
 		id, kind = s.ProjectID, "projects"
 		if s.Topic == "hook_log" {
 			perm = "logs.view"
@@ -281,6 +283,13 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 	}
 	if s.Topic == "system_update" {
 		return a.updater().info(ctx, false), nil, r, ""
+	}
+	if s.Topic == "canary" {
+		data, err := a.canaryView(x, r, s.EnvironmentID)
+		if err != nil {
+			return nil, nil, r, "canary status unavailable"
+		}
+		return data, nil, r, ""
 	}
 	records := map[string]apiRecord{}
 	convert := func(v Record) apiRecord {
@@ -808,6 +817,8 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = "nodes"
 				case "environments":
 					key = "environments:" + s.ProjectID
+				case "canary":
+					key = "canary:" + s.ProjectID
 				case "deployment_hooks", "hook_log":
 					key = "deployment_hooks:" + s.EnvironmentID
 				case "uptime":
@@ -823,6 +834,11 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				_, protectionChanged := pending["deployment_protection:"+s.ProjectID]
 				protectionChanged = protectionChanged && s.Topic == "environments"
 				relevant = relevant || protectionChanged
+				if s.Topic == "canary" {
+					_, policyChanged := pending["environments:"+s.ProjectID]
+					_, projectChanged := pending[s.ProjectID]
+					relevant = relevant || policyChanged || projectChanged
+				}
 				if s.Topic == "deployment_hooks" || s.Topic == "hook_log" {
 					_, policyChanged := pending["environments:"+s.ProjectID]
 					_, rolesChanged := pending["workspaces"]

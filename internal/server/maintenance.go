@@ -139,6 +139,15 @@ func (a *Server) environmentMaintenanceAPI(w http.ResponseWriter, r *http.Reques
 			bad = errors.New("scheduled jobs run against the Production environment; pause_cron is only available there")
 			return bad
 		}
+		if cfg.StopsContainers() {
+			if _, err := readCanary(tx, env.ID); !errors.Is(err, sql.ErrNoRows) {
+				if err != nil {
+					return err
+				}
+				bad = errCanaryInProgress
+				return bad
+			}
+		}
 		cfg.UpdatedAt = time.Now().Unix()
 		if err := env.SetMaintenanceConfig(cfg); err != nil {
 			bad = err
