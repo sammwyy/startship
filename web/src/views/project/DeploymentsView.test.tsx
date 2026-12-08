@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   preview: false,
   canDeploy: true,
   staging: false,
+  canary: undefined as unknown,
   request: vi.fn(async () => ({})),
   refresh: vi.fn(),
   notify: vi.fn(),
@@ -23,6 +24,9 @@ const state = vi.hoisted(() => ({
     isFetching: false,
     error: null,
   })),
+}));
+vi.mock("../../providers/LiveProvider", () => ({
+  useLiveFeed: () => ({ data: state.canary, status: "connected" }),
 }));
 vi.mock("../../components/LogPanel", () => ({
   useLog: state.useLog,
@@ -77,9 +81,74 @@ beforeEach(() => {
   state.sleeping = false;
   state.preview = false;
   state.staging = false;
+  state.canary = undefined;
 });
 afterEach(cleanup);
 describe("deployment history", () => {
+  it("compares live metrics and applies environment-scoped canary controls", async () => {
+    state.staging = true;
+    state.canary = {
+      stable_deployment_id: "newest",
+      can_manage: true,
+      rollout: {
+        deployment_id: "candidate",
+        state: "running",
+        policy: {
+          weight: 20,
+          sticky: false,
+          header_override: false,
+          guardrail: null,
+        },
+      },
+      metrics: {
+        stable: { requests: 164, error_rate: 0, p95_ms: 10 },
+        canary: { requests: 38, error_rate: 2.63, p95_ms: 25 },
+      },
+    };
+    render(
+      <MemoryRouter>
+        <DeploymentsView />
+      </MemoryRouter>,
+    );
+    const panel = screen.getByRole("region", { name: "Canary rollout" });
+    expect(within(panel).getByText("164")).toBeInTheDocument();
+    expect(within(panel).getByText("2.63%")).toBeInTheDocument();
+    expect(within(panel).getByText("25 ms")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeDisabled();
+    fireEvent.change(within(panel).getByRole("slider"), {
+      target: { value: "35" },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save split" }));
+    expect(state.request).toHaveBeenCalledWith(
+      "projects/p1/environments/stage/canary",
+      {
+        deployment_id: "candidate",
+        policy: {
+          weight: 35,
+          sticky: false,
+          header_override: false,
+          guardrail: null,
+        },
+      },
+      "PUT",
+    );
+    const promote = within(panel).getByRole("button", {
+      name: "Promote canary",
+    });
+    await waitFor(() => expect(promote).toBeEnabled());
+    fireEvent.click(promote);
+    expect(state.request).toHaveBeenCalledWith(
+      "projects/p1/environments/stage/canary/promote",
+      { deployment_id: "candidate" },
+    );
+    const abort = within(panel).getByRole("button", { name: "Abort canary" });
+    await waitFor(() => expect(abort).toBeEnabled());
+    fireEvent.click(abort);
+    expect(state.request).toHaveBeenCalledWith(
+      "projects/p1/environments/stage/canary/abort",
+      { deployment_id: "candidate" },
+    );
+  });
   it("deploys and rolls back only the selected persistent environment", async () => {
     state.staging = true;
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);

@@ -33,6 +33,7 @@ export type LiveSubscription =
   | { topic: "integrations"; workspace_id: string }
   | { topic: "project"; project_id: string }
   | { topic: "environments"; project_id: string }
+  | { topic: "canary"; project_id: string; environment_id: string }
   | {
       topic: "deployment_hooks" | "hook_log";
       project_id: string;

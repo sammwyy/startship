@@ -68,6 +68,7 @@ type Server struct {
 	network              networkRuntime
 	agents               *nodeTransport
 	traffic              trafficMetrics
+	canary               canaryMetrics
 	metrics              *metrics.Aggregator
 	metricsExporter      *observabilityExporter
 	cron                 cronRuntime

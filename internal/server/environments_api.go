@@ -160,6 +160,10 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 		a.environmentMaintenanceAPI(w, r, x, project, path[0])
 		return
 	}
+	if len(path) >= 2 && path[1] == "canary" {
+		a.canaryAPI(w, r, x, project, path)
+		return
+	}
 	if len(path) == 2 && path[1] == "protection" {
 		a.protectionAPI(w, r, x, project, path[0], false)
 		return

@@ -98,6 +98,26 @@ startship hooks retry api Production RELEASE_ID RUN_ID --confirm
 startship hooks resolve api Production RELEASE_ID RUN_ID attest_completed --confirm
 ```
 
+## Canary rollouts (prototype)
+
+Select a persistent environment and open **Deployments → Set up canary**. Build the current source or reuse a successful sealed release from that environment. The candidate starts alongside the stable release and must pass its readiness checks before it receives any traffic. This prototype supports local standard projects with matching application outputs, not Compose or remote-node placements. Both releases must be compatible with shared data, volumes, and services.
+
+Start at **0%** to keep ordinary traffic on stable, or choose a canary weight up to **100%**. Sticky assignment uses the `__startship_canary` session cookie to keep a browser in the same traffic bucket. If QA override is enabled, any request passing the router's normal firewall and protection checks can set `x-startship-release: canary` or `x-startship-release: stable` to supersede the split. Leave it off unless QA needs it. Routed rollout responses are marked private and non-cacheable.
+
+The comparison shows request counts, 5xx rates, and histogram-estimated p95 latency for both variants since the current rollout started (or the daemon last restarted). QA requests count toward the comparison and guardrail. Optional auto-rollback aborts the canary if its cumulative 5xx percentage exceeds the configured threshold after the minimum number of canary requests. **Promote canary** switches the environment to the candidate release without another build; **Abort canary** returns all traffic to stable and removes the candidate containers. Resolve the rollout before deploying a different release to the same environment.
+
+```sh
+startship canary start my-project --environment Staging --weight 0 --header-override
+startship canary set-weight my-project --environment Staging --weight 15
+startship canary configure my-project --environment Staging --sticky --max-5xx 5 --min-requests 100
+startship canary status my-project --environment Staging
+startship canary promote my-project --environment Staging
+# Or, instead of promoting:
+startship canary abort my-project --environment Staging
+```
+
+Omit `--environment` for Production. Use `--source RELEASE_ID` with `start` to reuse a sealed release, and `configure --no-guardrail` to turn off auto-rollback.
+
 ## Docker Compose
 
 Compose requires the Docker Compose CLI plugin. The daemon image ships it; native installations report if the service user cannot find it. The system version endpoint reports the detected Compose version and availability. Standard deployments remain available without the plugin.

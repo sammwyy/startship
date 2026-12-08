@@ -92,6 +92,7 @@ func (a *Server) publicRouter() *router.Router {
 			Wake:     a.wakeProject,
 			Activity: a.projectRequest,
 			Traffic: func(t router.Traffic) {
+				a.observeCanary(t)
 				a.projectActivity(t.ProjectID)
 				a.observeTraffic(t)
 				a.traffic.record(t.ProjectID, t.Method, t.Route, t.Status, t.Duration, t.Time)
@@ -290,7 +291,11 @@ func (a *Server) refreshLocked() error {
 		}
 		policies[ws] = engine
 	}
-	a.publicRouter().Update(router.Snapshot{Targets: targets, RouteWorkspace: routeWorkspace, Policies: policies, Asleep: asleep, Maintenance: maintenance, Protection: protection})
+	canaries, err := a.canaryRoutes(targets, protection)
+	if err != nil {
+		return err
+	}
+	a.publicRouter().Update(router.Snapshot{Targets: targets, RouteWorkspace: routeWorkspace, Policies: policies, Asleep: asleep, Maintenance: maintenance, Protection: protection, Canaries: canaries})
 	for id, values := range addresses {
 		p, err := a.store.Get(id)
 		if err != nil || slices.Equal(p.Addresses, values) {

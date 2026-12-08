@@ -298,6 +298,10 @@ func (a *Server) buildProject(id string) {
 		return
 	}
 	nodeID, placementErr := a.preferredDeploymentNode(intent)
+	if intent.Trigger == "canary" && (nodeID != "" || len(job.ComposeConfig) != 0) {
+		_ = a.failProjectIntent(job, "canary_requires_local_standard")
+		return
+	}
 	if placementErr != nil {
 		_ = a.failProjectIntent(job, "placement_unavailable")
 		return
@@ -558,11 +562,17 @@ func (a *Server) buildProject(id string) {
 	}
 	if job.PreviewID != "" {
 		err = a.activatePreview(job, revisions)
+	} else if intent.Trigger == "canary" {
+		err = a.stageCanary(job, revisions)
 	} else {
 		err = a.activateProject(p.ID, id, containers, revisions)
 	}
 	if err == nil {
 		a.runPostHooks(context.Background(), job, intent, outputs, logger)
+		if intent.Trigger == "canary" {
+			fmt.Fprintln(logger, "Canary release ready; stable remains active")
+			return
+		}
 		if skippedReadiness {
 			fmt.Fprintln(logger, "Project deployment activated (readiness checks skipped); all containers switched together")
 		} else {
@@ -575,6 +585,10 @@ func (a *Server) buildProject(id string) {
 }
 
 func (a *Server) activateProject(projectID, releaseID string, containers []Record, revisions []string) (err error) {
+	return a.activateProjectRelease(projectID, releaseID, containers, revisions, "")
+}
+
+func (a *Server) activateProjectRelease(projectID, releaseID string, containers []Record, revisions []string, canaryActor string) (err error) {
 	defer func() {
 		if err == nil {
 			if job, e := a.store.Get(releaseID); e == nil && job.PreviewID == "" {
@@ -596,6 +610,11 @@ func (a *Server) activateProject(projectID, releaseID string, containers []Recor
 		if err != nil {
 			return err
 		}
+		if canaryActor != "" {
+			if err := a.prepareCanaryPromotion(tx, job, canaryActor); err != nil {
+				return err
+			}
+		}
 		var changes []Record
 		if len(containers) != len(revisions) {
 			return fmt.Errorf("container plan does not match observed outputs")
@@ -608,8 +627,15 @@ func (a *Server) activateProject(projectID, releaseID string, containers []Recor
 			if e != nil {
 				return e
 			}
-			if d.Status != "ready" || d.ReleaseID != releaseID || d.AppID != c.ID {
+			if (d.Status != "ready" && !(canaryActor != "" && d.Status == "running" && !d.MaintenanceStopped)) || d.ReleaseID != releaseID || d.AppID != c.ID {
 				return fmt.Errorf("container is not ready")
+			}
+			if canaryActor != "" {
+				c, e = tx.Get(c.ID)
+				if e != nil {
+					return e
+				}
+				c.Port, c.BuildType, c.Pipeline = d.Port, d.BuildType, d.Pipeline
 			}
 			d.Status, d.Finished, c.Active = "running", &now, d.ID
 			currentRuntimes[d.Container] = true

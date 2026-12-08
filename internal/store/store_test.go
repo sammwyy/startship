@@ -24,6 +24,36 @@ func TestOpenCreatesSchemaIdempotently(t *testing.T) {
 	}
 }
 
+func TestOpenAddsCanaryTableToExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "startship.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := Record{ID: "existing-project", Kind: "projects", Name: "Existing project"}
+	if err := s.Save(project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("DROP TABLE environment_canaries"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.DB.Close()
+	if got, err := s.Get(project.ID); err != nil || got.Name != project.Name {
+		t.Fatalf("existing project: %+v, %v", got, err)
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT count(*) FROM environment_canaries").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("canary table: count=%d, %v", count, err)
+	}
+}
+
 func TestOpenRejectsIncompatiblePopulatedSchema(t *testing.T) {
 	for _, old := range []string{"", "old"} {
 		t.Run(old, func(t *testing.T) {

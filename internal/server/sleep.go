@@ -113,6 +113,19 @@ func (a *Server) sleepProject(id string, idle bool) error {
 	if p.Kind == "previews" {
 		p.SleepAfter = a.previewSleepAfter(p)
 	}
+	if p.Kind == "projects" {
+		var rollout bool
+		if err := a.store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM environment_canaries c
+			JOIN environments e ON e.id=c.environment_id WHERE e.project_id=? AND e.production=1)`, p.ID).Scan(&rollout); err != nil {
+			return err
+		}
+		if rollout {
+			if idle {
+				return nil
+			}
+			return errCanaryInProgress
+		}
+	}
 	deployments, err := a.sleepDeployments(p)
 	if err != nil {
 		return err
