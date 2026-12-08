@@ -231,3 +231,9 @@ func auditRouteRelease(ctx context.Context, tx *store.Tx, uid, host string, scop
 	}
 	return writeAudit(tx, requestSession(ctx), uid, "route.release", host, "system", scope, nil)
 }
+
+func (a *Server) productionEnvironment(projectID string) string {
+	var id string
+	a.store.DB.QueryRow("SELECT id FROM environments WHERE project_id=? AND production=1 AND state!='archived'", projectID).Scan(&id)
+	return id
+}

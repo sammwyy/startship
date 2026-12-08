@@ -234,6 +234,9 @@ func migrateToV5(tx *sql.Tx) error {
 	if err := backfillRoutesAndClaims(tx, projects, appsByID, prodEnvs, now); err != nil {
 		return fmt.Errorf("backfill routes and claims: %w", err)
 	}
+	if err := repairRouteState(tx); err != nil {
+		return fmt.Errorf("repair routes: %w", err)
+	}
 	if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaVersion); err != nil {
 		return fmt.Errorf("record schema_version: %w", err)
 	}
@@ -762,9 +765,14 @@ func backfillRoutesAndClaims(tx *sql.Tx, projects, appsByID map[string]Record, p
 			continue
 		}
 
-		if r.ProjectID == "" || r.EnvironmentID == "" {
+		// Production routes carry no environment ID; the dashboard and route API rely on it.
+		recordEnv := envID
+		if envID == prodEnvs[projectID] {
+			recordEnv = ""
+		}
+		if r.ProjectID != projectID || r.EnvironmentID != recordEnv {
 			r.ProjectID = projectID
-			r.EnvironmentID = envID
+			r.EnvironmentID = recordEnv
 			b, err := json.Marshal(r)
 			if err != nil {
 				return err
@@ -855,6 +863,41 @@ func backfillRoutesAndClaims(tx *sql.Tx, projects, appsByID map[string]Record, p
 		}
 	}
 	return nil
+}
+
+// repairRouteState fixes route state written by earlier v5 migrations: production
+// routes stamped with the production environment ID (hidden from the project and
+// impossible to edit while still holding their hostname) and hostname claims left
+// without any route.
+func repairRouteState(tx *sql.Tx) error {
+	routes, err := listRecordsInTx(tx, "routes")
+	if err != nil {
+		return err
+	}
+	for _, r := range routes {
+		if r.EnvironmentID == "" || r.ProjectID == "" {
+			continue
+		}
+		var production bool
+		err := tx.QueryRow("SELECT production FROM environments WHERE id=? AND project_id=?", r.EnvironmentID, r.ProjectID).Scan(&production)
+		if err == sql.ErrNoRows || err == nil && !production {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		r.EnvironmentID = ""
+		b, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE records SET body=? WHERE id=? AND kind='routes'", string(b), r.ID); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(`DELETE FROM host_claims WHERE target_kind='environment'
+		AND NOT EXISTS (SELECT 1 FROM environment_routes r WHERE r.host=host_claims.host AND r.environment_id=host_claims.target_id)`)
+	return err
 }
 
 func logMigration(fromVersion, backupPath string) {
