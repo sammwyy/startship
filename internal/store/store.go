@@ -163,6 +163,9 @@ func initializeSchema(db *sql.DB, dbPath string) error {
 		if _, err := tx.Exec(schema); err != nil {
 			return err
 		}
+		if err := repairRouteState(tx); err != nil {
+			return fmt.Errorf("repair routes: %w", err)
+		}
 		return tx.Commit()
 	}
 

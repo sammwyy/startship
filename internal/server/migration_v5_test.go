@@ -239,6 +239,28 @@ func TestServerStartupAndAPIWithMigratedV0180Database(t *testing.T) {
 	accountRequest(t, h, "PUT", "projects/proj-web", `{"name":"web-renamed","branch":"main"}`, token, 200)
 	accountRequest(t, h, "POST", "projects/proj-web/environments", `{"name":"Staging","ref_kind":"branch","source_ref":"staging"}`, token, 200)
 	accountRequest(t, h, "POST", "routes", `{"project_id":"proj-web","container_id":"app-web","host":"extra.prod.example.com","path_prefix":"/"}`, token, 200)
+
+	// Migrated production routes stay listed as production routes and remain editable,
+	// even when an earlier migration stamped them with the production environment ID.
+	if route, err := s.Get("route-web"); err != nil || route.EnvironmentID != "" {
+		t.Fatalf("migrated production route carries an environment ID: %+v, err=%v", route, err)
+	}
+	var prodEnv string
+	if err := s.DB.QueryRow("SELECT id FROM environments WHERE project_id='proj-web' AND production=1").Scan(&prodEnv); err != nil {
+		t.Fatal(err)
+	}
+	stamped, err := s.Get("route-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamped.EnvironmentID = prodEnv
+	if err := s.Save(stamped); err != nil {
+		t.Fatal(err)
+	}
+	accountRequest(t, h, "PATCH", "routes/route-web", `{"port":8081}`, token, 200)
+	if route, err := s.Get("route-web"); err != nil || route.EnvironmentID != "" || route.Port != 8081 || !a.committedEnvironmentRoute(route) {
+		t.Fatalf("stamped production route not normalized on edit: %+v, err=%v", route, err)
+	}
 	s.DB.Close()
 
 	// Second startup (idempotent restart): still 1 backup, all reads & continuity preserved.

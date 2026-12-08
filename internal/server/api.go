@@ -1090,6 +1090,9 @@ func (a *Server) api() http.Handler {
 				return
 			}
 			v.EnvironmentID = app.EnvironmentID
+			if old.EnvironmentID != "" && a.productionEnvironment(old.ProjectID) == old.EnvironmentID {
+				old.EnvironmentID = ""
+			}
 			if old.ID != "" && old.EnvironmentID != v.EnvironmentID {
 				fail(w, 400, "a route cannot move between environments")
 				return

@@ -345,7 +345,7 @@ func TestOpenMigratesV0180DatabaseToV5WithBackupAndIdempotency(t *testing.T) {
 		t.Fatalf("environment_routes count for api.example.com = %d, want 2 (err=%v)", routeCount, err)
 	}
 	r1b, err := s.Get("route-1b")
-	if err != nil || r1b.ProjectID != "proj-1" || r1b.EnvironmentID != prodEnv1 {
+	if err != nil || r1b.ProjectID != "proj-1" || r1b.EnvironmentID != "" {
 		t.Fatalf("route-1b not backfilled: %+v, err=%v", r1b, err)
 	}
 	if err := s.DB.QueryRow("SELECT target_kind, target_id FROM host_claims WHERE host='git.example.com'").Scan(&claimKind, &claimTarget); err != nil || claimKind != "recipe_app" || claimTarget != "rapp-1" {
@@ -359,6 +359,24 @@ func TestOpenMigratesV0180DatabaseToV5WithBackupAndIdempotency(t *testing.T) {
 	}
 	if err := s.DB.QueryRow("SELECT count(*) FROM backups WHERE id='bak-legacy-1'").Scan(&legacyBakCount); err != nil || legacyBakCount != 1 {
 		t.Fatalf("legacy backups row lost: %d, %v", legacyBakCount, err)
+	}
+
+	// Simulate state written by the earlier v5 backfill: a production route stamped with the
+	// production environment ID and a hostname claim left without routes.
+	r1a, err := s.Get("route-1a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1a.EnvironmentID = prodEnv1
+	stale, err := json.Marshal(r1a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("UPDATE records SET body=? WHERE id='route-1a'", string(stale)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("INSERT INTO host_claims(host,workspace_id,target_kind,target_id,created_at) VALUES('orphan.example.com','ws-1','environment',?,1)", prodEnv1); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := s.DB.Close(); err != nil {
@@ -379,6 +397,16 @@ func TestOpenMigratesV0180DatabaseToV5WithBackupAndIdempotency(t *testing.T) {
 	var prodEnv1After string
 	if err := s2.DB.QueryRow("SELECT id FROM environments WHERE project_id='proj-1' AND production=1").Scan(&prodEnv1After); err != nil || prodEnv1After != prodEnv1 {
 		t.Fatalf("prodEnv1 changed across restart: %q != %q (err=%v)", prodEnv1After, prodEnv1, err)
+	}
+	if r1a, err := s2.Get("route-1a"); err != nil || r1a.EnvironmentID != "" || r1a.ProjectID != "proj-1" {
+		t.Fatalf("route-1a production environment not repaired: %+v, err=%v", r1a, err)
+	}
+	var orphanClaims, liveClaims int
+	if err := s2.DB.QueryRow("SELECT count(*) FROM host_claims WHERE host='orphan.example.com'").Scan(&orphanClaims); err != nil || orphanClaims != 0 {
+		t.Fatalf("orphan host claim kept: %d, err=%v", orphanClaims, err)
+	}
+	if err := s2.DB.QueryRow("SELECT count(*) FROM host_claims WHERE host IN ('api.example.com','git.example.com')").Scan(&liveClaims); err != nil || liveClaims != 2 {
+		t.Fatalf("live host claims lost: %d, err=%v", liveClaims, err)
 	}
 	assertForeignKeysValid(t, s2.DB)
 }

@@ -492,6 +492,9 @@ func (a *Server) domainsAPI(w http.ResponseWriter, r *http.Request, p []string, 
 					if _, err := tx.Exec("DELETE FROM environment_routes WHERE host=? AND environment_id=?", claim.host, claim.target); err != nil {
 						return err
 					}
+					if _, err := tx.Exec("DELETE FROM host_claims WHERE host=? AND target_kind=? AND target_id=?", claim.host, targetEnvironment, claim.target); err != nil {
+						return err
+					}
 				}
 				if err := auditRouteRelease(r.Context(), tx, uid, claim.host, scope); err != nil {
 					return err

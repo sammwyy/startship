@@ -68,7 +68,8 @@ export function ProjectLayout() {
       ? item.preview_id === environment.id
       : environment && !environment.production
         ? item.environment_id === environment.id
-        : !item.environment_id && !item.preview_id;
+        : !item.preview_id &&
+          (!item.environment_id || item.environment_id === environment?.id);
   const releases = sortReleases(rawReleases.filter(belongs));
   const targetContainers = allContainers.filter(belongs);
   const routes = allRoutes.filter(belongs);

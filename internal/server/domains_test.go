@@ -230,3 +230,30 @@ func TestDomainPolicyMutationRacesRouteCreation(t *testing.T) {
 		t.Fatal(codes)
 	}
 }
+
+func TestDetachReleasesClaimWithoutRoutes(t *testing.T) {
+	f := newRBACFixture(t)
+	if err := f.a.store.Save(Record{ID: f.project.ID + "-web", Kind: "apps", Owner: f.project.Owner, Parent: f.project.ID, ProjectID: f.project.ID}); err != nil {
+		t.Fatal(err)
+	}
+	domains := "workspaces/" + f.workspace.ID + "/domains"
+	domain := decodeBody[WorkspaceDomain](t, accountRequest(t, f.h, "POST", domains, `{"name":"example.com","subdomains":true,"policies":{"descendants":"all"}}`, f.alice, 201).Body.Bytes())
+	var production string
+	if err := f.a.store.DB.QueryRow("SELECT id FROM environments WHERE project_id=? AND production=1", f.project.ID).Scan(&production); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.a.store.DB.Exec("INSERT INTO host_claims(host,workspace_id,target_kind,target_id,created_at) VALUES('ghost.example.com',?,'environment',?,1)", f.workspace.ID, production); err != nil {
+		t.Fatal(err)
+	}
+	accountRequest(t, f.h, "DELETE", domains+"/"+domain.ID, "", f.alice, 409)
+	accountRequest(t, f.h, "DELETE", domains+"/"+domain.ID+"?detach=true", "", f.alice, 200)
+	var claims int
+	if err := f.a.store.DB.QueryRow("SELECT count(*) FROM host_claims WHERE host='ghost.example.com'").Scan(&claims); err != nil || claims != 0 {
+		t.Fatalf("claim kept after detach: %d, err=%v", claims, err)
+	}
+	accountRequest(t, f.h, "POST", domains, `{"name":"example.com","subdomains":true,"policies":{"descendants":"all"}}`, f.alice, 201)
+	body := fmt.Sprintf(`{"project_id":%q,"container_id":%q,"host":"ghost.example.com","path_prefix":"/"}`, f.project.ID, f.project.ID+"-web")
+	if route := decodeBody[Record](t, accountRequest(t, f.h, "POST", "routes", body, f.root, 200).Body.Bytes()); route.EnvironmentID != "" || !f.a.committedEnvironmentRoute(route) {
+		t.Fatalf("hostname not reusable after detach: %+v", route)
+	}
+}
