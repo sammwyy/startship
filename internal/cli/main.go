@@ -342,6 +342,7 @@ const usage = `startship [--json] COMMAND
                  [--secret KEY=VALUE ...] [--secrets-file FILE]
   projects list [WORKSPACE] | projects get ID|create NAME WORKSPACE|delete ID
   projects update ID JSON        project settings (same fields as API)
+  projects icon ID [default|symbol TEXT|favicon [CONTAINER_ID]|refresh]
   projects sleep ID | projects wake ID
   projects update ID --previews on|off
   previews PROJECT | previews remove PROJECT PREVIEW_ID
@@ -659,6 +660,9 @@ func (c *cli) run(args []string) error {
 	if cmd == "projects" && len(a) > 1 && a[0] == "source" && projectSourceCommand(a[1:]) {
 		_, err := c.runProjectSource(a[1:])
 		return err
+	}
+	if cmd == "projects" && len(a) > 0 && a[0] == "icon" {
+		return c.runProjectIcon(a[1:])
 	}
 	if cmd == "activity" {
 		return c.runActivity(a)

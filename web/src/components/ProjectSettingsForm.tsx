@@ -6,9 +6,10 @@ import { useUI } from "../providers/UIProvider";
 import { request } from "../services/api";
 import { text } from "../lib/project";
 import { AsyncForm, Field } from "./ui";
+import { ProjectIconSettings } from "./ProjectIconSettings";
 
 export function ProjectSettingsForm() {
-  const { project, containers, refresh } = useProject(),
+  const { project, containers, productionContainers, refresh } = useProject(),
     { can } = useSession(),
     ui = useUI();
   const editable = can("project.settings", project);
@@ -32,6 +33,13 @@ export function ProjectSettingsForm() {
           You can view this section, but your roles do not let you change it.
         </p>
       )}
+      <ProjectIconSettings
+        key={`${project.id}:${project.project_icon?.revision ?? ""}`}
+        project={project}
+        containers={productionContainers}
+        editable={editable}
+        refresh={refresh}
+      />
       <AsyncForm
         key={project.id}
         className="panel panel-pad project-form"

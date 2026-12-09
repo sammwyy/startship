@@ -76,6 +76,26 @@ startship containers list website
 
 For a ZIP source, create a project with `startship projects create website Team --zip ./site.zip` or replace its source with `startship projects source website --zip ./site.zip`. Uploading does not deploy the project; run `startship deploy website --wait`. ZIP sources do not receive Git webhooks.
 
+### Project icons
+
+Set the icon from the project's overview or with the CLI:
+
+```sh
+startship projects icon website
+startship projects icon website symbol "🌐"
+startship projects icon website favicon
+startship projects icon website favicon CONTAINER_ID
+startship projects icon website refresh
+startship projects icon website default
+```
+
+Favicon mode uses the first running production HTTP container with an icon
+unless you select a specific container (find IDs with
+`startship containers list website`). Startship reads the page's same-origin
+icon links and falls back to `/favicon.ico`. It shows the default project
+icon if none is available and caches a successful extraction until you change
+the icon settings or refresh it. Refreshing does not wake sleeping projects.
+
 ### Deployment protection
 
 ```sh

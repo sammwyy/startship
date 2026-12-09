@@ -14,6 +14,7 @@ import { BlueprintButton } from "../components/BlueprintDialog";
 import { ScopedActivityTabs } from "../components/ScopedActivityTabs";
 import { Badge, Empty } from "../components/ui";
 import { Icon } from "../components/Icon";
+import { ProjectIcon } from "../components/ProjectIcon";
 import {
   useLiveProjects,
   useLiveSubscription,
@@ -152,9 +153,11 @@ export function WorkspaceView() {
                     key={p.id}
                     to={`/project/${p.id}`}
                   >
-                    <span className="card-icon">
-                      <Icon name={p.source_archive ? "archive" : "code"} />
-                    </span>
+                    <ProjectIcon
+                      project={p}
+                      className="card-icon"
+                      fallback={p.source_archive ? "archive" : "code"}
+                    />
                     <span className="project-row-copy">
                       <h3>{p.name}</h3>
                       <span>
