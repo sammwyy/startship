@@ -102,6 +102,9 @@ func (a *Server) transferGraph(root transferNode) []transferNode {
 		link(from, "projects", v.ProjectID)
 		link(from, "services", v.ServiceID)
 	}
+	for _, b := range a.transferBindings(ws) {
+		link(transferRef{"projects", b.project}, "services", b.service)
+	}
 	result := []transferNode{root}
 	seen := map[transferRef]bool{root.transferRef: true}
 	for i := 0; i < len(result); i++ {
@@ -116,6 +119,25 @@ func (a *Server) transferGraph(root transferNode) []transferNode {
 		}
 	}
 	return result
+}
+
+type transferBinding struct{ project, service, alias string }
+
+func (a *Server) transferBindings(ws string) []transferBinding {
+	rows, err := a.store.DB.Query(`SELECT e.project_id,b.service_id,b.alias FROM environment_service_bindings b
+		JOIN environments e ON e.id=b.environment_id WHERE b.workspace_id=? ORDER BY b.id`, ws)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := []transferBinding{}
+	for rows.Next() {
+		var b transferBinding
+		if rows.Scan(&b.project, &b.service, &b.alias) == nil {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 func (n transferNode) sourceAllowed(x *access) bool {
@@ -584,6 +606,11 @@ func (a *Server) splitTransferLinks(x *access, graph []transferNode, ids map[tra
 				return nil, nil, transferConflict("move connected resources together, or remove the connection " + c.Alias + " first")
 			}
 		}
+		for _, b := range a.transferBindings(ws) {
+			if (ids[transferRef{"projects", b.project}] != "") != (ids[transferRef{"services", b.service}] != "") {
+				return nil, nil, transferConflict("move bound services together, or remove the service binding " + b.alias + " first")
+			}
+		}
 		for _, n := range a.networks(ws) {
 			members := slices.DeleteFunc(slices.Clone(n.Members), func(e Endpoint) bool { return ids[transferRef{e.Kind + "s", e.ID}] != "" })
 			if len(members) != len(n.Members) {
@@ -676,6 +703,11 @@ func (a *Server) writeTransfer(ctx context.Context, uid string, records []transf
 		return err
 	}
 	defer tx.Rollback()
+	// Moving a project cascades its environments to the destination before their
+	// service bindings follow, so check foreign keys once the whole move is written.
+	if _, err := tx.Exec("PRAGMA defer_foreign_keys=ON"); err != nil {
+		return err
+	}
 	for _, route := range removedRoutes {
 		if _, err := tx.Exec("DELETE FROM records WHERE id=? AND kind='routes'", route.ID); err != nil {
 			return err
@@ -707,6 +739,11 @@ func (a *Server) writeTransfer(ctx context.Context, uid string, records []transf
 				return err
 			}
 		}
+		if row.table == "records" && r.Kind == "projects" {
+			if _, err := tx.Exec("DELETE FROM project_sources WHERE project_id=?", r.ID); err != nil {
+				return err
+			}
+		}
 		if row.table == "records" {
 			_, err = tx.Exec("INSERT INTO records VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,parent=excluded.parent,body=excluded.body", r.ID, r.Kind, r.Owner, r.Parent, string(body))
 		} else if row.table == "certificates" {
@@ -717,8 +754,15 @@ func (a *Server) writeTransfer(ctx context.Context, uid string, records []transf
 		if err != nil {
 			return fmt.Errorf("save %s: %w", row.table, err)
 		}
-		if !move && row.table == "records" && r.Kind == "projects" {
-			if err := store.CreateProductionEnvironment(tx, r); err != nil {
+		if row.table == "records" && r.Kind == "projects" {
+			if err := store.SaveProjectSource(tx, r); err != nil {
+				return fmt.Errorf("save project source: %w", err)
+			}
+			if move {
+				if _, err := tx.Exec("UPDATE environment_service_bindings SET workspace_id=? WHERE environment_id IN (SELECT id FROM environments WHERE project_id=?)", r.Parent, r.ID); err != nil {
+					return err
+				}
+			} else if err := store.CreateProductionEnvironment(tx, r); err != nil {
 				return err
 			}
 		}
