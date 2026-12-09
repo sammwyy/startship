@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { request } from "./api";
+import type { RecipeApps } from "./recipeApps";
 import type {
   AuditEntry,
   Container,
@@ -24,6 +25,7 @@ import type {
   Volume,
   Connection,
   WorkspaceNetwork,
+  WorkspaceDomain,
   Backups,
   RestoreRun,
   GitHubAppSettings,
@@ -67,6 +69,9 @@ export const queries = {
     resource<{ connections: Connection[] }>(`workspaces/${id}/connections`),
   networks: (id: string) =>
     resource<{ networks: WorkspaceNetwork[] }>(`workspaces/${id}/networks`),
+  recipeApps: (id: string) => resource<RecipeApps>(`workspaces/${id}/apps`),
+  workspaceDomains: (id: string) =>
+    resource<{ domains: WorkspaceDomain[] }>(`workspaces/${id}/domains`),
   pipelineTemplates: () => resource<PipelineTemplate[]>("pipeline/templates"),
   updates: () => ({
     ...resource<UpdateInfo>("system/update"),
