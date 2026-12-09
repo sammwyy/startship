@@ -28,9 +28,10 @@ type githubApp struct {
 }
 
 type githubAccount struct {
-	ID    int64  `json:"id"`
-	Login string `json:"login"`
-	Type  string `json:"type"`
+	ID        int64  `json:"id"`
+	Login     string `json:"login"`
+	Type      string `json:"type"`
+	AvatarURL string `json:"avatar_url"`
 }
 
 type githubInstallation struct {

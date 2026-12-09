@@ -285,6 +285,7 @@ export interface DetectedPipeline {
 export interface Workspace extends Scoped {
   id: string;
   name: string;
+  avatar_url?: string;
   created?: string;
 }
 export interface Project extends Workspace {
@@ -330,6 +331,8 @@ export interface GitHubIntegration {
   account_id: number;
   account_login: string;
   account_type: string;
+  account_avatar_url?: string;
+  account_url?: string;
   status: "active" | "suspended" | "revoked" | "permissions" | "disconnected";
   verified_at?: number;
   connected_at: number;
@@ -345,6 +348,8 @@ export interface GitHubIntegrations {
   integrations: GitHubIntegration[];
   can_manage: boolean;
   configured: boolean;
+  app_slug?: string;
+  avatar_integration_id?: string;
 }
 export interface GitHubRepository {
   integration_id: string;

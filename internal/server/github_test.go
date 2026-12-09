@@ -325,3 +325,77 @@ func TestWebhookGlobAndSkipMarkerOverride(t *testing.T) {
 		t.Fatal("accepted invalid glob")
 	}
 }
+
+func TestGitHubWorkspaceAvatarSync(t *testing.T) {
+	f := newRBACFixture(t)
+	newFakeGitHub(t, f.a)
+	configureGitHubApp(t, f)
+	ws := f.workspace.ID
+
+	// Before connecting GitHub, workspace has no synced avatar_url.
+	list := decodeBody[[]apiRecord](t, accountRequest(t, f.h, "GET", "workspaces", "", f.root, 200).Body.Bytes())
+	findWS := func(records []apiRecord) apiRecord {
+		for _, r := range records {
+			if r.ID == ws {
+				return r
+			}
+		}
+		t.Fatalf("workspace %s not found", ws)
+		return apiRecord{}
+	}
+	if got := findWS(list).AvatarURL; got != "" {
+		t.Fatalf("expected empty avatar_url before GitHub connection, got %q", got)
+	}
+
+	// Connect organization installation (fakeGitHub returns no explicit avatar_url, so fallback <githubWeb>/my-org.png?size=128 is used).
+	_, w := connectGitHub(t, f, ws, f.root)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("connect failed: %d %s", w.Code, w.Body.String())
+	}
+	integResp := decodeBody[struct {
+		AppSlug             string              `json:"app_slug"`
+		AvatarIntegrationID string              `json:"avatar_integration_id"`
+		Integrations        []githubIntegration `json:"integrations"`
+	}](t, accountRequest(t, f.h, "GET", "workspaces/"+ws+"/integrations", "", f.root, 200).Body.Bytes())
+	if integResp.AppSlug != "startship-test" || len(integResp.Integrations) != 1 {
+		t.Fatalf("unexpected integrations response: %+v", integResp)
+	}
+	orgInteg := integResp.Integrations[0]
+	expectedFallback := f.a.githubWeb() + "/my-org.png?size=128"
+	if orgInteg.AccountAvatarURL != expectedFallback {
+		t.Fatalf("expected fallback account_avatar_url %q, got %q", expectedFallback, orgInteg.AccountAvatarURL)
+	}
+	if integResp.AvatarIntegrationID != orgInteg.ID {
+		t.Fatalf("expected avatar_integration_id %q, got %q", orgInteg.ID, integResp.AvatarIntegrationID)
+	}
+	list = decodeBody[[]apiRecord](t, accountRequest(t, f.h, "GET", "workspaces", "", f.root, 200).Body.Bytes())
+	if got := findWS(list).AvatarURL; got != expectedFallback {
+		t.Fatalf("expected workspace avatar_url %q, got %q", expectedFallback, got)
+	}
+
+	// Add an earlier User installation with explicit https avatar_url; Organization should still take precedence.
+	userAvatar := "https://avatars.githubusercontent.com/u/99?v=4"
+	if _, err := f.a.store.DB.Exec(`INSERT INTO github_integrations(id,workspace_id,registration_id,installation_id,account_id,account_login,account_type,status,metadata,connected_at,connected_actor)
+		VALUES('user-integ',?,1,21,99,'octo','User','active',?,1,'alice')`,
+		ws, `{"repository_selection":"all","avatar_url":"`+userAvatar+`"}`); err != nil {
+		t.Fatal(err)
+	}
+	list = decodeBody[[]apiRecord](t, accountRequest(t, f.h, "GET", "workspaces", "", f.root, 200).Body.Bytes())
+	if got := findWS(list).AvatarURL; got != expectedFallback {
+		t.Fatalf("expected Organization avatar %q to take precedence over User avatar, got %q", expectedFallback, got)
+	}
+
+	// Disconnecting the org installation should fall back to the active User installation's explicit avatar_url.
+	accountRequest(t, f.h, "DELETE", "workspaces/"+ws+"/integrations/"+orgInteg.ID, "", f.root, 200)
+	list = decodeBody[[]apiRecord](t, accountRequest(t, f.h, "GET", "workspaces", "", f.root, 200).Body.Bytes())
+	if got := findWS(list).AvatarURL; got != userAvatar {
+		t.Fatalf("expected fallback to active User avatar %q, got %q", userAvatar, got)
+	}
+
+	// Disconnecting the remaining installation clears the workspace avatar_url.
+	accountRequest(t, f.h, "DELETE", "workspaces/"+ws+"/integrations/user-integ", "", f.root, 200)
+	list = decodeBody[[]apiRecord](t, accountRequest(t, f.h, "GET", "workspaces", "", f.root, 200).Body.Bytes())
+	if got := findWS(list).AvatarURL; got != "" {
+		t.Fatalf("expected cleared avatar_url after disconnecting all integrations, got %q", got)
+	}
+}

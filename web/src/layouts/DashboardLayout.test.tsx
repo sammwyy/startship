@@ -224,3 +224,58 @@ it("omits the live connection footer but shows workspace selection and update av
   );
   expect(screen.getByText("System: update available")).toBeVisible();
 });
+
+it("renders the synced GitHub avatar for a workspace and falls back to initial on error", () => {
+  HTMLDialogElement.prototype.close = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  client.setQueryData(queries.workspaces().queryKey, [
+    {
+      id: "studio",
+      name: "Studio",
+      avatar_url: "https://avatars.githubusercontent.com/u/7?v=4",
+    },
+    { id: "team", name: "Team" },
+  ]);
+  client.setQueryData(queries.updates().queryKey, {
+    current: "0.1.0",
+    commit: "abc",
+    development: false,
+    self_update: false,
+    update_available: false,
+  });
+
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/workspaces"]}>
+        <Routes>
+          <Route element={<DashboardLayout />}>
+            <Route path="/workspaces" element={<WorkspacesView />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  const sidebarImg = container.querySelector(
+    ".workspace-selector .workspace-avatar-img",
+  );
+  expect(sidebarImg).toHaveAttribute(
+    "src",
+    "https://avatars.githubusercontent.com/u/7?v=4",
+  );
+  const cardImg = container.querySelector(".card-icon .workspace-avatar-img");
+  expect(cardImg).toHaveAttribute(
+    "src",
+    "https://avatars.githubusercontent.com/u/7?v=4",
+  );
+
+  fireEvent.error(sidebarImg!);
+  expect(
+    container.querySelector(".workspace-selector .workspace-avatar-img"),
+  ).not.toBeInTheDocument();
+  expect(
+    container.querySelector(".workspace-selector .workspace-initial"),
+  ).toHaveTextContent("S");
+});

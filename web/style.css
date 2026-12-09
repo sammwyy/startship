@@ -365,7 +365,9 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
 .menu-caption strong { font-weight: 500; color: var(--text); }
 .menu-divider { border-top: 1px solid var(--line); margin: 6px 0; }
 .workspace-options { max-height: 230px; overflow-y: auto; }
-.workspace-initial { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--accent-ink); background: var(--accent-soft); font-size: 10px; }
+.workspace-initial { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--accent-ink); background: var(--accent-soft); font-size: 10px; overflow: hidden; }
+.workspace-initial.has-avatar, .card-icon.has-avatar { padding: 0; overflow: hidden; background: var(--raised); }
+.workspace-avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
 .current-workspace { color: var(--muted); margin-left: auto; flex-shrink: 0; }
 .account-details { display: flex; align-items: center; gap: 14px; margin: 24px 0; }
 .account-details .avatar { width: 42px; height: 42px; }

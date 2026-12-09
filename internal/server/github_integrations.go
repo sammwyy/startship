@@ -24,22 +24,29 @@ import (
 )
 
 type githubIntegration struct {
-	ID             string `json:"id"`
-	WorkspaceID    string `json:"workspace_id"`
-	InstallationID int64  `json:"installation_id"`
-	AccountID      int64  `json:"account_id"`
-	AccountLogin   string `json:"account_login"`
-	AccountType    string `json:"account_type"`
-	Status         string `json:"status"`
-	VerifiedAt     int64  `json:"verified_at,omitempty"`
-	ConnectedAt    int64  `json:"connected_at"`
-	ConnectedActor string `json:"connected_actor"`
-	Selection      string `json:"repository_selection,omitempty"`
-	Repositories   int    `json:"repositories"`
-	Unavailable    int    `json:"unavailable_repositories"`
-	Projects       int    `json:"projects"`
-	ManageURL      string `json:"manage_url,omitempty"`
-	Remediation    string `json:"remediation,omitempty"`
+	ID               string `json:"id"`
+	WorkspaceID      string `json:"workspace_id"`
+	InstallationID   int64  `json:"installation_id"`
+	AccountID        int64  `json:"account_id"`
+	AccountLogin     string `json:"account_login"`
+	AccountType      string `json:"account_type"`
+	AccountAvatarURL string `json:"account_avatar_url,omitempty"`
+	AccountURL       string `json:"account_url,omitempty"`
+	Status           string `json:"status"`
+	VerifiedAt       int64  `json:"verified_at,omitempty"`
+	ConnectedAt      int64  `json:"connected_at"`
+	ConnectedActor   string `json:"connected_actor"`
+	Selection        string `json:"repository_selection,omitempty"`
+	Repositories     int    `json:"repositories"`
+	Unavailable      int    `json:"unavailable_repositories"`
+	Projects         int    `json:"projects"`
+	ManageURL        string `json:"manage_url,omitempty"`
+	Remediation      string `json:"remediation,omitempty"`
+}
+
+type githubIntegrationMetadata struct {
+	Selection string `json:"repository_selection,omitempty"`
+	AvatarURL string `json:"avatar_url,omitempty"`
 }
 
 type githubRepositoryEntry struct {
@@ -68,11 +75,13 @@ func (a *Server) scanGitHubIntegration(row rowScanner) (githubIntegration, error
 	if err != nil {
 		return v, err
 	}
-	var meta struct {
-		Selection string `json:"repository_selection"`
-	}
+	var meta githubIntegrationMetadata
 	json.Unmarshal([]byte(metadata), &meta)
 	v.Selection = meta.Selection
+	v.AccountAvatarURL = a.githubAvatarURL(meta.AvatarURL, v.AccountLogin)
+	if v.AccountLogin != "" {
+		v.AccountURL = fmt.Sprintf("%s/%s", a.githubWeb(), url.PathEscape(v.AccountLogin))
+	}
 	if v.AccountType == "Organization" {
 		v.ManageURL = fmt.Sprintf("%s/organizations/%s/settings/installations/%d", a.githubWeb(), url.PathEscape(v.AccountLogin), v.InstallationID)
 	} else {
@@ -125,8 +134,61 @@ func (a *Server) githubRepositoryList(integration string) ([]githubRepositoryEnt
 	return out, rows.Err()
 }
 
+func (a *Server) sanitizeGitHubAvatarURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 500 {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	if u.Scheme == "https" {
+		return raw
+	}
+	if u.Scheme == "http" {
+		if base, err := url.Parse(a.githubWeb()); err == nil && base.Host != "" && strings.EqualFold(u.Host, base.Host) {
+			return raw
+		}
+	}
+	return ""
+}
+
+func (a *Server) githubAvatarURL(raw, login string) string {
+	if clean := a.sanitizeGitHubAvatarURL(raw); clean != "" {
+		return clean
+	}
+	if login == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s.png?size=128", a.githubWeb(), url.PathEscape(login))
+}
+
+func (a *Server) workspaceAvatarIntegration(workspace string) (string, string) {
+	if a == nil || a.store == nil || a.store.DB == nil || workspace == "" {
+		return "", ""
+	}
+	var id, login, metadata string
+	err := a.store.DB.QueryRow(`SELECT id,account_login,metadata FROM github_integrations
+		WHERE workspace_id=? AND status='active'
+		ORDER BY CASE WHEN account_type='Organization' THEN 0 ELSE 1 END, connected_at ASC
+		LIMIT 1`, workspace).Scan(&id, &login, &metadata)
+	if err != nil {
+		return "", ""
+	}
+	var meta githubIntegrationMetadata
+	json.Unmarshal([]byte(metadata), &meta)
+	return id, a.githubAvatarURL(meta.AvatarURL, login)
+}
+
+func (a *Server) workspaceAvatarURL(workspace string) string {
+	_, avatar := a.workspaceAvatarIntegration(workspace)
+	return avatar
+}
+
 func (a *Server) publishIntegrations(workspace string) {
 	a.live.publish(liveEvent{changeKey: "integrations:" + workspace})
+	a.live.publish(liveEvent{changeKey: "workspaces"})
 }
 
 func (a *Server) integrationsLive(x *access, ws Record) (any, error) {
@@ -134,8 +196,20 @@ func (a *Server) integrationsLive(x *access, ws Record) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, configErr := a.githubApp()
-	return map[string]any{"integrations": list, "can_manage": x.at(ws.ID, "")["integrations.manage"], "configured": configErr == nil}, nil
+	g, configErr := a.githubApp()
+	avatarIntegrationID, _ := a.workspaceAvatarIntegration(ws.ID)
+	out := map[string]any{
+		"integrations": list,
+		"can_manage":   x.at(ws.ID, "")["integrations.manage"],
+		"configured":   configErr == nil,
+	}
+	if configErr == nil && g.Slug != "" {
+		out["app_slug"] = g.Slug
+	}
+	if avatarIntegrationID != "" {
+		out["avatar_integration_id"] = avatarIntegrationID
+	}
+	return out, nil
 }
 
 // integrationsAPI serves W/integrations/...; the workspace is already visible to x.
@@ -518,7 +592,10 @@ func (a *Server) revokeGitHubUserToken(g githubApp, token string) {
 func (a *Server) bindGitHubInstallation(workspace, actor, attempt string, inst githubInstallation) (string, error) {
 	var label string
 	a.store.DB.QueryRow("SELECT CASE WHEN display_name<>'' THEN display_name ELSE username END FROM users WHERE id=?", actor).Scan(&label)
-	metadata, _ := json.Marshal(map[string]string{"repository_selection": inst.Selection})
+	metadata, _ := json.Marshal(githubIntegrationMetadata{
+		Selection: inst.Selection,
+		AvatarURL: a.sanitizeGitHubAvatarURL(inst.Account.AvatarURL),
+	})
 	status := githubInstallationStatus(inst)
 	var integrationID string
 	err := a.store.Tx(func(tx *store.Tx) error {
@@ -608,7 +685,10 @@ func (a *Server) refreshGitHubIntegration(ctx context.Context, id string) error 
 		args := []any{next, now}
 		query := "UPDATE github_integrations SET status=?,verified_at=?"
 		if inst.ID != 0 {
-			metadata, _ := json.Marshal(map[string]string{"repository_selection": inst.Selection})
+			metadata, _ := json.Marshal(githubIntegrationMetadata{
+				Selection: inst.Selection,
+				AvatarURL: a.sanitizeGitHubAvatarURL(inst.Account.AvatarURL),
+			})
 			query += ",account_login=?,account_type=?,metadata=?"
 			args = append(args, inst.Account.Login, inst.Account.Type, string(metadata))
 		}
