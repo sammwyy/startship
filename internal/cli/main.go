@@ -475,6 +475,13 @@ const usage = `startship [--json] COMMAND
   cron enable|disable|delete|run PROJECT JOB
   cron runs PROJECT JOB [--limit N]
   cron logs PROJECT RUN_ID       inspect stdout/stderr logs for a scheduled job run
+  build-bot list WORKSPACE
+  build-bot create WORKSPACE CONFIG.json
+  build-bot update WORKSPACE PROJECT CONFIG.json
+  build-bot show|delete|runs|artifacts WORKSPACE PROJECT
+  build-bot trigger WORKSPACE PROJECT [--branch REF | --tag TAG] [--version VERSION]
+  build-bot logs WORKSPACE PROJECT RUN
+  build-bot download WORKSPACE PROJECT VERSION ARTIFACT OUTPUT
   notifications list|log WORKSPACE
   notifications add WORKSPACE --name NAME --kind discord|slack|webhook --url URL [--events EVENT,...] [--enable]
   notifications update WORKSPACE CHANNEL_ID [--name NAME] [--kind KIND] [--url URL] [--events EVENT,...] [--enable|--disable]
@@ -782,6 +789,8 @@ func (c *cli) run(args []string) error {
 		return c.runUptime(a)
 	case "cron":
 		return c.runCron(a)
+	case "build-bot":
+		return c.runBuildBot(a)
 	case "status-page":
 		return c.runStatusPage(a)
 	case "notifications":

@@ -100,6 +100,12 @@ type liveSub struct {
 
 func (s *liveSub) relevant(r Record) bool {
 	switch s.Topic {
+	case "build_bots":
+		return r.Kind == buildBotProjectKind && r.WorkspaceID == s.WorkspaceID
+	case "build_bot":
+		return r.Kind == buildBotProjectKind && r.ID == s.ProjectID || r.Kind == buildBotRunKind && r.ProjectID == s.ProjectID
+	case "build_bot_log":
+		return r.Kind == buildBotRunKind && r.ID == s.RunID || r.Kind == buildBotProjectKind && r.ID == s.ProjectID
 	case "uptime", "cron", "cron_run_log":
 		return r.ID == s.ProjectID
 	case "status_page", "notifications":
@@ -156,6 +162,11 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 	}
 	id, kind, perm := "", "", ""
 	switch s.Topic {
+	case "build_bots", "build_bot", "build_bot_log":
+		id, kind = s.WorkspaceID, "workspaces"
+		if !x.at(id, "")["project.view"] {
+			return x, Record{}, "forbidden"
+		}
 	case "metrics":
 		_, r, why := a.liveMetricScope(x, s)
 		return x, r, why
@@ -243,6 +254,20 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 	if !x.visible(r) || perm != "" && !x.can(r, perm) {
 		return x, r, "forbidden"
 	}
+	if s.Topic == "build_bot" || s.Topic == "build_bot_log" {
+		project, err := a.getBuildBot(r.ID, s.ProjectID)
+		if err != nil {
+			return x, r, "not found"
+		}
+		if s.Topic == "build_bot" {
+			return x, project, ""
+		}
+		run, err := a.store.Get(s.RunID)
+		if err != nil || run.Kind != buildBotRunKind || run.Parent != project.ID {
+			return x, r, "not found"
+		}
+		return x, run, ""
+	}
 	if s.Topic == "deployment_hooks" || s.Topic == "hook_log" {
 		err := a.store.Tx(func(tx *store.Tx) error {
 			env, err := tx.GetEnvironment(r.ID, s.EnvironmentID)
@@ -302,6 +327,27 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		return out
 	}
 	switch s.Topic {
+	case "build_bots":
+		items, err := a.store.BuildBotRecords(buildBotProjectKind, r.ID)
+		if err != nil {
+			return nil, nil, r, "Build Bot projects unavailable"
+		}
+		for i, item := range items {
+			items[i] = buildBotProjectView(item, false)
+		}
+		return items, nil, r, ""
+	case "build_bot":
+		runs, err := a.buildBotRuns(r)
+		if err != nil {
+			return nil, nil, r, "Build Bot runs unavailable"
+		}
+		versions, err := a.buildBotVersions(r)
+		if err != nil {
+			return nil, nil, r, "Build Bot artifacts unavailable"
+		}
+		return map[string]any{"project": buildBotProjectView(r, x.at(r.WorkspaceID, "")["workspace.manage"]), "runs": runs, "versions": versions}, nil, r, ""
+	case "build_bot_log":
+		return r, nil, r, ""
 	case "log_tail":
 		var entries []store.TailEntry
 		err := a.store.Tx(func(tx *store.Tx) error {
@@ -829,6 +875,8 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = "cron_run:" + s.RunID
 				case "status_page", "notifications", "integrations", "domain_grants":
 					key = s.Topic + ":" + s.WorkspaceID
+				case "build_bots", "build_bot", "build_bot_log":
+					key = "workspaces"
 				}
 				_, relevant := pending[key]
 				_, protectionChanged := pending["deployment_protection:"+s.ProjectID]

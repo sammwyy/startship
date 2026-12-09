@@ -31,6 +31,9 @@ import (
 )
 
 type Server struct {
+	buildBotMu           sync.Mutex
+	buildBotSlots        chan struct{}
+	buildBotQueue        int
 	githubAPIBase        string
 	githubWebBase        string
 	githubWake           chan struct{}
@@ -224,6 +227,10 @@ func (a *Server) user(r *http.Request) string { return a.authenticate(r).userID 
 func (a *Server) api() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if strings.HasPrefix(r.URL.Path, "/artifacts/") {
+			a.serveBuildBotArtifacts(w, r)
+			return
+		}
 		if slug, ok := strings.CutPrefix(r.URL.Path, "/status/"); ok && statusSlug.MatchString(slug) {
 			page := r.Clone(r.Context())
 			page.URL.Path = "/"
@@ -420,6 +427,9 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		x := a.accessFor(s)
+		if a.buildBotAPI(w, r, p, x) {
+			return
+		}
 		var routeEnvironment, routeProject string
 		if len(p) >= 3 && p[1] == "me" && p[2] == "tokens" {
 			a.tokensAPI(w, r, p, uid, x)
@@ -785,6 +795,14 @@ func (a *Server) api() http.Handler {
 			}
 			if old.Kind == "workspaces" {
 				var held bool
+				if err := a.store.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM records WHERE kind='build_bots' AND parent=?)", old.ID).Scan(&held); err != nil {
+					fail(w, 500, "Build Bot project state unavailable")
+					return
+				}
+				if held {
+					fail(w, 409, "delete workspace Build Bot projects first")
+					return
+				}
 				if err := a.store.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM workload_placements WHERE workspace_id=? AND state!='released')", old.ID).Scan(&held); err != nil {
 					fail(w, 500, "placement state unavailable")
 					return
@@ -879,6 +897,10 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		for field := range fields {
+			if strings.EqualFold(field, "build_bot") || strings.EqualFold(field, "build_result") {
+				fail(w, 400, "use the Build Bot API to configure CI projects")
+				return
+			}
 			if strings.EqualFold(field, "source_archive") || strings.EqualFold(field, "source_archive_id") {
 				fail(w, 400, "upload a ZIP file to set the project archive")
 				return
@@ -1206,6 +1228,10 @@ func (a *Server) webhook(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	project, e := a.store.Get(id)
+	if e == nil && project.Kind == buildBotProjectKind {
+		a.buildBotWebhook(w, r, project)
+		return
+	}
 	if e != nil || project.Kind != "projects" {
 		fail(w, 404, "not found")
 		return
