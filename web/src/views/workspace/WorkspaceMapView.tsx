@@ -36,6 +36,8 @@ import type { DomainRoute, Project } from "../../services/types";
 import { Heading } from "../../components/Heading";
 import { Empty, ErrorMessage, Loading } from "../../components/ui";
 import { Icon } from "../../components/Icon";
+import { ProjectIcon } from "../../components/ProjectIcon";
+import type { Project } from "../../services/types";
 import { EngineIcon } from "../../components/EngineIcon";
 import { volumeSize } from "../../components/VolumesPanel";
 import { useMapViewport } from "./useMapViewport";
@@ -49,6 +51,7 @@ type Node = {
   status: string;
   to: string;
   engine?: string;
+  project?: Project;
 };
 type Curve = ReturnType<typeof routeMapEdges>[number];
 const isRunning = (status: string) =>
@@ -152,6 +155,7 @@ export function WorkspaceMapView() {
         detail: plural(owned.length, "container"),
         status,
         to: `/project/${p.id}`,
+        project: p,
       };
     });
     const serviceNodes: Node[] = graph.services.map((s) => ({
@@ -423,7 +427,9 @@ export function WorkspaceMapView() {
       title={`${alias ? alias + " → " : ""}${node.name} · ${node.detail} · ${node.status}${connectionLabels.get(node.key) || ""}`}
       aria-label={`${alias ? alias + " → " : ""}${node.name} ${node.detail} ${node.status} · ${kindInfo[node.kind].label}${connectionLabels.get(node.key) || ""}`}
     >
-      {node.engine ? (
+      {node.project ? (
+        <ProjectIcon project={node.project} className="map-node-icon" />
+      ) : node.engine ? (
         <EngineIcon engine={node.engine} />
       ) : (
         <span className="map-node-icon">

@@ -27,6 +27,13 @@ type WebhookFilters struct {
 	SkipMarkers  *[]string `json:"skip_markers,omitempty"`
 }
 
+type ProjectIcon struct {
+	Type     string `json:"type"`
+	Symbol   string `json:"symbol,omitempty"`
+	Source   string `json:"source,omitempty"`
+	Revision string `json:"revision"`
+}
+
 type Record struct {
 	BuildBot            *BuildBotConfig      `json:"build_bot,omitempty"`
 	BuildResult         *BuildBotResult      `json:"build_result,omitempty"`
@@ -49,6 +56,7 @@ type Record struct {
 	Name                string               `json:"name,omitempty"`
 	WorkspaceID         string               `json:"workspace_id,omitempty"`
 	ProjectID           string               `json:"project_id,omitempty"`
+	ProjectIcon         *ProjectIcon         `json:"project_icon,omitempty"`
 	AppID               string               `json:"app_id,omitempty"`
 	ContainerID         string               `json:"container_id,omitempty"`
 	ReleaseID           string               `json:"release_id,omitempty"`

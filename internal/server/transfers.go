@@ -409,6 +409,9 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 				}
 			} else {
 				p.Active, p.Sleeping, p.ResourcesUpdated, p.Created = "", false, nil, now
+				if p.ProjectIcon != nil && p.ProjectIcon.Type == "favicon" {
+					p.ProjectIcon = &store.ProjectIcon{Type: "favicon", Revision: randomID()}
+				}
 				if p.WebhookSecret != "" {
 					p.WebhookSecret = randomID()
 				}
