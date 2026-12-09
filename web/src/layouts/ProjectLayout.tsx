@@ -22,6 +22,7 @@ interface ProjectContext {
   project: Project;
   previews: Preview[];
   containers: Container[];
+  productionContainers: Container[];
   releases: Release[];
   routes: DomainRoute[];
   environments: DeploymentEnvironment[];
@@ -90,6 +91,7 @@ export function ProjectLayout() {
           project,
           previews,
           containers,
+          productionContainers: allContainers.filter((c) => !c.environment_id),
           releases,
           routes,
           environments,

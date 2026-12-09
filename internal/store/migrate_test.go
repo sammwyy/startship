@@ -493,3 +493,30 @@ func TestOpenRejectsFutureSchemaVersionWithoutBackup(t *testing.T) {
 		t.Fatalf("should not create backup when rejecting future schema, got %v", backups)
 	}
 }
+
+func TestOpenAddsFaviconCacheToExistingV5(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "startship.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`DROP TABLE project_favicons;
+		INSERT INTO records(id,kind,owner,parent,body) VALUES('existing','projects','user','workspace','{"id":"existing","name":"Existing project"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.DB.Close()
+	p, err := s.Get("existing")
+	if err != nil || p.Name != "Existing project" || p.ProjectIcon != nil {
+		t.Fatalf("existing project should be unchanged: %+v (%v)", p, err)
+	}
+	if _, err := s.DB.Exec("INSERT INTO project_favicons VALUES('existing','rev','rel',0,'image/png',X'FF')"); err != nil {
+		t.Fatal(err)
+	}
+}

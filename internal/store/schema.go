@@ -8,6 +8,11 @@ const schemaVersion = "5"
 const schema = `
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS record_parent_key ON records(id,parent);
+CREATE TABLE IF NOT EXISTS project_favicons (
+  project_id TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,
+  revision TEXT NOT NULL, release_id TEXT NOT NULL, retry_after INTEGER NOT NULL,
+  media_type TEXT NOT NULL, image BLOB
+);
 CREATE INDEX IF NOT EXISTS build_bot_parent ON records(kind,parent) WHERE kind IN ('build_bots','build_bot_runs');
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS nodes (

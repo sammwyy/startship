@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Heading } from "../../components/Heading";
+import { ProjectIcon } from "../../components/ProjectIcon";
 import { Icon } from "../../components/Icon";
 import { LogPanel, useCronRunLog } from "../../components/LogPanel";
 import { Empty, ErrorMessage, Field, Loading } from "../../components/ui";
@@ -264,6 +265,7 @@ export function CronView() {
         kicker="Automation"
         title="Scheduled Jobs"
         project={project.name}
+        avatar={<ProjectIcon project={project} className="card-icon" />}
         subtitle="Run one-shot tasks from the active deployed image using this project's network, environment, connections, workspace networks, and volumes."
         actions={
           <button

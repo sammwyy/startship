@@ -1,3 +1,40 @@
+.project-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+}
+.project-icon img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+.project-icon-symbol {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sidebar-project-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sidebar-project-name .project-icon {
+  width: 18px;
+  height: 18px;
+}
+.sidebar-project-name .project-icon img,
+.sidebar-project-name .project-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+.sidebar-collapsed .sidebar-project-name {
+  justify-content: center;
+}
+.project-icon-settings {
+  margin-bottom: 16px;
+}
 .pipeline-page :is(input, textarea):focus-visible,
 .pipeline-modal input:focus-visible {
   outline: none;

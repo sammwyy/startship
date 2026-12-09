@@ -7,12 +7,14 @@ export function Heading({
   subtitle,
   actions,
   project,
+  avatar,
 }: {
   title: ReactNode;
   kicker?: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
   project?: ReactNode;
+  avatar?: ReactNode;
 }) {
   const { openNavigation } = useUI();
   return (
@@ -26,6 +28,7 @@ export function Heading({
         >
           <Icon name="menu" />
         </button>
+        {avatar}
         <div className="heading-copy">
           {kicker && <div className="eyebrow">{kicker}</div>}
           {project && <span className="mobile-project-name">{project}</span>}

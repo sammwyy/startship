@@ -44,7 +44,11 @@ const state = vi.hoisted(() => ({
   ],
 }));
 vi.mock("../../layouts/ProjectLayout", () => ({
-  useProject: () => ({ ...state, routes: [] }),
+  useProject: () => ({
+    ...state,
+    routes: [],
+    productionContainers: state.containers,
+  }),
 }));
 vi.mock("../../providers/SessionProvider", () => ({
   useSession: () => ({ can: () => state.editable }),
@@ -107,6 +111,24 @@ describe("project overview", () => {
       ),
     );
     await waitFor(() => expect(state.refresh).toHaveBeenCalled());
+  });
+  it("saves a selected production container as the favicon source", async () => {
+    state.containers = [
+      { id: "web", project_id: "p1", name: "Web", port: 8080 },
+    ];
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Icon type" }));
+    fireEvent.click(screen.getByRole("option", { name: "HTTP favicon" }));
+    fireEvent.click(screen.getByRole("button", { name: "Favicon source" }));
+    fireEvent.click(screen.getByRole("option", { name: "Web · Port 8080" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save icon" }));
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith(
+        "projects/p1/icon",
+        { type: "favicon", source: "web" },
+        "PUT",
+      ),
+    );
   });
   it("keeps the overview readable without configuration write permission", () => {
     state.editable = false;
