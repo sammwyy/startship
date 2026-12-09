@@ -178,7 +178,7 @@
   min-width: 0;
 }
 .map-column h2,
-.map-tree-orphans h2 {
+.map-tree-group h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -434,17 +434,17 @@
     color: var(--muted);
     font-size: 10px;
   }
-  .map-tree-orphans h2 {
+  .map-tree-group h2 {
     margin-bottom: 12px;
     color: var(--muted);
   }
-  .map-tree-orphans > ul {
+  .map-tree-group > ul {
     border: 0;
     margin-left: 0;
     padding-left: 0;
   }
-  .map-tree-orphans > ul > li::before,
-  .map-tree-orphans > ul > li::after {
+  .map-tree-group > ul > li::before,
+  .map-tree-group > ul > li::after {
     display: none;
   }
   .map-node-icon,

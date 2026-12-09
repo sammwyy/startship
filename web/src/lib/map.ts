@@ -309,7 +309,7 @@ export function routeMapEdges(edges: MapEdge[], boxes: Map<string, MapBox>) {
   });
 }
 
-export function connectedMapNodes(start: string, edges: MapEdge[]) {
+export function connectedMapNodes(start: string | string[], edges: MapEdge[]) {
   const neighbors = new Map<string, string[]>();
   const add = (from: string, to: string) => {
     const adjacent = neighbors.get(from) ?? [];
@@ -320,8 +320,8 @@ export function connectedMapNodes(start: string, edges: MapEdge[]) {
     add(from, to);
     add(to, from);
   }
-  const connected = new Set([start]);
-  const queue = [start];
+  const queue = typeof start === "string" ? [start] : [...start];
+  const connected = new Set(queue);
   for (const key of queue) {
     for (const next of neighbors.get(key) ?? []) {
       if (!connected.has(next)) {

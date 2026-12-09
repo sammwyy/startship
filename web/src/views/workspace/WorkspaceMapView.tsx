@@ -37,7 +37,6 @@ import { Heading } from "../../components/Heading";
 import { Empty, ErrorMessage, Loading } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { ProjectIcon } from "../../components/ProjectIcon";
-import type { Project } from "../../services/types";
 import { EngineIcon } from "../../components/EngineIcon";
 import { volumeSize } from "../../components/VolumesPanel";
 import { useMapViewport } from "./useMapViewport";
@@ -481,7 +480,10 @@ export function WorkspaceMapView() {
       </li>
     );
   };
-  const orphans: Node[] = [];
+  const supplementalTrees: { title: string; roots: Node[] }[] = [
+    { title: "Connected resources", roots: [] },
+    { title: "Not connected", roots: [] },
+  ];
   const trees = [...columns.projects];
   const branches = (key: string) => {
     const seen = new Set([key]);
@@ -507,6 +509,10 @@ export function WorkspaceMapView() {
       trees.push(app);
       mark(app.key);
     }
+    const reachable = connectedMapNodes(
+      trees.map((node) => node.key),
+      graph.edges,
+    );
     const incoming = new Set(graph.edges.map(({ to }) => to));
     for (const group of [
       nodes.filter((node) => !incoming.has(node.key)),
@@ -514,7 +520,7 @@ export function WorkspaceMapView() {
     ]) {
       for (const node of group) {
         if (shown.has(node.key)) continue;
-        orphans.push(node);
+        supplementalTrees[reachable.has(node.key) ? 0 : 1].roots.push(node);
         mark(node.key);
       }
     }
@@ -718,20 +724,24 @@ export function WorkspaceMapView() {
                         )}
                       </section>
                     ))}
-                    {orphans.length > 0 && (
-                      <section
-                        aria-label="Not connected"
-                        className="map-tree-orphans"
-                      >
-                        <h2>
-                          Not connected <span>{orphans.length}</span>
-                        </h2>
-                        <ul>
-                          {orphans.map((node) =>
-                            branch(node.key, undefined, new Set()),
-                          )}
-                        </ul>
-                      </section>
+                    {supplementalTrees.map(
+                      ({ title, roots }) =>
+                        roots.length > 0 && (
+                          <section
+                            key={title}
+                            aria-label={title}
+                            className="map-tree-group"
+                          >
+                            <h2>
+                              {title} <span>{roots.length}</span>
+                            </h2>
+                            <ul>
+                              {roots.map((node) =>
+                                branch(node.key, undefined, new Set()),
+                              )}
+                            </ul>
+                          </section>
+                        ),
                     )}
                   </div>
                 ) : (

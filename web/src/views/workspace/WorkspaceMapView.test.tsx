@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   shared: false,
   isolated: false,
   expanded: false,
+  viaNetwork: false,
 }));
 vi.mock("@tanstack/react-query", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-query")>();
@@ -154,6 +155,20 @@ vi.mock("../../services/services", () => {
   const emptyServices = { data: { services: [] } },
     emptyVolumes = { data: { volumes: [] } };
   const emptyNetworks = { data: { networks: [] } };
+  const sharedNetwork = {
+    data: {
+      networks: [
+        {
+          id: "shared",
+          name: "Shared network",
+          members: [
+            { kind: "project", id: "p" },
+            { kind: "service", id: "s" },
+          ],
+        },
+      ],
+    },
+  };
   const networks = {
     data: {
       networks: [
@@ -171,8 +186,14 @@ vi.mock("../../services/services", () => {
   return {
     useServices: () => (state.empty ? emptyServices : services),
     useVolumes: () => (state.empty ? emptyVolumes : volumes),
-    useConnections: () => (state.empty ? emptyConnections : connections),
-    useNetworks: () => (state.expanded ? networks : emptyNetworks),
+    useConnections: () =>
+      state.empty || state.viaNetwork ? emptyConnections : connections,
+    useNetworks: () =>
+      state.viaNetwork
+        ? sharedNetwork
+        : state.expanded
+          ? networks
+          : emptyNetworks,
   };
 });
 
@@ -184,6 +205,7 @@ beforeEach(() => {
   state.shared = false;
   state.isolated = false;
   state.expanded = false;
+  state.viaNetwork = false;
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -408,6 +430,39 @@ describe("workspace map view", () => {
     expect(screen.getAllByRole("link", { name: /Database data/ })).toHaveLength(
       2,
     );
+  });
+  it("groups a service and its data as connected when the only path is a shared network", () => {
+    state.viaNetwork = true;
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      getPropertyValue: () => "1",
+    } as unknown as CSSStyleDeclaration);
+    setup();
+    const website = within(screen.getByRole("region", { name: "Website" }));
+    expect(
+      website.getByRole("link", { name: /^Shared network/ }),
+    ).toBeInTheDocument();
+    const connected = within(
+      screen.getByRole("region", { name: "Connected resources" }),
+    );
+    const database = connected.getByRole("link", {
+      name: /^Database postgresql/,
+    });
+    const databaseTree = within(database.closest("li")!);
+    expect(
+      databaseTree.getByRole("link", { name: /^Shared network/ }),
+    ).toBeInTheDocument();
+    expect(
+      databaseTree.getByRole("link", { name: /^Database data/ }),
+    ).toBeInTheDocument();
+    const orphans = within(
+      screen.getByRole("region", { name: "Not connected" }),
+    );
+    expect(
+      orphans.queryByRole("link", { name: /^Database/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      orphans.getByRole("link", { name: /^Unattached/ }),
+    ).toBeInTheDocument();
   });
   it("keeps disconnected project trees compact and nests orphan service data only once", () => {
     state.isolated = true;
