@@ -892,7 +892,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				switch s.Topic {
 				case "log_tail":
 					key = "log_tail:" + s.EnvironmentID
-				case "system_dashboard", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog", "metrics", "nodes":
+				case "workspaces", "system_dashboard", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog", "metrics", "nodes":
 					key = s.Topic
 				case "placements":
 					key = "nodes"

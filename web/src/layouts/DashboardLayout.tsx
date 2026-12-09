@@ -23,6 +23,7 @@ import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { projectSections, text } from "../lib/project";
 import { Icon } from "../components/Icon";
+import { WorkspaceAvatar } from "../components/WorkspaceAvatar";
 import { Badge, Field, Loading, ThemeButton } from "../components/ui";
 import { Popover } from "../components/Popover";
 import { ProjectLoading } from "../components/ProjectLoading";
@@ -176,13 +177,12 @@ export function DashboardLayout() {
           }
           trigger={
             <>
-              <span className="workspace-initial" aria-hidden="true">
-                {projectWorkspacePending ? (
-                  <Icon name="layers" />
-                ) : (
-                  workspace?.name[0]?.toUpperCase() || <Icon name="layers" />
-                )}
-              </span>
+              <WorkspaceAvatar
+                workspace={projectWorkspacePending ? undefined : workspace}
+                className="workspace-initial"
+                fallback="initial"
+                ariaHidden
+              />
               <span className="selector-name">
                 {projectWorkspacePending ? (
                   <Skeleton width="5.5rem" />
@@ -202,9 +202,12 @@ export function DashboardLayout() {
                 to={`/workspace/${w.id}`}
                 aria-current={w.id === workspace?.id ? "true" : undefined}
               >
-                <span className="workspace-initial">
-                  {w.name[0]?.toUpperCase()}
-                </span>
+                <WorkspaceAvatar
+                  workspace={w}
+                  className="workspace-initial"
+                  fallback="initial"
+                  ariaHidden
+                />
                 <span>{w.name}</span>
                 {w.id === workspace?.id && (
                   <small className="current-workspace">Current</small>

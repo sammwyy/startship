@@ -566,6 +566,9 @@ func (x *access) publicRecord(r Record) apiRecord {
 	if (r.Kind == "deployments" || r.Kind == "releases") && !x.can(r, "logs.view") {
 		out.Log = ""
 	}
+	if r.Kind == "workspaces" && x.a != nil {
+		out.AvatarURL = x.a.workspaceAvatarURL(r.ID)
+	}
 	if r.Kind == "workspaces" || r.Kind == "projects" {
 		out.Permissions = x.permissionsFor(r)
 	}

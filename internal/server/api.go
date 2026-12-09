@@ -96,6 +96,7 @@ type Server struct {
 type apiRecord struct {
 	Record
 	URL          string   `json:"url,omitempty"`
+	AvatarURL    string   `json:"avatar_url,omitempty"`
 	Redeployable bool     `json:"redeployable,omitempty"`
 	HasGitToken  bool     `json:"has_git_token,omitempty"`
 	Permissions  []string `json:"permissions,omitempty"`

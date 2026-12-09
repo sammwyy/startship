@@ -8,6 +8,7 @@ import type { Workspace } from "../services/types";
 import { queries } from "../services/queries";
 import { Heading } from "../components/Heading";
 import { Icon } from "../components/Icon";
+import { WorkspaceAvatar } from "../components/WorkspaceAvatar";
 import { Empty, ErrorMessage, Field, Loading } from "../components/ui";
 import { text } from "../lib/project";
 
@@ -64,9 +65,12 @@ export function WorkspacesView() {
           {workspaces.map((w) => (
             <Link className="card link" key={w.id} to={`/workspace/${w.id}`}>
               <div className="card-top">
-                <div className="card-icon">
-                  <Icon name="layers" />
-                </div>
+                <WorkspaceAvatar
+                  workspace={w}
+                  className="card-icon"
+                  fallback="icon"
+                  ariaHidden
+                />
                 {w.id === workspace?.id ? (
                   <span className="badge running">Current</span>
                 ) : (

@@ -121,3 +121,85 @@ it("posts the manifest to GitHub in one click for a platform admin", async () =>
     submit.mockRestore();
   }
 });
+
+it("renders the GitHub HUD stats, avatar, workspace logo badge, and expandable repositories", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    Response.json(
+      String(url).includes("/integrations/i1")
+        ? {
+            integration: { id: "i1" },
+            can_manage: true,
+            repositories: [
+              {
+                integration_id: "i1",
+                repository_id: 1,
+                full_name: "acme/api",
+                default_branch: "main",
+                private: true,
+                available: true,
+              },
+              {
+                integration_id: "i1",
+                repository_id: 2,
+                full_name: "acme/web",
+                default_branch: "trunk",
+                private: false,
+                available: false,
+              },
+            ],
+          }
+        : { configured: true, can_manage: true, integrations: [] },
+    ),
+  );
+  try {
+    const { container } = view(
+      {
+        configured: true,
+        can_manage: true,
+        app_slug: "startship-acme",
+        avatar_integration_id: "i1",
+        integrations: [
+          {
+            id: "i1",
+            workspace_id: "w1",
+            installation_id: 42,
+            account_id: 7,
+            account_login: "acme",
+            account_type: "Organization",
+            account_avatar_url: "https://avatars.githubusercontent.com/u/7?v=4",
+            account_url: "https://github.com/acme",
+            status: "active",
+            connected_at: 1700000000,
+            connected_actor: "alice",
+            repository_selection: "all",
+            repositories: 2,
+            unavailable_repositories: 0,
+            projects: 1,
+            manage_url:
+              "https://github.com/organizations/acme/settings/installations/42",
+          },
+        ],
+      },
+      true,
+    );
+    expect(screen.getByText("Workspace logo")).toBeVisible();
+    expect(
+      screen.getByText("Connected account · startship-acme"),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "App settings" })).toHaveAttribute(
+      "href",
+      "/system/github?workspace=w1",
+    );
+    const img = container.querySelector(".integration-avatar img");
+    expect(img).toHaveAttribute(
+      "src",
+      "https://avatars.githubusercontent.com/u/7?v=4",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Repositories/i }));
+    expect(await screen.findByRole("link", { name: "acme/api" })).toBeVisible();
+    expect(screen.getByText("Private")).toBeVisible();
+    expect(screen.getByText("Unavailable")).toBeVisible();
+  } finally {
+    fetch.mockRestore();
+  }
+});
