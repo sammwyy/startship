@@ -317,7 +317,7 @@ function RequestDrawer({
           </div>
           {canReplay && r.replay_blocker && (
             <p className="requests-note">
-              Replay unavailable: {r.replay_blocker}.
+              Replay unavailable: {r.replay_blocker}
             </p>
           )}
           <ErrorMessage error={replay.error} />

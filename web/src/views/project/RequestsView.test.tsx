@@ -213,7 +213,7 @@ describe("RequestsPanel", () => {
       request_headers: [],
       response_headers: [],
       curl: "curl",
-      replay_blocker: "the request body was not captured",
+      replay_blocker: "The request had a body, but body capture was off.",
     });
     renderPanel();
     emit("snapshot", snapshot({ capture_bodies: false }));
@@ -222,7 +222,7 @@ describe("RequestsPanel", () => {
     expect(await within(drawer).findByText("Replay")).toBeDisabled();
     expect(
       within(drawer).getByText(
-        "Replay unavailable: the request body was not captured.",
+        "Replay unavailable: The request had a body, but body capture was off.",
       ),
     ).toBeInTheDocument();
     expect(
