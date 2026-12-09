@@ -100,5 +100,12 @@ it("separates run logs, workflow configuration and versioned artifacts into tabs
   expect(
     screen.queryByRole("heading", { name: "Workflow source" }),
   ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("link", { name: "Artifact settings" }));
+  expect(
+    screen.getByRole("checkbox", { name: "Publish checksum" }),
+  ).toBeChecked();
+  expect(
+    screen.getByRole("checkbox", { name: "Publish checksum.csv" }),
+  ).toBeChecked();
   client.clear();
 });

@@ -159,7 +159,7 @@ func (a *Server) executeBuildBot(ctx context.Context, project Record, run *Recor
 			return fmt.Errorf("job %s: %w", task.Name, err)
 		}
 	}
-	if err := publication.summaries(project.BuildBot); err != nil {
+	if err := publication.addChecksums(project.BuildBot); err != nil {
 		return err
 	}
 	if len(publication.files) == 0 {

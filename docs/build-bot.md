@@ -59,7 +59,9 @@ For GitHub App repositories, optional Commit statuses report pending, success, o
 
 `/artifacts/WORKSPACE_ID/PROJECT_ID/VERSION/FILE` serves files in the dashboard. The project and version URLs return JSON listings. Private artifacts require an authenticated session or an API-enabled Startship token that has workspace access. Public downloads require no account.
 
-Startship computes SHA-256 and MD5 on all files; SHA-256 should be used for integrity verification. Enable `summary.sha256` and `summary.md5` for checksum manifest files. To serve Maven-style paths, publish the complete Maven repository layout and enable **Keep artifact directory structure**; use the version URL as the repository base. Build Bot does not generate Maven metadata or accept uploads on the artifact endpoint.
+Startship computes SHA-256 and MD5 on all files; use SHA-256 for integrity verification. **Publish checksum** (`sha256_summary` in the API) adds a SHA-256 manifest that can be verified with `sha256sum -c checksum`. **Publish checksum.csv** (`md5_summary` in the API) adds a CSV with `path`, `sha256`, and `md5` columns. Both manifests cover every build output in the version, excluding the generated manifests themselves. Previously published versions keep their original filenames.
+
+To serve Maven-style paths, publish the complete Maven repository layout and enable **Keep artifact directory structure**; use the version URL as the repository base. Build Bot does not generate Maven metadata or accept uploads on the artifact endpoint.
 
 Versions are immutable: a build may republish byte-identical outputs, but different files require a new version. A run without output patterns can be used for tests only. A configured pattern set that matches no regular files fails the job.
 
