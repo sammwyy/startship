@@ -113,6 +113,12 @@ var githubHTTP = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+type githubResponseError struct{ status int }
+
+func (e githubResponseError) Error() string {
+	return fmt.Sprintf("GitHub API returned HTTP %d", e.status)
+}
+
 func (a *Server) githubRequest(ctx context.Context, method, endpoint, token string, input, output any) error {
 	base := a.githubAPIBase
 	if base == "" {
@@ -144,7 +150,7 @@ func (a *Server) githubRequest(ctx context.Context, method, endpoint, token stri
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("GitHub API returned HTTP %d", res.StatusCode)
+		return githubResponseError{res.StatusCode}
 	}
 	if json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(output) != nil {
 		return errors.New("invalid GitHub API response")

@@ -87,6 +87,9 @@ func Run(settings config.Daemon) {
 	proxyHandler := a.configureRouterProxy(settings)
 	a.routerListeners.httpHandler = proxyHandler
 	a.initLive()
+	if e = a.recoverBuildBotRuns(); e != nil {
+		log.Fatal(e)
+	}
 	a.initCatalogs()
 	if e = a.bootstrapAdmin(os.Getenv("STARTSHIP_ADMIN_USER"), os.Getenv("STARTSHIP_ADMIN_PASSWORD")); e != nil {
 		log.Fatal(e)

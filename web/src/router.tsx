@@ -185,6 +185,12 @@ export const router = createHashRouter([
             }),
           },
           {
+            path: "workspace/:workspaceId/build-bot/:buildBotId?/:section?",
+            lazy: async () => ({
+              Component: (await import("./views/BuildBotView")).BuildBotView,
+            }),
+          },
+          {
             path: "workspace/:workspaceId/integrations",
             lazy: async () => ({
               Component: (await import("./views/WorkspaceIntegrationsView"))

@@ -20,6 +20,14 @@ import type {
 } from "./types";
 
 export type LiveSubscription =
+  | { topic: "build_bots"; workspace_id: string }
+  | { topic: "build_bot"; workspace_id: string; project_id: string }
+  | {
+      topic: "build_bot_log";
+      workspace_id: string;
+      project_id: string;
+      run_id: string;
+    }
   | { topic: "recipes_catalog" | "services_catalog" }
   | {
       topic: "services" | "volumes" | "connections" | "networks";

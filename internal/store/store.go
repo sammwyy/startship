@@ -28,6 +28,8 @@ type WebhookFilters struct {
 }
 
 type Record struct {
+	BuildBot            *BuildBotConfig      `json:"build_bot,omitempty"`
+	BuildResult         *BuildBotResult      `json:"build_result,omitempty"`
 	Previews            bool                 `json:"previews"`
 	PreviewNamespace    string               `json:"preview_namespace,omitempty"`
 	PreviewID           string               `json:"preview_id,omitempty"`

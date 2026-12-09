@@ -27,6 +27,8 @@ Login prompts for the username and password. Session settings are stored in `$XD
 
 The CLI uses a saved refresh credential to renew its five-minute access credential. HTTP sessions last up to seven days unless revoked sooner. If the saved session is no longer valid, sign in again.
 
+See [Build Bot](build-bot.md#cli) for commands to configure CI projects, trigger builds, inspect logs, and download artifacts.
+
 ## Account and activity
 
 ```sh

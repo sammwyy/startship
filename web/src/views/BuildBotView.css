@@ -1,0 +1,111 @@
+.build-bot-page,
+.build-bot-form > .form-fields {
+  display: grid;
+  gap: 1.5rem;
+  align-content: start;
+}
+
+.build-bot-section {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.build-bot-section h2,
+.build-bot-section h3,
+.build-bot-section p {
+  margin: 0;
+}
+
+.build-bot-section h2 + p {
+  margin-top: 0.35rem;
+}
+
+.build-bot-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.build-bot-tabs a {
+  padding: 0.6rem 0;
+  border-bottom: 2px solid transparent;
+}
+
+.build-bot-tabs a.active {
+  border-bottom-color: currentColor;
+  font-weight: 600;
+}
+
+.build-bot-list {
+  overflow: hidden;
+}
+
+.build-bot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 1rem;
+  width: 100%;
+  text-align: left;
+}
+
+.build-bot-row + .build-bot-row {
+  border-top: 1px solid var(--line);
+}
+
+.build-bot-row:is(a, button):hover,
+.build-bot-row[aria-current="true"] {
+  background: var(--raised);
+}
+
+.build-bot-row small {
+  display: block;
+  margin-top: 0.2rem;
+  overflow-wrap: anywhere;
+}
+
+.build-bot-row-meta,
+.build-bot-toggles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.build-bot-fields {
+  display: grid;
+  gap: 0.75rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+}
+
+.build-bot-choice {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.build-bot-choice-button,
+.build-bot-between {
+  justify-content: space-between;
+}
+
+.build-bot-step {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.build-bot-step label {
+  flex: 1;
+}
+
+.build-bot-artifact {
+  align-items: start;
+}
+
+.build-bot-artifact details {
+  margin-top: 0.35rem;
+}

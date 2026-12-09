@@ -421,5 +421,5 @@ func (a *Server) handleGitHubDelivery(ctx context.Context, delivery, kind string
 	if failed > 0 {
 		return fmt.Errorf("%d project(s) could not handle the GitHub delivery", failed)
 	}
-	return nil
+	return a.dispatchBuildBotGitHub(workspace, integration, delivery, kind, event)
 }

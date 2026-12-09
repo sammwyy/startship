@@ -327,6 +327,12 @@ export function DashboardLayout() {
                   {navLink(`${url}/map`, "Map", "pipeline")}
                   {navLink(`${url}/apps`, "Apps", "app")}
                   {navLink(`${url}/services`, "Services", "database")}
+                  {can("project.view", workspace) && (
+                    <>
+                      <div className="sidebar-caption">Workflows</div>
+                      {navLink(`${url}/build-bot`, "Build Bot", "pipeline")}
+                    </>
+                  )}
                   <div className="sidebar-caption">Infrastructure</div>
                   {navLink(`${url}/networks`, "Networks", "share")}
                   {navLink(`${url}/volumes`, "Volumes", "hard-drive")}
