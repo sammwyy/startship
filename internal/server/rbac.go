@@ -555,6 +555,9 @@ func (x *access) publicRecord(r Record) apiRecord {
 	if r.Kind == "projects" {
 		if !x.productionAllows(r, "project.view") {
 			out.Active, out.Sleeping, out.UptimeSince = "", false, 0
+			if out.ProjectIcon != nil && out.ProjectIcon.Type == "favicon" {
+				out.ProjectIcon = nil
+			}
 		}
 		if !x.can(r, "project.environment") || !x.productionAllows(r, "project.environment") {
 			out.Env = nil

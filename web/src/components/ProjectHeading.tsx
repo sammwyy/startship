@@ -7,6 +7,7 @@ import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { request } from "../services/api";
 import { ServicePicker } from "./ServiceUI";
+import { ProjectIcon } from "./ProjectIcon";
 
 export function ProjectHeading({
   title,
@@ -29,6 +30,7 @@ export function ProjectHeading({
   return (
     <Heading
       title={title}
+      avatar={<ProjectIcon project={project} className="card-icon" />}
       project={title === project.name ? undefined : project.name}
       kicker={title === project.name ? "Project overview" : undefined}
       subtitle={projectSummary(containers, routes, project.sleeping)}

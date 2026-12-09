@@ -498,6 +498,10 @@ func (a *Server) api() http.Handler {
 			}
 		}
 		kind := p[1]
+		if kind == "projects" && len(p) == 4 && p[3] == "icon" {
+			a.projectIconAPI(w, r, x, p[2])
+			return
+		}
 		if r.Method != "GET" && (kind == "projects" || kind == "workspaces" || kind == "apps" || kind == "routes") {
 			a.transferMu.Lock()
 			defer a.transferMu.Unlock()
@@ -898,6 +902,10 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		for field := range fields {
+			if strings.EqualFold(field, "project_icon") {
+				fail(w, 400, "use the project icon API to configure an icon")
+				return
+			}
 			if strings.EqualFold(field, "build_bot") || strings.EqualFold(field, "build_result") {
 				fail(w, 400, "use the Build Bot API to configure CI projects")
 				return

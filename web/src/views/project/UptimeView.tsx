@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Heading } from "../../components/Heading";
+import { ProjectIcon } from "../../components/ProjectIcon";
 import {
   UptimeHistory,
   UptimeIncidents,
@@ -45,6 +46,7 @@ export function UptimeView() {
         kicker="Reliability"
         title="Uptime"
         project={project.name}
+        avatar={<ProjectIcon project={project} className="card-icon" />}
         subtitle="Readiness checks on the active release. Sleeping and static deployments are not counted."
         actions={
           <button

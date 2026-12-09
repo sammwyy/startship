@@ -289,6 +289,9 @@ export interface Workspace extends Scoped {
   created?: string;
 }
 export interface Project extends Workspace {
+  project_icon?:
+    | { type: "symbol"; symbol: string; revision: string }
+    | { type: "favicon"; source?: string; revision: string };
   previews?: boolean;
   preview_namespace?: string;
   sleep_after?: number;

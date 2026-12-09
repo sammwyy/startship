@@ -24,6 +24,7 @@ import { useUI } from "../providers/UIProvider";
 import { projectSections, text } from "../lib/project";
 import { Icon } from "../components/Icon";
 import { WorkspaceAvatar } from "../components/WorkspaceAvatar";
+import { ProjectIcon } from "../components/ProjectIcon";
 import { Badge, Field, Loading, ThemeButton } from "../components/ui";
 import { Popover } from "../components/Popover";
 import { ProjectLoading } from "../components/ProjectLoading";
@@ -252,7 +253,10 @@ export function DashboardLayout() {
               <div className="sidebar-project">
                 {project ? (
                   <>
-                    <strong>{project.name}</strong>
+                    <div className="sidebar-project-name">
+                      <ProjectIcon project={project} />
+                      <strong>{project.name}</strong>
+                    </div>
                     {project.sleeping && <Badge status="sleeping" />}
                     <Link
                       className="sidebar-source"
