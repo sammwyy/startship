@@ -64,7 +64,10 @@ func (a *Server) publicRouter() *router.Router {
 		}
 		a.router = router.New(router.Hooks{
 			Challenge: a.serveChallenge,
-			Remote:    a.remoteTransport,
+			Inspected: func(project, environment string) {
+				a.live.publish(liveEvent{changeKey: "requests:" + project + ":" + environment})
+			},
+			Remote: a.remoteTransport,
 			ReadProtection: func(scope router.ProtectionScope) (store.Protection, error) {
 				environment := scope.Environment
 				if scope.Preview {

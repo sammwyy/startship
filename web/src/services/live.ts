@@ -49,6 +49,7 @@ export type LiveSubscription =
   | { topic: "release_log"; release_id: string }
   | { topic: "container_log"; container_id: string }
   | { topic: "traffic"; project_id: string; window: number }
+  | { topic: "requests"; project_id: string; environment_id: string }
   | { topic: "metrics"; project_id: string; environment_id: string }
   | { topic: "metrics"; service_id: string }
   | { topic: "metrics"; node_id: string }
@@ -76,7 +77,7 @@ export type LiveSubscription =
   | { topic: "placements"; workspace_id: string }
   | { topic: "workspaces" };
 export interface LiveMessage {
-  type: "snapshot" | "upsert" | "delete" | "log" | "error";
+  type: "snapshot" | "append" | "upsert" | "delete" | "log" | "error";
   id: string;
   topic: LiveSubscription["topic"];
   data?: unknown;
@@ -148,7 +149,9 @@ export class LiveConnection {
       );
       if (
         !sub ||
-        !["snapshot", "upsert", "delete", "log", "error"].includes(message.type)
+        !["snapshot", "append", "upsert", "delete", "log", "error"].includes(
+          message.type,
+        )
       )
         return;
       this.onMessage(sub.spec, message);

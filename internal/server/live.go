@@ -96,6 +96,8 @@ type liveSub struct {
 	logEnd        int
 	firewallDirty bool
 	identity      sessionIdentity
+	requests      liveRequestState
+	requestSeq    uint64
 }
 
 func (s *liveSub) relevant(r Record) bool {
@@ -159,12 +161,16 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 	case "metrics":
 		_, r, why := a.liveMetricScope(x, s)
 		return x, r, why
-	case "log_tail":
+	case "log_tail", "requests":
 		p, err := a.store.Get(s.ProjectID)
 		if err != nil || p.Kind != "projects" || !x.visible(p) {
 			return x, p, "not found"
 		}
-		_, r, why := a.liveEnvironmentScope(x, s, p, "logs.view")
+		permission := "logs.view"
+		if s.Topic == "requests" {
+			permission = "traffic.view"
+		}
+		_, r, why := a.liveEnvironmentScope(x, s, p, permission)
 		return x, r, why
 	case "project", "environments", "canary", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
 		id, kind = s.ProjectID, "projects"
@@ -283,6 +289,13 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 	}
 	if s.Topic == "system_update" {
 		return a.updater().info(ctx, false), nil, r, ""
+	}
+	if s.Topic == "requests" {
+		_, data := a.liveRequests(x, r, s, true)
+		if data == nil {
+			return nil, nil, r, "forbidden"
+		}
+		return data, nil, r, ""
 	}
 	if s.Topic == "canary" {
 		data, err := a.canaryView(x, r, s.EnvironmentID)
@@ -798,6 +811,28 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				}
 			}
 			for _, s := range subs {
+				if s.Topic == "requests" {
+					_, changed := pending["requests:"+s.ProjectID+":"+s.EnvironmentID]
+					_, policyChanged := pending["environments:"+s.ProjectID]
+					_, rolesChanged := pending["workspaces"]
+					_, projectChanged := pending[s.ProjectID]
+					if !changed && !policyChanged && !rolesChanged && !projectChanged {
+						continue
+					}
+					x, project, why := a.liveAccess(uid, s)
+					if why != "" {
+						drop(s, why)
+						continue
+					}
+					if kind, data := a.liveRequests(x, project, s, false); kind != "" {
+						m := s.message(kind)
+						m["data"] = data
+						if !send(m) {
+							return
+						}
+					}
+					continue
+				}
 				if s.Topic == "firewall" {
 					e, has := pending["firewall:"+s.WorkspaceID]
 					s.firewallDirty = s.firewallDirty || has

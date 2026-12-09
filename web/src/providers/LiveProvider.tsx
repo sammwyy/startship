@@ -80,6 +80,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   );
 }
 export const useLiveStatus = () => useContext(Context).status;
+export const useLiveConnection = () => useContext(Context).connection;
 export function useLiveFeed<T>(spec: LiveSubscription | null) {
   const { connection, status } = useContext(Context);
   const key = JSON.stringify(spec);
