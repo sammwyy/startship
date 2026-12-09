@@ -155,37 +155,39 @@ export function WorkspaceSettingsView() {
         title="Workspace settings"
         subtitle="A shared home for your projects."
       />
-      <AsyncForm
-        key={workspace?.id + (workspace?.name || "")}
-        className="panel panel-pad workspace-settings"
-        disabled={!can("workspace.manage", workspace)}
-        onSubmit={async (form) => {
-          await request(
-            `workspaces/${id}`,
-            { name: text(form, "name") },
-            "PATCH",
-          );
-          await client.invalidateQueries(queries.workspaces());
-          ui.notify("Workspace saved");
-        }}
-      >
-        <Field
-          label="Workspace name"
-          name="name"
-          defaultValue={workspace?.name}
-          required
-        />
-        <button className="primary">Save changes</button>
-      </AsyncForm>
-      {can("observability.manage", workspace) && (
-        <ObservabilitySettings workspace={id} />
-      )}
-      {can("workspace.manage", workspace) && (
-        <>
-          <StatusPageSettings id={id} />
-          <NotificationSettings id={id} />
-        </>
-      )}
+      <div className="settings-stack">
+        <AsyncForm
+          key={workspace?.id + (workspace?.name || "")}
+          className="panel panel-pad workspace-settings"
+          disabled={!can("workspace.manage", workspace)}
+          onSubmit={async (form) => {
+            await request(
+              `workspaces/${id}`,
+              { name: text(form, "name") },
+              "PATCH",
+            );
+            await client.invalidateQueries(queries.workspaces());
+            ui.notify("Workspace saved");
+          }}
+        >
+          <Field
+            label="Workspace name"
+            name="name"
+            defaultValue={workspace?.name}
+            required
+          />
+          <button className="primary">Save changes</button>
+        </AsyncForm>
+        {can("observability.manage", workspace) && (
+          <ObservabilitySettings workspace={id} />
+        )}
+        {can("workspace.manage", workspace) && (
+          <>
+            <StatusPageSettings id={id} />
+            <NotificationSettings id={id} />
+          </>
+        )}
+      </div>
     </>
   );
 }

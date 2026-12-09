@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Markdown from "react-markdown";
 import { ErrorMessage, Loading } from "../components/ui";
 import { reloadDashboard } from "../lib/dashboardReload";
 import { useLiveStatus } from "../providers/LiveProvider";
@@ -230,7 +231,9 @@ export function SystemView() {
           {info.notes && (
             <details className="update-notes">
               <summary>What's new in {info.latest}</summary>
-              <pre>{info.notes}</pre>
+              <div className="update-markdown">
+                <Markdown skipHtml>{info.notes}</Markdown>
+              </div>
             </details>
           )}
         </section>

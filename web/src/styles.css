@@ -808,12 +808,52 @@
   cursor: pointer;
   color: var(--muted);
 }
-.update-notes pre {
-  white-space: pre-wrap;
-  font: inherit;
-  line-height: 1.7;
-  padding-top: 12px;
+.update-markdown {
+  margin-top: 12px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
+}
+.update-markdown > :first-child {
+  margin-top: 0;
+}
+.update-markdown > :last-child {
+  margin-bottom: 0;
+}
+.update-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.update-markdown :is(h1, h2) {
+  font-size: 16px;
+}
+.update-markdown :is(p, ul, ol, blockquote, pre) {
+  margin: 0 0 10px;
+}
+.update-markdown :is(ul, ol) {
+  padding-inline-start: 24px;
+}
+.update-markdown li > :is(ul, ol) {
+  margin-bottom: 0;
+}
+.update-markdown a {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
+.update-markdown pre {
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--raised);
+}
+.update-markdown :not(pre) > code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--raised);
+}
+.update-markdown img {
+  max-width: 100%;
 }
 .traffic-page {
   --traffic-lime: #c9f56c;
@@ -868,6 +908,20 @@
 .workspace-domains {
   max-width: none;
 }
+.settings-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.settings-stack > .lifecycle-panel {
+  margin-block: 0;
+}
+.settings-stack > .environment-placement {
+  margin-bottom: 0;
+}
+.project-form.environment-variables textarea {
+  min-height: 0;
+}
 .settings-navigation {
   display: flex;
   gap: 24px;
@@ -897,6 +951,18 @@
 .settings-navigation a .icon {
   width: 14px;
   height: 14px;
+}
+.environment-tabs {
+  overflow-x: auto;
+  margin-bottom: 16px;
+}
+.environment-tabs [role="tab"] {
+  min-height: 40px;
+  padding: 0 2px;
+  font-size: 12px;
+}
+.environment-tabs [role="tab"]:focus-visible {
+  outline-offset: -2px;
 }
 .scoped-activity-tabs a {
   min-height: 44px;
