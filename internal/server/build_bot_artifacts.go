@@ -2,8 +2,10 @@ package server
 
 import (
 	"archive/tar"
+	"bytes"
 	"crypto/md5"
 	"crypto/sha256"
+	"encoding/csv"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +20,8 @@ import (
 
 const maxBuildBotArtifacts = 1000
 const maxBuildBotArtifactBytes = 2 << 30
+const buildBotChecksum = "checksum"
+const buildBotChecksumCSV = "checksum.csv"
 
 type buildBotPublication struct {
 	stage string
@@ -45,7 +49,7 @@ func (b *buildBotPublication) collect(r io.Reader, patterns []string, preserve b
 		if !preserve {
 			name = path.Base(name)
 		}
-		if name == "summary.sha256" || name == "summary.md5" {
+		if root, _, _ := strings.Cut(name, "/"); root == buildBotChecksum || root == buildBotChecksumCSV {
 			return fmt.Errorf("artifact name %q is reserved", name)
 		}
 		if err := b.add(name, h.Size, archive); err != nil {
@@ -92,26 +96,30 @@ func (b *buildBotPublication) manifest() []store.BuildBotArtifact {
 	return out
 }
 
-func (b *buildBotPublication) summaries(c *store.BuildBotConfig) error {
+func (b *buildBotPublication) addChecksums(c *store.BuildBotConfig) error {
 	files := b.manifest()
 	if len(files) == 0 {
 		return nil
 	}
-	for _, algorithm := range []string{"sha256", "md5"} {
-		if algorithm == "sha256" && !c.SHA256Summary || algorithm == "md5" && !c.MD5Summary {
-			continue
-		}
-		var summary strings.Builder
+	if c.SHA256Summary {
+		var checksum strings.Builder
 		for _, artifact := range files {
-			hash := artifact.SHA256
-			if algorithm == "md5" {
-				hash = artifact.MD5
-			}
-			fmt.Fprintf(&summary, "%s  %s\n", hash, artifact.Path)
+			fmt.Fprintf(&checksum, "%s  %s\n", artifact.SHA256, artifact.Path)
 		}
-		if err := b.add("summary."+algorithm, int64(summary.Len()), strings.NewReader(summary.String())); err != nil {
+		if err := b.add(buildBotChecksum, int64(checksum.Len()), strings.NewReader(checksum.String())); err != nil {
 			return err
 		}
+	}
+	if c.MD5Summary {
+		var buf bytes.Buffer
+		rows := [][]string{{"path", "sha256", "md5"}}
+		for _, artifact := range files {
+			rows = append(rows, []string{artifact.Path, artifact.SHA256, artifact.MD5})
+		}
+		if err := csv.NewWriter(&buf).WriteAll(rows); err != nil {
+			return err
+		}
+		return b.add(buildBotChecksumCSV, int64(buf.Len()), &buf)
 	}
 	return nil
 }

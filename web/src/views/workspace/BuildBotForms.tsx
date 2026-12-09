@@ -406,7 +406,7 @@ export function BuildBotSettings({
             <div>
               <h2>Artifact publication</h2>
               <p>
-                Files are versioned and hashed automatically. Summary files and
+                Files are versioned and hashed automatically. Checksum files and
                 public access are optional.
               </p>
             </div>
@@ -418,10 +418,10 @@ export function BuildBotSettings({
                 Keep artifact directory structure
               </Toggle>
               <Toggle name="sha256_summary" enabled={config.sha256_summary}>
-                Publish summary.sha256
+                Publish checksum
               </Toggle>
               <Toggle name="md5_summary" enabled={config.md5_summary}>
-                Publish summary.md5
+                Publish checksum.csv
               </Toggle>
             </div>
           </section>

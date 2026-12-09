@@ -114,6 +114,12 @@ func TestBuildBotAPIAndArtifactVisibility(t *testing.T) {
 	if _, err := tw.Write([]byte("abc")); err != nil {
 		t.Fatal(err)
 	}
+	if err := tw.WriteHeader(&tar.Header{Name: "dist/alpha.zip", Mode: 0600, Size: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
 	if err := tw.WriteHeader(&tar.Header{Name: "dist/secret", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}); err != nil {
 		t.Fatal(err)
 	}
@@ -124,10 +130,10 @@ func TestBuildBotAPIAndArtifactVisibility(t *testing.T) {
 	if err := b.collect(&archive, []string{"dist/**"}, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.summaries(project.BuildBot); err != nil {
+	if err := b.addChecksums(project.BuildBot); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.files) != 3 {
+	if len(b.files) != 4 {
 		t.Fatal(b.files)
 	}
 	run := Record{ID: randomID(), Kind: buildBotRunKind, Parent: project.ID, ProjectID: project.ID, WorkspaceID: project.WorkspaceID,
@@ -153,10 +159,14 @@ func TestBuildBotAPIAndArtifactVisibility(t *testing.T) {
 	if w := get("dist/app.zip", f.bob, 200); w.Body.String() != "abc" || w.Header().Get("Content-Type") != "application/octet-stream" {
 		t.Fatal(w.Body, w.Header())
 	}
-	if got := get("summary.sha256", f.alice, 200).Body.String(); got != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  dist/app.zip\n" {
+	if got := get("checksum", f.alice, 200).Body.String(); got !=
+		"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  dist/alpha.zip\n"+
+			"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  dist/app.zip\n" {
 		t.Fatal(got)
 	}
-	if got := get("summary.md5", f.alice, 200).Body.String(); got != "900150983cd24fb0d6963f7d28e17f72  dist/app.zip\n" {
+	if got := get("checksum.csv", f.alice, 200).Body.String(); got != "path,sha256,md5\n"+
+		"dist/alpha.zip,2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824,5d41402abc4b2a76b9719d911017c592\n"+
+		"dist/app.zip,ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad,900150983cd24fb0d6963f7d28e17f72\n" {
 		t.Fatal(got)
 	}
 	project.BuildBot.Public = true
