@@ -431,7 +431,7 @@ export function WorkspaceMapView() {
         </span>
       )}
       <span className="map-node-copy">
-        <strong>
+        <strong title={alias ? `${alias} → ${node.name}` : node.name}>
           {alias && <span className="map-tree-alias">{alias} → </span>}
           {node.name}
         </strong>

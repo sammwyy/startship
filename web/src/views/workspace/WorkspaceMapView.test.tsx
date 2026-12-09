@@ -222,6 +222,10 @@ describe("workspace map view", () => {
     expect(within(network).getByText("2 visible members")).toBeVisible();
     expect(within(network).getByText("· configured")).toBeVisible();
     const domains = within(screen.getByRole("region", { name: "domains" }));
+    expect(domains.getByText("website.example.com")).toHaveAttribute(
+      "title",
+      "website.example.com",
+    );
     expect(
       domains.getByRole("link", { name: /^website.example.com.*routed/ }),
     ).toHaveAttribute("href", "/project/p/domains");

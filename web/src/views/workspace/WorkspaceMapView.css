@@ -269,10 +269,6 @@
   font-size: 14px;
   font-weight: 600;
 }
-.map-node[data-map-node^="domains:"] strong {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 .map-node-copy small {
   display: flex;
   gap: 4px;
@@ -281,9 +277,8 @@
   font-size: 12px;
 }
 .map-node-copy .map-node-indicators {
-  flex-wrap: wrap;
-  row-gap: 2px;
-  font-size: 11px;
+  gap: 3px;
+  font-size: 10px;
 }
 .map-node-copy .map-node-indicators > span:first-child {
   flex-shrink: 0;
@@ -293,6 +288,8 @@
 }
 .map-node-status {
   color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .map-edges {
   position: absolute;
@@ -424,8 +421,6 @@
   }
   .map-tree .map-node-copy strong {
     font-size: 11px;
-    white-space: normal;
-    overflow-wrap: normal;
   }
   .map-tree .map-node-copy small {
     font-size: 10px;
