@@ -5,12 +5,23 @@ import type { Assignment } from "../../services/types";
 import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
 import { text } from "../../lib/project";
-import { Heading } from "../../components/Heading";
+import { SystemPage } from "../../layouts/SystemLayout";
 import { Field } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { RoleChip } from "../../components/Access";
 
 export function UsersView() {
+  const { can } = useSession();
+  if (!can("users.manage"))
+    return (
+      <SystemPage title="Users">
+        <p className="note">You do not have permission to manage users.</p>
+      </SystemPage>
+    );
+  return <UserManagement />;
+}
+
+function UserManagement() {
   const [{ data: users }, { data: roles }] = useSuspenseQueries({
     queries: [queries.users(), queries.roles()],
   });
@@ -30,45 +41,43 @@ export function UsersView() {
     />
   );
   return (
-    <>
-      <Heading
-        kicker="Platform"
-        title="Users"
-        subtitle="Accounts on this server and the roles they hold across the platform."
-        actions={
-          <button
-            className="primary"
-            onClick={() =>
-              ui.dialog({
-                title: "New user",
-                description:
-                  "They choose their own password the first time they sign in.",
-                submit: "Create user",
-                fields: (
-                  <>
-                    <Field
-                      label="Username"
-                      name="username"
-                      required
-                      maxLength={100}
-                      autoComplete="off"
-                    />
-                    {password}
-                  </>
-                ),
-                onSubmit: async (form) => {
-                  await request("users", Object.fromEntries(form));
-                  await refresh();
-                  ui.notify("User created");
-                },
-              })
-            }
-          >
-            <Icon name="plus" />
-            New user
-          </button>
-        }
-      />
+    <SystemPage
+      title="Users"
+      subtitle="Accounts on this server and the roles they hold across the platform."
+      actions={
+        <button
+          className="primary"
+          onClick={() =>
+            ui.dialog({
+              title: "New user",
+              description:
+                "They choose their own password the first time they sign in.",
+              submit: "Create user",
+              fields: (
+                <>
+                  <Field
+                    label="Username"
+                    name="username"
+                    required
+                    maxLength={100}
+                    autoComplete="off"
+                  />
+                  {password}
+                </>
+              ),
+              onSubmit: async (form) => {
+                await request("users", Object.fromEntries(form));
+                await refresh();
+                ui.notify("User created");
+              },
+            })
+          }
+        >
+          <Icon name="plus" />
+          New user
+        </button>
+      }
+    >
       <div className="panel table-panel">
         <table>
           <thead>
@@ -212,6 +221,6 @@ export function UsersView() {
         Users start with no platform permissions: they can only edit their own
         account until a role or a workspace membership gives them more.
       </p>
-    </>
+    </SystemPage>
   );
 }

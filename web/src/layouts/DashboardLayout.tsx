@@ -346,10 +346,6 @@ export function DashboardLayout() {
                   {navLink(`${url}/settings`, "Workspace settings", "settings")}
                 </>
               )}
-              <div className="sidebar-caption">Platform</div>
-              {navLink("/roles", "Roles", "shield")}
-              {can("users.manage") && navLink("/users", "Users", "user")}
-              {can("audit.view") && navLink("/audit", "Audit log", "history")}
             </>
           )}
         </nav>

@@ -1,3 +1,4 @@
+import type { ComponentProps, ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useSession } from "../providers/SessionProvider";
 import { useQuery } from "@tanstack/react-query";
@@ -6,13 +7,11 @@ import { Heading } from "../components/Heading";
 import { Icon } from "../components/Icon";
 
 export function SystemLayout() {
-  const { user, can } = useSession();
   const pathname = useLocation().pathname;
   const network = pathname.endsWith("/network-firewall");
   const migrations = pathname.endsWith("/migrations");
   const github = pathname.endsWith("/github");
   const nodes = pathname.endsWith("/nodes");
-  const { data } = useQuery(queries.updates());
   const title = network
     ? "Network firewall"
     : github
@@ -32,9 +31,25 @@ export function SystemLayout() {
           ? "Manage local and remote execution capacity."
           : "Manage this Startship installation and your dashboard preferences.";
   return (
+    <SystemPage title={title} subtitle={subtitle}>
+      <Outlet />
+    </SystemPage>
+  );
+}
+
+export function SystemPage({
+  children,
+  ...heading
+}: Omit<ComponentProps<typeof Heading>, "kicker"> & { children: ReactNode }) {
+  const { user, can } = useSession();
+  const { data } = useQuery(queries.updates());
+  return (
     <>
-      <Heading kicker="System" title={title} subtitle={subtitle} />
-      <nav className="settings-navigation" aria-label="System navigation">
+      <Heading kicker="System" {...heading} />
+      <nav
+        className="settings-navigation system-navigation"
+        aria-label="System navigation"
+      >
         <NavLink to="/system" end>
           <Icon name="settings" />
           General
@@ -67,8 +82,24 @@ export function SystemLayout() {
             Migrations
           </NavLink>
         )}
+        <NavLink to="/system/roles">
+          <Icon name="shield" />
+          Roles
+        </NavLink>
+        {can("users.manage") && (
+          <NavLink to="/system/users">
+            <Icon name="user" />
+            Users
+          </NavLink>
+        )}
+        {can("audit.view") && (
+          <NavLink to="/system/audit">
+            <Icon name="history" />
+            Audit log
+          </NavLink>
+        )}
       </nav>
-      <Outlet />
+      {children}
     </>
   );
 }

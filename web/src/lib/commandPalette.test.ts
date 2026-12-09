@@ -22,6 +22,25 @@ const project: Project = {
 const can = (permission: string, scope?: Scoped) =>
   scope?.permissions?.includes(permission) ?? false;
 
+it("finds platform access pages under System with the appropriate permissions", () => {
+  const accessPages = (allowed: string[]) =>
+    dashboardCommands(
+      [],
+      (permission) => allowed.includes(permission),
+      false,
+      false,
+      false,
+    )
+      .filter(({ label }) => ["Roles", "Users", "Audit log"].includes(label))
+      .map(({ id, context }) => [id, context]);
+  expect(accessPages([])).toEqual([["/system/roles", "System"]]);
+  expect(accessPages(["users.manage", "audit.view"])).toEqual([
+    ["/system/roles", "System"],
+    ["/system/users", "System"],
+    ["/system/audit", "System"],
+  ]);
+});
+
 it("keeps the project and its workspace configuration together without leaking other scopes", () => {
   const editable = {
     ...project,

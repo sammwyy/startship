@@ -355,12 +355,11 @@ export function dashboardCommands(
       action: { kind: "style", style: carbon ? "tinted" : "carbon" },
     },
   ];
-  if (can("roles.manage"))
-    commands.push(page("/roles", "Roles", "Platform", "shield"));
+  commands.push(page("/system/roles", "Roles", "System", "shield"));
   if (can("users.manage"))
-    commands.push(page("/users", "Users", "Platform", "users"));
+    commands.push(page("/system/users", "Users", "System", "users"));
   if (can("audit.view"))
-    commands.push(page("/audit", "Audit log", "Platform", "history"));
+    commands.push(page("/system/audit", "Audit log", "System", "history"));
   if (can("network.firewall")) {
     commands.push(
       page("/system/network-firewall", "Network firewall", "System", "shield"),
