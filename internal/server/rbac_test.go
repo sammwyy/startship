@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func decodeBody[T any](t *testing.T, body []byte) T {
@@ -34,7 +35,7 @@ func newRBACFixture(t *testing.T) rbacFixture {
 	f.rootID, _ = a.createUser("root", "password123")
 	f.aliceID, _ = a.createUser("alice", "password123")
 	f.bobID, _ = a.createUser("bob", "password123")
-	f.root, f.alice, f.bob = accountLogin(t, f.h, "root", "password123"), accountLogin(t, f.h, "alice", "password123"), accountLogin(t, f.h, "bob", "password123")
+	f.root, f.alice, f.bob = rbacTestSession(t, a, f.rootID), rbacTestSession(t, a, f.aliceID), rbacTestSession(t, a, f.bobID)
 	f.workspace = a.store.List("workspaces", f.aliceID)[0]
 	for i, name := range []string{"api", "web"} {
 		p := decodeBody[Record](t, accountRequest(t, f.h, "POST", "projects", `{"name":"`+name+`","workspace_id":"`+f.workspace.ID+`","env":{"KEY":"secret"}}`, f.alice, 200).Body.Bytes())
@@ -45,6 +46,29 @@ func newRBACFixture(t *testing.T) rbacFixture {
 		}
 	}
 	return f
+}
+
+func rbacTestSession(t *testing.T, a *Server, userID string) *http.Cookie {
+	t.Helper()
+	tx, err := a.store.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	now := time.Now().Unix()
+	sid, expiry := randomID(), now+int64(sessionTTL/time.Second)
+	if _, err := tx.Exec("INSERT INTO sessions(id,user_id,expires,refresh_digest,logged_at,last_activity_at) VALUES(?,?,?,?,?,?)",
+		sid, userID, expiry, digestToken(randomID()), now, now); err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := issueAccess(tx, sid, now, expiry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	return &http.Cookie{Name: accessCookie, Value: token}
 }
 
 func (f rbacFixture) assign(t *testing.T, cookie *http.Cookie, user, role, scope, id string, status int) assignment {
