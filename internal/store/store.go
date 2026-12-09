@@ -293,12 +293,12 @@ func saveRecord(db interface {
 	if _, err = db.Exec("INSERT INTO records VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body, parent=excluded.parent", r.ID, r.Kind, r.Owner, r.Parent, string(b)); err != nil || r.Kind != "projects" {
 		return err
 	}
-	return saveProjectSource(db, r)
+	return SaveProjectSource(db, r)
 }
 
-// saveProjectSource materializes the project's single source variant so that
+// SaveProjectSource materializes the project's single source variant so that
 // foreign keys bind GitHub sources to an integration of the same workspace.
-func saveProjectSource(db interface {
+func SaveProjectSource(db interface {
 	Exec(string, ...any) (sql.Result, error)
 }, r Record) error {
 	const insert = "INSERT INTO project_sources(project_id,workspace_id,kind,integration_id,repository_id,repository_name,git_url,archive_id,default_ref) VALUES(?,?,?,?,?,?,?,?,?)"

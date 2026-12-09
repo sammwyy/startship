@@ -236,3 +236,68 @@ func TestWorkspaceTransferPartialMoveAndVolumeFailure(t *testing.T) {
 		t.Fatal("failed copy left destination resources")
 	}
 }
+
+func TestWorkspaceTransferMovesProjectSourceAndServiceBindings(t *testing.T) {
+	f := newRBACFixture(t)
+	f.a.dockerService = func(...string) (string, error) { return "", nil }
+	if err := f.a.store.Update(f.project.ID, func(r *Record) { r.GitURL, r.Branch = "https://example.com/app.git", "main" }); err != nil {
+		t.Fatal(err)
+	}
+	s := Service{ID: "db", WorkspaceID: f.workspace.ID, Name: "db", Engine: "postgres"}
+	if err := f.a.saveService(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.store.Tx(func(tx *store.Tx) error {
+		env, err := tx.ProductionEnvironment(f.project.ID)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec("INSERT INTO environment_service_bindings(id,environment_id,workspace_id,service_id,alias) VALUES(?,?,?,?,?)", "binding", env.ID, env.WorkspaceID, s.ID, "db")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dst := f.a.store.List("workspaces", f.bobID)[0]
+	in := transferInput{Resource: transferRef{"projects", f.project.ID}, Destination: dst.ID}
+	run := func(op string, status int) []byte {
+		t.Helper()
+		body, _ := json.Marshal(in)
+		return accountRequest(t, f.h, "POST", "transfers/"+op, string(body), f.root, status).Body.Bytes()
+	}
+	plan := decodeBody[struct{ Linked []transferResource }](t, run("plan", 200))
+	if len(plan.Linked) != 1 || plan.Linked[0].ID != s.ID {
+		t.Fatalf("bound service is not linked: %+v", plan.Linked)
+	}
+	copied := decodeBody[struct{ Resources []transferResource }](t, run("copy", 200))
+	sourceWorkspace := func(project string) string {
+		t.Helper()
+		var ws string
+		if err := f.a.store.DB.QueryRow("SELECT workspace_id FROM project_sources WHERE project_id=?", project).Scan(&ws); err != nil {
+			t.Fatalf("project source of %s: %v", project, err)
+		}
+		return ws
+	}
+	if sourceWorkspace(copied.Resources[0].ID) != dst.ID {
+		t.Fatal("copied project source is not in the destination")
+	}
+	in.Destination = f.a.store.List("workspaces", f.rootID)[0].ID
+	in.Include = &[]transferRef{}
+	if body := string(run("move", 409)); !strings.Contains(body, "service binding db") {
+		t.Fatalf("partial move of a bound project: %s", body)
+	}
+	in.Include = nil
+	run("move", 200)
+	var bindingWorkspace string
+	if err := f.a.store.DB.QueryRow("SELECT workspace_id FROM environment_service_bindings WHERE id='binding'").Scan(&bindingWorkspace); err != nil ||
+		bindingWorkspace != in.Destination || sourceWorkspace(f.project.ID) != in.Destination {
+		t.Fatalf("moved binding workspace %q, error %v", bindingWorkspace, err)
+	}
+	rows, err := f.a.store.DB.Query("PRAGMA foreign_key_check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		t.Fatal("move left foreign key violations")
+	}
+}

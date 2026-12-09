@@ -368,7 +368,7 @@ func backfillProjectSource(tx *sql.Tx, p Record) error {
 			return err
 		}
 	}
-	return saveProjectSource(tx, p)
+	return SaveProjectSource(tx, p)
 }
 
 func backfillPreviews(tx *sql.Tx, projects map[string]Record, now int64) (map[string]Record, error) {
