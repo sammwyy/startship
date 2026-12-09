@@ -2,6 +2,7 @@ import {
   createHashRouter,
   Navigate,
   Outlet,
+  useLocation,
   useRouteError,
 } from "react-router-dom";
 import { useEffect } from "react";
@@ -52,6 +53,20 @@ function Home() {
     />
   );
 }
+function LegacySystemRoute() {
+  const { pathname, search, hash } = useLocation();
+  const [, section, ...rest] = pathname.split("/");
+  return (
+    <Navigate
+      to={{
+        pathname: ["/system", section.toLowerCase(), ...rest].join("/"),
+        search,
+        hash,
+      }}
+      replace
+    />
+  );
+}
 function RouteError() {
   const error = useRouteError();
   return (
@@ -79,46 +94,72 @@ export const router = createHashRouter([
           { path: "login", element: <Home /> },
           {
             path: "system",
-            element: <SystemLayout />,
             children: [
               {
-                path: "network-firewall",
+                element: <SystemLayout />,
+                children: [
+                  {
+                    path: "network-firewall",
+                    lazy: async () => ({
+                      Component: (await import("./views/NetworkFirewallView"))
+                        .NetworkFirewallView,
+                    }),
+                  },
+                  {
+                    path: "github",
+                    lazy: async () => ({
+                      Component: (await import("./views/GitHubAppView"))
+                        .GitHubAppView,
+                    }),
+                  },
+                  {
+                    path: "migrations",
+                    lazy: async () => ({
+                      Component: (await import("./views/MigrationsView"))
+                        .MigrationsView,
+                    }),
+                  },
+                  {
+                    index: true,
+                    lazy: async () => ({
+                      Component: (await import("./views/NodeSettingsView"))
+                        .NodeSettingsView,
+                    }),
+                  },
+                  {
+                    path: "nodes",
+                    lazy: async () => ({
+                      Component: (await import("./views/NodesView")).NodesView,
+                    }),
+                  },
+                  {
+                    path: "updates",
+                    lazy: async () => ({
+                      Component: (await import("./views/SystemView"))
+                        .SystemView,
+                    }),
+                  },
+                ],
+              },
+              {
+                path: "roles/:roleId?",
                 lazy: async () => ({
-                  Component: (await import("./views/NetworkFirewallView"))
-                    .NetworkFirewallView,
+                  Component: (await import("./views/access/RolesView"))
+                    .RolesView,
                 }),
               },
               {
-                path: "github",
+                path: "users",
                 lazy: async () => ({
-                  Component: (await import("./views/GitHubAppView"))
-                    .GitHubAppView,
+                  Component: (await import("./views/access/UsersView"))
+                    .UsersView,
                 }),
               },
               {
-                path: "migrations",
+                path: "audit",
                 lazy: async () => ({
-                  Component: (await import("./views/MigrationsView"))
-                    .MigrationsView,
-                }),
-              },
-              {
-                index: true,
-                lazy: async () => ({
-                  Component: (await import("./views/NodeSettingsView"))
-                    .NodeSettingsView,
-                }),
-              },
-              {
-                path: "nodes",
-                lazy: async () => ({
-                  Component: (await import("./views/NodesView")).NodesView,
-                }),
-              },
-              {
-                path: "updates",
-                lazy: async () => ({
-                  Component: (await import("./views/SystemView")).SystemView,
+                  Component: (await import("./views/access/AuditView"))
+                    .AuditView,
                 }),
               },
             ],
@@ -241,21 +282,15 @@ export const router = createHashRouter([
           },
           {
             path: "roles/:roleId?",
-            lazy: async () => ({
-              Component: (await import("./views/access/RolesView")).RolesView,
-            }),
+            element: <LegacySystemRoute />,
           },
           {
             path: "users",
-            lazy: async () => ({
-              Component: (await import("./views/access/UsersView")).UsersView,
-            }),
+            element: <LegacySystemRoute />,
           },
           {
             path: "audit",
-            lazy: async () => ({
-              Component: (await import("./views/access/AuditView")).AuditView,
-            }),
+            element: <LegacySystemRoute />,
           },
           {
             path: "account/:section?",

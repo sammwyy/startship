@@ -1,14 +1,20 @@
-import { Heading } from "../../components/Heading";
+import { SystemPage } from "../../layouts/SystemLayout";
+import { useSession } from "../../providers/SessionProvider";
 import { ActivityFeed } from "./ActivityView";
 export function AuditView() {
+  const { can } = useSession();
   return (
-    <div className="account-page">
-      <Heading
-        kicker="Platform"
-        title="Audit log"
-        subtitle="Recorded actions across the platform, including workspace and project changes."
-      />
-      <ActivityFeed spec={{ topic: "audit_activity" }} />
-    </div>
+    <SystemPage
+      title="Audit log"
+      subtitle="Recorded actions across the platform, including workspace and project changes."
+    >
+      {can("audit.view") ? (
+        <ActivityFeed spec={{ topic: "audit_activity" }} />
+      ) : (
+        <p className="note">
+          You do not have permission to view the audit log.
+        </p>
+      )}
+    </SystemPage>
   );
 }

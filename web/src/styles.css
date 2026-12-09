@@ -928,6 +928,13 @@
   border-bottom: 1px solid var(--line);
   margin-bottom: 24px;
 }
+.system-navigation {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.system-navigation a {
+  white-space: nowrap;
+}
 .settings-navigation :is(a, [role="tab"]) {
   display: inline-flex;
   align-items: center;

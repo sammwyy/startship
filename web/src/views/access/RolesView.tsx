@@ -6,7 +6,7 @@ import { remove, request } from "../../services/api";
 import type { Permission, Role } from "../../services/types";
 import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
-import { Heading } from "../../components/Heading";
+import { SystemPage } from "../../layouts/SystemLayout";
 import { AsyncForm, Empty } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { groupPermissions, RoleIcon, roleStyle } from "../../components/Access";
@@ -182,7 +182,7 @@ function RoleEditor({
                 onSubmit: async () => {
                   await remove(`roles/${role.id}`);
                   await client.invalidateQueries(queries.roles());
-                  navigate("/roles");
+                  navigate("/system/roles");
                   ui.notify("Role deleted");
                 },
               })
@@ -213,60 +213,59 @@ export function RolesView() {
       clone ? { clone_of: role.id } : { name: "New role" },
     );
     await client.invalidateQueries(queries.roles());
-    navigate(`/roles/${next.id}`);
+    navigate(`/system/roles/${next.id}`);
     ui.notify("Role created");
   }
-  if (!role) return <Empty title="No roles">No roles are available.</Empty>;
   return (
-    <>
-      <Heading
-        kicker="Platform"
-        title="Roles"
-        subtitle="Name a role, pick a look and switch on what it can do."
-        actions={
-          can("roles.manage") && (
-            <>
-              <button onClick={() => ui.run(() => create(true))}>
-                <Icon name="copy" />
-                Clone
-              </button>
-              <button
-                className="primary"
-                onClick={() => ui.run(() => create())}
+    <SystemPage
+      title="Roles"
+      subtitle="Name a role, pick a look and switch on what it can do."
+      actions={
+        role &&
+        can("roles.manage") && (
+          <>
+            <button onClick={() => ui.run(() => create(true))}>
+              <Icon name="copy" />
+              Clone
+            </button>
+            <button className="primary" onClick={() => ui.run(() => create())}>
+              <Icon name="plus" />
+              New role
+            </button>
+          </>
+        )
+      }
+    >
+      {role ? (
+        <div className="role-layout">
+          <nav className="panel role-list" aria-label="Roles">
+            {roles.map((r) => (
+              <Link
+                key={r.id}
+                to={`/system/roles/${r.id}`}
+                aria-current={r.id === role.id ? "page" : undefined}
               >
-                <Icon name="plus" />
-                New role
-              </button>
-            </>
-          )
-        }
-      />
-      <div className="role-layout">
-        <nav className="panel role-list" aria-label="Roles">
-          {roles.map((r) => (
-            <Link
-              key={r.id}
-              to={`/roles/${r.id}`}
-              aria-current={r.id === role.id ? "page" : undefined}
-            >
-              <RoleIcon role={r} />
-              <span>
-                <strong>{r.name}</strong>
-                <small>
-                  {r.members} members{r.builtin ? " · Built-in" : ""}
-                </small>
-              </span>
-              {r.fixed && <Icon name="lock" />}
-            </Link>
-          ))}
-        </nav>
-        <RoleEditor
-          key={role.id}
-          role={role}
-          permissions={catalog.permissions}
-          icons={catalog.icons}
-        />
-      </div>
-    </>
+                <RoleIcon role={r} />
+                <span>
+                  <strong>{r.name}</strong>
+                  <small>
+                    {r.members} members{r.builtin ? " · Built-in" : ""}
+                  </small>
+                </span>
+                {r.fixed && <Icon name="lock" />}
+              </Link>
+            ))}
+          </nav>
+          <RoleEditor
+            key={role.id}
+            role={role}
+            permissions={catalog.permissions}
+            icons={catalog.icons}
+          />
+        </div>
+      ) : (
+        <Empty title="No roles">No roles are available.</Empty>
+      )}
+    </SystemPage>
   );
 }
