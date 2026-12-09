@@ -53,7 +53,7 @@ export function contextualCommands(
         .filter(([section]) =>
           section === "logs"
             ? can("logs.view", project)
-            : section === "traffic"
+            : section === "traffic" || section === "requests"
               ? can("traffic.view", project)
               : true,
         )
@@ -195,7 +195,11 @@ export function workspaceCommands(
     for (const [section, label, icon] of projectSections) {
       if (section === "overview") continue;
       if (section === "logs" && !can("logs.view", project)) continue;
-      if (section === "traffic" && !can("traffic.view", project)) continue;
+      if (
+        (section === "traffic" || section === "requests") &&
+        !can("traffic.view", project)
+      )
+        continue;
       commands.push(page(`${path}/${section}`, label, context, icon));
     }
     if (

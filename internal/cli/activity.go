@@ -116,9 +116,19 @@ func (c *cli) showActivity(path string, args []string, sub map[string]string, pe
 }
 
 func (c *cli) followLive(ctx context.Context, sub map[string]string, snapshot func(json.RawMessage) error) error {
+	return c.followLiveMessages(ctx, sub, func(kind string, data json.RawMessage) error {
+		if kind != "snapshot" {
+			return nil
+		}
+		return snapshot(data)
+	})
+}
+
+// followLiveMessages is followLive for topics that also send "append" deltas.
+func (c *cli) followLiveMessages(ctx context.Context, sub map[string]string, handle func(kind string, data json.RawMessage) error) error {
 	sub["type"], sub["id"] = "subscribe", sub["topic"]
 	for {
-		err := c.readLive(ctx, sub, snapshot)
+		err := c.readLive(ctx, sub, handle)
 		if ctx.Err() != nil || websocket.CloseStatus(err) == websocket.StatusNormalClosure {
 			return nil
 		}
@@ -131,7 +141,7 @@ func (c *cli) followLive(ctx context.Context, sub map[string]string, snapshot fu
 	}
 }
 
-func (c *cli) readLive(ctx context.Context, sub map[string]string, snapshot func(json.RawMessage) error) error {
+func (c *cli) readLive(ctx context.Context, sub map[string]string, handle func(string, json.RawMessage) error) error {
 	server, client, err := c.transport()
 	if err != nil {
 		return err
@@ -182,8 +192,8 @@ func (c *cli) readLive(ctx context.Context, sub map[string]string, snapshot func
 		if msg.Type == "error" {
 			return fmt.Errorf("live subscription: %s", msg.Error)
 		}
-		if msg.Type == "snapshot" {
-			if err := snapshot(msg.Data); err != nil {
+		if msg.Type == "snapshot" || msg.Type == "append" {
+			if err := handle(msg.Type, msg.Data); err != nil {
 				return err
 			}
 		}

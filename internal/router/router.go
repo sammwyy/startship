@@ -4,6 +4,7 @@ package router
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -65,6 +66,7 @@ type Hooks struct {
 	ReadProtection      func(ProtectionScope) (store.Protection, error)
 	ProtectionAccess    func(ProtectionScope, string) bool
 	ProtectionDashboard func() string
+	Inspected           func(projectID, environmentID string)
 }
 type Options struct {
 	TrustedProxies []netip.Prefix
@@ -78,17 +80,26 @@ type Router struct {
 	protection protectionGate
 	hooks      Hooks
 	options    Options
+	inspector  *Inspector
 }
 
 func New(hooks Hooks, options Options) *Router {
 	options.TrustedProxies = append([]netip.Prefix(nil), options.TrustedProxies...)
 	r := &Router{hooks: hooks, options: options}
+	r.inspector = newInspector(func(project, environment string) {
+		if r.hooks.Inspected != nil {
+			r.hooks.Inspected(project, environment)
+		}
+	})
 	r.protection.init()
 	r.SetHTTPPort("")
 	r.SetHTTPSPort(options.HTTPSPort)
 	r.Update(Snapshot{})
 	return r
 }
+
+// Inspector exposes the request capture rings fed by ServeHTTP.
+func (r *Router) Inspector() *Inspector { return r.inspector }
 
 func (r *Router) SetHTTPPort(port string) {
 	r.httpPort.Store(port)
@@ -168,20 +179,20 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	workspace := snapshot.RouteWorkspace[target.Route.ID]
 	observed := &responseWriter{ResponseWriter: w}
 	w = observed
+	inspectProject, inspectEnvironment := inspectionScope(target, snapshot.Protection[target.Route.ID])
+	if c := a.startCapture(r, inspectProject, inspectEnvironment); c != nil {
+		if c.bodies {
+			observed.body = &bytes.Buffer{}
+		}
+		defer a.finishCapture(c, observed, started)
+	}
 	var rollout CanaryRoute
 	var canary bool
 	defer func() {
 		if a.hooks.Traffic != nil {
-			environment := target.Route.EnvironmentID
-			if environment == "" {
-				environment = target.Deployment.EnvironmentID
-			}
-			if target.Deployment.PreviewID != "" {
-				environment = target.Deployment.PreviewID
-			}
 			a.hooks.Traffic(Traffic{
 				ProjectID: target.Route.ProjectID, Method: r.Method, Route: target.Route.Host + target.Route.PathPrefix,
-				WorkspaceID: workspace, EnvironmentID: environment, Status: observed.statusCode(),
+				WorkspaceID: workspace, EnvironmentID: targetEnvironment(target), Status: observed.statusCode(),
 				Duration: time.Since(started), Time: time.Now(),
 				CanaryRollout: rollout.Deployment.ReleaseID, CanaryVariant: canary, CanaryEnvironment: rollout.EnvironmentID,
 			})
@@ -324,13 +335,40 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	proxy.ServeHTTP(w, r)
 }
+
+// inspectionScope prefers the resolved environment so production routes
+// without an explicit environment share the production environment's ring.
+func inspectionScope(target Target, scope ProtectionScope) (string, string) {
+	project, environment := scope.Project, scope.Environment
+	if project == "" {
+		project = target.Route.ProjectID
+	}
+	if environment == "" {
+		environment = targetEnvironment(target)
+	}
+	return project, environment
+}
+
+func targetEnvironment(target Target) string {
+	if target.Deployment.PreviewID != "" {
+		return target.Deployment.PreviewID
+	}
+	if target.Route.EnvironmentID != "" {
+		return target.Route.EnvironmentID
+	}
+	return target.Deployment.EnvironmentID
+}
+
 func safeRoot(root string) bool {
 	return !filepath.IsAbs(root) && root != ".." && !strings.HasPrefix(filepath.Clean(root), ".."+string(filepath.Separator))
 }
 
 type responseWriter struct {
 	http.ResponseWriter
-	status int
+	status   int
+	written  int64
+	hijacked bool
+	body     *bytes.Buffer
 }
 
 func (w *responseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -355,7 +393,14 @@ func (w *responseWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.WriteHeader(200)
 	}
-	return w.ResponseWriter.Write(b)
+	n, err := w.ResponseWriter.Write(b)
+	w.written += int64(n)
+	if w.body != nil {
+		if room := InspectorBodyLimit - w.body.Len(); room > 0 {
+			w.body.Write(b[:min(n, room)])
+		}
+	}
+	return n, err
 }
 func (w *responseWriter) Flush() {
 	if w.status == 0 {
@@ -364,5 +409,6 @@ func (w *responseWriter) Flush() {
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
 }
 func (w *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.hijacked = true
 	return http.NewResponseController(w.ResponseWriter).Hijack()
 }

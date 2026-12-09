@@ -32,6 +32,7 @@ describe("project configuration", () => {
       "connections",
       "volumes",
       "traffic",
+      "requests",
       "uptime",
       "cron",
       "domains",

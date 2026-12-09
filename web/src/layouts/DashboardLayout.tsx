@@ -308,7 +308,7 @@ export function DashboardLayout() {
                   {section === "domains" && (
                     <div className="sidebar-caption">Configuration</div>
                   )}
-                  {(section !== "traffic" ||
+                  {((section !== "traffic" && section !== "requests") ||
                     (project &&
                       can("traffic.view", project) &&
                       environments?.some(

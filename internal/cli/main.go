@@ -379,6 +379,11 @@ const usage = `startship [--json] COMMAND
                  [--retry-after SECONDS] [--eta TEXT] [--bypass-cidr CIDR,...] [--bypass-token TOKEN]
                  [--pause-cron|--no-pause-cron] [--stop-containers|--no-stop-containers]
   maintenance off PROJECT [--environment NAME|ID]
+  requests [list] PROJECT [--environment NAME|ID] [--method M] [--status 404|5xx] [--path TEXT]
+                 [--limit N] [--follow]   in-memory, redacted request inspector
+  requests show|curl|replay PROJECT REQUEST_ID [--environment NAME|ID]
+  requests capture PROJECT on|off [--bodies|--no-bodies] [--environment NAME|ID]
+  requests clear PROJECT [--environment NAME|ID]
   protection status PROJECT [--environment NAME|ID | --previews]
   protection set PROJECT JSON|- [--environment NAME|ID | --previews]
   rollback PROJECT ENVIRONMENT RELEASE --confirm-compatibility [--wait]
@@ -544,6 +549,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "maintenance" {
 		return c.runMaintenance(a)
+	}
+	if cmd == "requests" {
+		return c.runRequests(a)
 	}
 	if cmd == "protection" {
 		return c.runProtection(a)

@@ -884,3 +884,61 @@ export interface CronSnapshot {
   can_run: boolean;
   paused_by_maintenance?: boolean;
 }
+export interface CapturedRequestSummary {
+  id: string;
+  seq: number;
+  at: string;
+  project_id: string;
+  environment_id: string;
+  method: string;
+  scheme: string;
+  host: string;
+  path: string;
+  query?: string;
+  status: number;
+  duration_ms: number;
+  request_size: number;
+  response_size: number;
+  client_ip?: string;
+  replay_of?: string;
+  upgrade?: boolean;
+}
+export interface CapturedHeader {
+  name: string;
+  value: string;
+  redacted?: boolean;
+}
+export interface CapturedBody {
+  encoding: "text" | "base64";
+  data: string;
+  size: number;
+  truncated?: boolean;
+  redacted?: boolean;
+}
+export interface CapturedRequest extends CapturedRequestSummary {
+  proto: string;
+  request_headers: CapturedHeader[];
+  response_headers: CapturedHeader[];
+  request_body?: CapturedBody;
+  response_body?: CapturedBody;
+  headers_trimmed?: boolean;
+  curl: string;
+  replay_blocker?: string;
+}
+export interface RequestsSnapshot {
+  environment_id: string;
+  enabled: boolean;
+  capture_bodies: boolean;
+  capacity: number;
+  body_limit: number;
+  can_manage: boolean;
+  can_replay: boolean;
+  requests: CapturedRequestSummary[];
+}
+export interface ReplayResult {
+  status: number;
+  duration_ms: number;
+  headers: CapturedHeader[];
+  body?: CapturedBody;
+  request_id?: string;
+}

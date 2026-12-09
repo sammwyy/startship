@@ -401,6 +401,13 @@ export const router = createHashRouter([
                 }),
               },
               {
+                path: "requests",
+                lazy: async () => ({
+                  Component: (await import("./views/project/RequestsView"))
+                    .RequestsView,
+                }),
+              },
+              {
                 path: "uptime",
                 lazy: async () => ({
                   Component: (await import("./views/project/UptimeView"))
