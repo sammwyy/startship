@@ -6,7 +6,16 @@ import {
   routeMapEdges,
 } from "./map";
 import type { MapBox, MapEdge } from "./map";
-import type { Connection, Project, Service, Volume } from "../services/types";
+import type { RecipeApp } from "../services/recipeApps";
+import type {
+  Connection,
+  DomainRoute,
+  Project,
+  Service,
+  Volume,
+  WorkspaceDomain,
+  WorkspaceNetwork,
+} from "../services/types";
 
 const projects = [{ id: "a" }, { id: "b" }, { id: "c" }] as Project[];
 const links = new Map<string, Connection[]>();
@@ -39,11 +48,83 @@ describe("workspace map", () => {
   it("handles an empty workspace", () => {
     expect(buildWorkspaceMap([], [], [])).toEqual({
       projects: [],
+      apps: [],
       services: [],
       volumes: [],
+      networks: [],
+      domains: [],
       serviceSlots: [],
       edges: [],
     });
+  });
+  it("links visible app endpoints, named networks, mounted service volumes and exact route hosts", () => {
+    const graph = build(
+      projects,
+      [service("db", [])],
+      [{ ...volume("restore"), service_id: "db" }],
+      [
+        {
+          from: { kind: "project", id: "a" },
+          to: { kind: "app", id: "cms" },
+          alias: "cms",
+        },
+        {
+          from: { kind: "app", id: "cms" },
+          to: { kind: "service", id: "db" },
+          alias: "db",
+        },
+        {
+          from: { kind: "project", id: "hidden" },
+          to: { kind: "app", id: "cms" },
+          alias: "hidden",
+        },
+      ] as Connection[],
+      {
+        apps: [
+          { id: "cms", domains: [{ host: "docs.example.com" }] },
+        ] as RecipeApp[],
+        networks: [
+          {
+            id: "private",
+            members: [
+              { kind: "service", id: "db" },
+              { kind: "app", id: "cms" },
+              { kind: "project", id: "hidden" },
+            ],
+          },
+        ] as WorkspaceNetwork[],
+        domains: [
+          { name: "docs.example.com" },
+          { name: "example.com" },
+        ] as WorkspaceDomain[],
+        projectRoutes: [
+          {
+            projectId: "a",
+            routes: [
+              { host: "docs.example.com", path_prefix: "/one" },
+              { host: "docs.example.com", path_prefix: "/two" },
+            ] as DomainRoute[],
+          },
+          {
+            projectId: "hidden",
+            routes: [{ host: "private.example.com" }] as DomainRoute[],
+          },
+        ],
+      },
+    );
+    expect(graph.edges).toEqual([
+      { from: "projects:a", to: "apps:cms", label: "cms" },
+      { from: "apps:cms", to: "services:db", label: "db" },
+      { from: "services:db", to: "volumes:restore" },
+      { from: "services:db", to: "networks:private" },
+      { from: "apps:cms", to: "networks:private" },
+      { from: "projects:a", to: "domains:docs.example.com" },
+      { from: "apps:cms", to: "domains:docs.example.com" },
+    ]);
+    expect(graph.domains).toEqual([
+      { name: "docs.example.com", registered: true, routes: 3 },
+      { name: "example.com", registered: true, routes: 0 },
+    ]);
   });
   it("orders resources and invisible mount lanes by project barycenters, leaving orphans last", () => {
     const services = [
@@ -173,6 +254,21 @@ describe("map ports and lanes", () => {
     expect(path.d).toMatch(/680,40$/);
     expect(path.lane).toBe("lane");
     expect(path.placement).not.toBeNull();
+  });
+  it("uses the facing card edges for reverse connections and a rail for skipped columns", () => {
+    const [reverse, same, skipped] = routeMapEdges(
+      [
+        { from: "s", to: "p", label: "db" },
+        { from: "p", to: "q" },
+        { from: "p", to: "v" },
+      ],
+      boxes,
+    );
+    expect(reverse.source.x).toBe(340);
+    expect(reverse.target.x).toBe(160);
+    expect(reverse.placement!.x).toBeLessThan(reverse.source.x);
+    expect(same.source.x).toBe(same.target.x);
+    expect(skipped.d).toMatch(/V\d+ Q.*H/);
   });
   it("keeps long labels visible and bounded on the source lead, without clipping into cards", () => {
     const [path] = routeMapEdges(

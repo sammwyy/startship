@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   live: "connected",
   shared: false,
   isolated: false,
+  expanded: false,
+  viaNetwork: false,
 }));
 vi.mock("@tanstack/react-query", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-query")>();
@@ -29,24 +31,53 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
     { id: "q", name: "Worker" },
   ];
   const isolatedProjects = [{ id: "alone", name: "Isolated" }];
+  const emptyQuery = { data: undefined };
+  const routeResults = {
+    data: [[{ host: "website.example.com" }]],
+    isPending: false,
+  };
+  const noRoutes = { data: [], isPending: false };
+  const apps = {
+    data: {
+      apps: [
+        {
+          id: "app",
+          name: "Wiki",
+          recipe: { name: "Wiki.js" },
+          status: "running",
+          domains: [{ host: "wiki.example.com" }],
+        },
+      ],
+    },
+  };
+  const domains = {
+    data: { domains: [{ id: "other", name: "unused.example.com" }] },
+  };
   return {
     ...actual,
-    useQueries: () => [
-      {
-        ...data[0],
-        data: state.empty
-          ? empty
-          : state.isolated
-            ? isolatedProjects
-            : state.shared
-              ? sharedProjects
-              : data[0].data,
-        error: state.error,
-        isPending: state.pending,
-      },
-      data[1],
-      data[2],
-    ],
+    useQueries: ({ combine }: { combine?: unknown }) =>
+      combine
+        ? state.expanded
+          ? routeResults
+          : noRoutes
+        : [
+            {
+              ...data[0],
+              data: state.empty
+                ? empty
+                : state.isolated
+                  ? isolatedProjects
+                  : state.shared
+                    ? sharedProjects
+                    : data[0].data,
+              error: state.error,
+              isPending: state.pending,
+            },
+            data[1],
+            data[2],
+            state.expanded ? apps : emptyQuery,
+            state.expanded ? domains : emptyQuery,
+          ],
   };
 });
 vi.mock("../../layouts/DashboardLayout", () => ({
@@ -123,10 +154,46 @@ vi.mock("../../services/services", () => {
     emptyConnections = { data: { connections: [] } };
   const emptyServices = { data: { services: [] } },
     emptyVolumes = { data: { volumes: [] } };
+  const emptyNetworks = { data: { networks: [] } };
+  const sharedNetwork = {
+    data: {
+      networks: [
+        {
+          id: "shared",
+          name: "Shared network",
+          members: [
+            { kind: "project", id: "p" },
+            { kind: "service", id: "s" },
+          ],
+        },
+      ],
+    },
+  };
+  const networks = {
+    data: {
+      networks: [
+        {
+          id: "n",
+          name: "Private bridge",
+          members: [
+            { kind: "app", id: "app" },
+            { kind: "service", id: "s" },
+          ],
+        },
+      ],
+    },
+  };
   return {
     useServices: () => (state.empty ? emptyServices : services),
     useVolumes: () => (state.empty ? emptyVolumes : volumes),
-    useConnections: () => (state.empty ? emptyConnections : connections),
+    useConnections: () =>
+      state.empty || state.viaNetwork ? emptyConnections : connections,
+    useNetworks: () =>
+      state.viaNetwork
+        ? sharedNetwork
+        : state.expanded
+          ? networks
+          : emptyNetworks,
   };
 });
 
@@ -137,6 +204,8 @@ beforeEach(() => {
   state.live = "connected";
   state.shared = false;
   state.isolated = false;
+  state.expanded = false;
+  state.viaNetwork = false;
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -160,6 +229,97 @@ function setup() {
   return userEvent.setup();
 }
 describe("workspace map view", () => {
+  it("shows apps, networks and public route hosts with type and state indicators", () => {
+    state.expanded = true;
+    setup();
+    const app = within(screen.getByRole("region", { name: "apps" })).getByRole(
+      "link",
+      { name: /^Wiki Wiki.js running/ },
+    );
+    expect(app).toHaveAttribute("href", "/workspace/w/apps/app");
+    expect(within(app).getByText("App")).toBeVisible();
+    const network = within(
+      screen.getByRole("region", { name: "networks" }),
+    ).getByRole("link", { name: /Private bridge/ });
+    expect(within(network).getByText("2 visible members")).toBeVisible();
+    expect(within(network).getByText("· configured")).toBeVisible();
+    const domains = within(screen.getByRole("region", { name: "domains" }));
+    expect(domains.getByText("website.example.com")).toHaveAttribute(
+      "title",
+      "website.example.com",
+    );
+    expect(
+      domains.getByRole("link", { name: /^website.example.com.*routed/ }),
+    ).toHaveAttribute("href", "/project/p/domains");
+    expect(
+      domains.getByRole("link", { name: /^wiki.example.com.*routed/ }),
+    ).toHaveAttribute("href", "/workspace/w/apps/app");
+    expect(
+      domains.getByRole("link", { name: /^unused.example.com.*registered/ }),
+    ).toHaveAttribute("href", "/workspace/w/domains");
+  });
+  it("highlights matches across types, focuses a result, and clears with Escape", async () => {
+    state.expanded = true;
+    const user = setup();
+    const search = screen.getByRole("searchbox", {
+      name: "Search map resources",
+    });
+    const domain = screen.getByRole("link", { name: /^wiki.example.com/ });
+    await user.type(search, "WIKI");
+    expect(screen.getByText("2 matches")).toBeVisible();
+    expect(domain).toHaveClass("is-match");
+    expect(
+      screen.getByRole("link", { name: /^Database postgresql/ }),
+    ).toHaveClass("is-dimmed");
+    await user.click(
+      screen.getByRole("button", { name: "wiki.example.com Domain" }),
+    );
+    expect(domain).toHaveFocus();
+    expect(
+      screen.queryByRole("list", { name: "Map search results" }),
+    ).not.toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, "service DB{Enter}");
+    expect(
+      screen.getByRole("link", { name: /^Database postgresql/ }),
+    ).toHaveFocus();
+    await user.clear(search);
+    await user.type(search, "no-such-resource");
+    expect(screen.getByText("No resources match your search.")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(search).toHaveValue("");
+  });
+  it("supports button and wheel zoom, drag panning and recentering", async () => {
+    const user = setup();
+    const frame = document.querySelector<HTMLDivElement>(".map-viewport")!;
+    Object.defineProperties(frame, {
+      clientWidth: { value: 600 },
+      clientHeight: { value: 400 },
+      setPointerCapture: { value: vi.fn() },
+    });
+    const zoom = screen.getByLabelText("Map zoom");
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(zoom).toHaveTextContent("125%");
+    await user.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(zoom).toHaveTextContent("100%");
+    fireEvent.wheel(frame, { deltaY: -100 });
+    expect(zoom).toHaveTextContent("125%");
+    frame.scrollLeft = 0;
+    frame.scrollTop = 0;
+    const pointer = (type: string, clientX: number, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY });
+      Object.defineProperty(event, "pointerId", { value: 1 });
+      fireEvent(frame, event);
+    };
+    pointer("pointerdown", 120, 100);
+    pointer("pointermove", 60, 72);
+    pointer("pointerup", 60, 72);
+    expect(frame.scrollLeft).toBe(60);
+    expect(frame.scrollTop).toBe(28);
+    expect(frame).not.toHaveClass("is-dragging");
+    await user.click(screen.getByRole("button", { name: "Recenter map" }));
+    expect(zoom).toHaveTextContent("100%");
+  });
   it("shows node statuses as text without a connected-updates indicator", () => {
     setup();
     const database = screen.getByRole("link", { name: /^Database postgresql/ });
@@ -249,6 +409,8 @@ describe("workspace map view", () => {
     await user.tab();
     await user.tab();
     await user.tab();
+    await user.tab();
+    await user.tab();
     expect(database).toHaveFocus();
   });
   it("repeats shared services and their data under each owning project", () => {
@@ -268,6 +430,39 @@ describe("workspace map view", () => {
     expect(screen.getAllByRole("link", { name: /Database data/ })).toHaveLength(
       2,
     );
+  });
+  it("groups a service and its data as connected when the only path is a shared network", () => {
+    state.viaNetwork = true;
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      getPropertyValue: () => "1",
+    } as unknown as CSSStyleDeclaration);
+    setup();
+    const website = within(screen.getByRole("region", { name: "Website" }));
+    expect(
+      website.getByRole("link", { name: /^Shared network/ }),
+    ).toBeInTheDocument();
+    const connected = within(
+      screen.getByRole("region", { name: "Connected resources" }),
+    );
+    const database = connected.getByRole("link", {
+      name: /^Database postgresql/,
+    });
+    const databaseTree = within(database.closest("li")!);
+    expect(
+      databaseTree.getByRole("link", { name: /^Shared network/ }),
+    ).toBeInTheDocument();
+    expect(
+      databaseTree.getByRole("link", { name: /^Database data/ }),
+    ).toBeInTheDocument();
+    const orphans = within(
+      screen.getByRole("region", { name: "Not connected" }),
+    );
+    expect(
+      orphans.queryByRole("link", { name: /^Database/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      orphans.getByRole("link", { name: /^Unattached/ }),
+    ).toBeInTheDocument();
   });
   it("keeps disconnected project trees compact and nests orphan service data only once", () => {
     state.isolated = true;
@@ -307,6 +502,10 @@ describe("workspace map view", () => {
       "/workspace/w/volumes",
     );
     expect(screen.getByText("1.0 KB")).toBeInTheDocument();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    await user.tab();
     await user.tab();
     await user.tab();
     expect(project).toHaveFocus();
