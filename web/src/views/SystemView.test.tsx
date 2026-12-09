@@ -73,6 +73,38 @@ describe("system updates", () => {
       info.release_url,
     );
   });
+  it("renders formatted release notes without HTML or unsafe links", async () => {
+    info.notes = [
+      "## Dashboard",
+      "",
+      "- **Faster updates** with `startship update`",
+      "  - See [PR #42](https://github.com/sammwyy/startship/pull/42)",
+      "",
+      "[Unsafe](javascript:alert%281%29)",
+      "",
+      "<img src=x onerror=alert(1)>",
+    ].join("\n");
+    const { container } = renderView();
+    await userEvent.click(await screen.findByText("What's new in v1.1.0"));
+    expect(
+      screen.getByRole("heading", { name: "Dashboard", level: 2 }),
+    ).toBeVisible();
+    expect(container.querySelector("li strong")).toHaveTextContent(
+      "Faster updates",
+    );
+    expect(container.querySelector("li code")).toHaveTextContent(
+      "startship update",
+    );
+    expect(container.querySelector("li ul li a")).toBe(
+      screen.getByRole("link", { name: "PR #42" }),
+    );
+    expect(screen.getByRole("link", { name: "PR #42" })).toHaveAttribute(
+      "href",
+      "https://github.com/sammwyy/startship/pull/42",
+    );
+    expect(screen.getByText("Unsafe").getAttribute("href") || "").toBe("");
+    expect(container.querySelector("img")).toBeNull();
+  });
   it("requires confirmation, queues one update and confirms the changed daemon version", async () => {
     const { client } = renderView();
     const trigger = await screen.findByText("Update daemon and CLI");
