@@ -124,11 +124,12 @@ startship deploy website --environment Staging --wait
 startship rollback website Staging RELEASE_ID --confirm-compatibility --wait
 startship deployments website
 startship --json deployments website --environment 'preview/my-branch'
+startship limits set website --environment Staging --memory 512m --cpus 1 --pids 256
 ```
 
 Deployment history defaults to Production. Select another environment by name or ID, and pass `--cursor` with the returned cursor to read the next page. With `--json`, these commands return the same JSON as the [environment API](environments.md). Replace the example input version with the current version. Secret values are read as-is from standard input, including any trailing newline.
 
-Use `environment update` with the current version to edit target settings, `environment archive` to archive an inactive target, and `environment secrets` or `environment bindings` to inspect metadata. Use `environment bind website Staging '{"service_id":"SERVICE_ID","alias":"database","confirm_shared_credentials":true}'` to bind a workspace service.
+Use `limits get`, `limits set`, and `limits clear` to manage [environment resource limits](environments.md#resource-limits-and-oom-guard-prototype). Use `environment update` with the current version to edit target settings, `environment archive` to archive an inactive target, and `environment secrets` or `environment bindings` to inspect metadata. Use `environment bind website Staging '{"service_id":"SERVICE_ID","alias":"database","confirm_shared_credentials":true}'` to bind a workspace service.
 
 Use `startship --json environment access website Staging` to read restrictions and their current version. Pass a JSON policy, or `-` to read it from standard input, to replace the restrictions.
 

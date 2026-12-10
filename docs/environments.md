@@ -118,6 +118,21 @@ startship canary abort my-project --environment Staging
 
 Omit `--environment` for Production. Use `--source RELEASE_ID` with `start` to reuse a sealed release, and `configure --no-guardrail` to turn off auto-rollback.
 
+## Resource limits and OOM guard (prototype)
+
+Each persistent environment can set its own memory (MiB), CPU (cores), and process (PIDs) limit under **Environment → Resources**. The limits are opt-in: an empty field keeps the platform default from `STARTSHIP_APP_MEMORY`, `STARTSHIP_APP_CPUS`, and `STARTSHIP_APP_PIDS` for standard deployments and leaves Compose services unlimited. Set a platform default to `0` to make it unlimited. New limits apply on the next deploy, to every app and test container in the environment (as Compose `mem_limit`, `cpus`, and `pids_limit`).
+
+```sh
+startship limits get my-project --environment Staging
+startship limits set my-project --environment Staging --memory 1g --cpus 1.5 --pids 256
+startship limits clear my-project --environment Staging --pids
+startship limits clear my-project --environment Staging
+```
+
+The API is `GET`, `PUT`, and `DELETE /api/projects/{project}/environments/{environment}/limits`. `PUT` changes only the supplied `memory_mb`, `cpus`, and `pids_limit` fields (`0` clears one) and accepts the environment `version` for optimistic concurrency. Memory must be at least 6 MiB and PIDs at least 16.
+
+Startship watches the local Docker daemon and records a container whose state reports `OOMKilled` when it stops. **Containers** shows the kill and live CPU, memory, and process usage against the limits; **Deployments** marks the affected release; **Resources** lists the 200 most recent kills for the project. Select **Container out of memory** (`container.oom_killed`) on a workspace notification channel to receive webhook, Slack, or Discord messages. Containers on remote agents are not watched yet.
+
 ## Docker Compose
 
 Compose requires the Docker Compose CLI plugin. The daemon image ships it; native installations report if the service user cannot find it. The system version endpoint reports the detected Compose version and availability. Standard deployments remain available without the plugin.

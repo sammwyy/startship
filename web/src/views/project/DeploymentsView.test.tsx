@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   canDeploy: true,
   staging: false,
   canary: undefined as unknown,
+  oom: undefined as unknown,
   request: vi.fn(async () => ({})),
   refresh: vi.fn(),
   notify: vi.fn(),
@@ -26,7 +27,10 @@ const state = vi.hoisted(() => ({
   })),
 }));
 vi.mock("../../providers/LiveProvider", () => ({
-  useLiveFeed: () => ({ data: state.canary, status: "connected" }),
+  useLiveFeed: (spec: { topic: string } | null) => ({
+    data: spec?.topic === "oom" ? state.oom : state.canary,
+    status: "connected",
+  }),
 }));
 vi.mock("../../components/LogPanel", () => ({
   useLog: state.useLog,
@@ -56,7 +60,7 @@ vi.mock("../../layouts/ProjectLayout", () => ({
         branch: "feature-x",
         status: "running",
         created: "2026-11-17",
-        container_releases: [{ id: "c1" }],
+        container_releases: ["c1"],
       },
       { id: "older", status: "failed", created: "2026-11-16" },
     ],
@@ -82,6 +86,7 @@ beforeEach(() => {
   state.preview = false;
   state.staging = false;
   state.canary = undefined;
+  state.oom = undefined;
 });
 afterEach(cleanup);
 describe("deployment history", () => {
@@ -221,6 +226,20 @@ describe("deployment history", () => {
         .getByRole("button", { name: /older/ })
         .querySelector(".badge.failed"),
     ).toHaveTextContent("failed");
+  });
+  it("marks only the deployment whose container was OOM killed", () => {
+    state.oom = { events: [{ id: 1, app_id: "api", deployment_id: "c1" }] };
+    render(
+      <MemoryRouter>
+        <DeploymentsView />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: /newest/ })).toHaveTextContent(
+      "Out of memory",
+    );
+    expect(screen.getByRole("button", { name: /older/ })).not.toHaveTextContent(
+      "Out of memory",
+    );
   });
   it("opens the selected deployment linked from the overview and supports selection", () => {
     render(

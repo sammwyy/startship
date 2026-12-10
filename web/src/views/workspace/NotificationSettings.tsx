@@ -9,6 +9,7 @@ const events = {
   "uptime.recovered": "Uptime recovered",
   "deploy.failed": "Deployment failed",
   "deploy.succeeded": "Deployment succeeded",
+  "container.oom_killed": "Container out of memory",
 };
 
 interface Channel {

@@ -120,6 +120,8 @@ func (s *liveSub) relevant(r Record) bool {
 		return r.ID == s.ProjectID || r.ProjectID == s.ProjectID
 	case "canary":
 		return r.Kind == "releases" && r.ProjectID == s.ProjectID
+	case "oom":
+		return r.ID == s.ProjectID
 	case "workspace":
 		return r.ID == s.WorkspaceID || r.Kind == "projects" && r.WorkspaceID == s.WorkspaceID
 	case "workspaces":
@@ -183,7 +185,7 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 		}
 		_, r, why := a.liveEnvironmentScope(x, s, p, permission)
 		return x, r, why
-	case "project", "environments", "canary", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
+	case "project", "environments", "canary", "oom", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
 		id, kind = s.ProjectID, "projects"
 		if s.Topic == "hook_log" {
 			perm = "logs.view"
@@ -319,6 +321,13 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		_, data := a.liveRequests(x, r, s, true)
 		if data == nil {
 			return nil, nil, r, "forbidden"
+		}
+		return data, nil, r, ""
+	}
+	if s.Topic == "oom" {
+		data, err := a.oomView(x, r)
+		if err != nil {
+			return nil, nil, r, "OOM events unavailable"
 		}
 		return data, nil, r, ""
 	}
@@ -900,6 +909,8 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = "environments:" + s.ProjectID
 				case "canary":
 					key = "canary:" + s.ProjectID
+				case "oom":
+					key = "oom:" + s.ProjectID
 				case "deployment_hooks", "hook_log":
 					key = "deployment_hooks:" + s.EnvironmentID
 				case "uptime":

@@ -27,6 +27,9 @@ const (
 	restoreFailed    = "restore.failed"
 )
 
+var notificationEvents = []string{uptimeDown, uptimeRecovered, deployFailed, deploySucceeded, backupCompleted, backupFailed,
+	restoreCompleted, restoreFailed, containerOOMKilled}
+
 type notificationChannel struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
@@ -93,13 +96,11 @@ func (c *notificationChannel) apply(p notificationPatch) error {
 	if p.Events != nil {
 		c.Events = []string{}
 		for _, event := range *p.Events {
-			switch event {
-			case uptimeDown, uptimeRecovered, deployFailed, deploySucceeded, backupCompleted, backupFailed, restoreCompleted, restoreFailed:
-				if !slices.Contains(c.Events, event) {
-					c.Events = append(c.Events, event)
-				}
-			default:
+			if !slices.Contains(notificationEvents, event) {
 				return errors.New("unknown notification event")
+			}
+			if !slices.Contains(c.Events, event) {
+				c.Events = append(c.Events, event)
 			}
 		}
 	}
@@ -289,6 +290,14 @@ type notificationPayload struct {
 }
 
 func (a *Server) dispatchNotification(project Record, event string, at time.Time) {
+	message := map[string]string{
+		uptimeDown: "is down", uptimeRecovered: "has recovered",
+		deployFailed: "deployment failed", deploySucceeded: "deployment succeeded",
+	}[event]
+	a.dispatchProjectNotification(project, event, project.Name+": "+message, at)
+}
+
+func (a *Server) dispatchProjectNotification(project Record, event, message string, at time.Time) {
 	ws, err := a.store.Get(projectWorkspace(project))
 	if err != nil || ws.Kind != "workspaces" {
 		return
@@ -297,11 +306,7 @@ func (a *Server) dispatchNotification(project Record, event string, at time.Time
 	if err != nil {
 		return
 	}
-	message := map[string]string{
-		uptimeDown: "is down", uptimeRecovered: "has recovered",
-		deployFailed: "deployment failed", deploySucceeded: "deployment succeeded",
-	}[event]
-	payload := notificationPayload{event, ws.Name, project.Name, project.Name + ": " + message, at}
+	payload := notificationPayload{event, ws.Name, project.Name, message, at}
 	for _, c := range channels {
 		if c.Enabled && slices.Contains(c.Events, event) {
 			a.deliverNotification(ws.ID, c, payload)

@@ -107,6 +107,7 @@ func Run(settings config.Daemon) {
 	a.initNetwork(settings)
 	go a.watchNetwork(metricsContext)
 	go a.sampleTrafficResources(metricsContext)
+	go a.watchContainerOOM(metricsContext)
 	go a.watchRecipeApps(metricsContext)
 	go a.watchUpdates(metricsContext)
 	go a.watchCertificates(metricsContext)
