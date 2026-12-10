@@ -71,28 +71,39 @@ func TestContainerOOMRecordsEventAndNotifies(t *testing.T) {
 	}
 	env := decodeBody[[]environmentRead](t, accountRequest(t, f.h, "GET", "projects/"+f.project.ID+"/environments", "", f.alice, 200).Body.Bytes())[0]
 	app := Record{ID: "app-oom", Kind: "apps", Owner: f.aliceID, Parent: f.project.ID, ProjectID: f.project.ID, Name: "worker", EnvironmentID: env.ID, Active: "dep-oom"}
-	dep := Record{ID: "dep-oom", Kind: "deployments", Parent: app.ID, ProjectID: f.project.ID, AppID: app.ID, EnvironmentID: env.ID, Status: "running", Container: "startship-worker-1"}
+	// Releases deployed before environments existed carry no environment ID.
+	dep := Record{ID: "dep-oom", Kind: "deployments", Parent: app.ID, ProjectID: f.project.ID, AppID: app.ID, Status: "running", Container: "startship-worker-1"}
 	for _, r := range []Record{app, dep} {
 		if err := f.a.store.Save(r); err != nil {
 			t.Fatal(err)
 		}
 	}
 	exit := containerExit{ID: "abc", Name: "/startship-worker-1"}
-	exit.State.ExitCode, exit.State.FinishedAt, exit.HostConfig.Memory = 137, "2026-12-10T05:00:00Z", 64<<20
+	// The restart policy already started the container again: Docker reports
+	// a clean state, so the guard relies on the oom and die events.
+	exit.State.ExitCode, exit.State.FinishedAt, exit.HostConfig.Memory = 0, "2026-12-10T04:00:00Z", 64<<20
+	original := inspectContainerExit
 	inspectContainerExit = func(context.Context, string) (containerExit, error) { return exit, nil }
-	t.Cleanup(func() { inspectContainerExit = nil })
+	t.Cleanup(func() { inspectContainerExit = original })
+	event := func(action, exitCode string) containerEvent {
+		var e containerEvent
+		e.Action, e.Actor.ID, e.TimeNano = action, "abc", time.Date(2026, 12, 10, 5, 0, 0, 0, time.UTC).UnixNano()
+		e.Actor.Attributes = map[string]string{"exitCode": exitCode}
+		return e
+	}
 
-	f.a.handleContainerEvent(context.Background(), "die", "abc")
+	f.a.handleContainerEvent(context.Background(), event("die", "1"))
 	if got, _ := f.a.store.OOMEvents(f.project.ID, 10); len(got) != 0 {
 		t.Fatalf("plain exit recorded as OOM: %+v", got)
 	}
-	f.a.handleContainerEvent(context.Background(), "oom", "abc")
-	f.a.handleContainerEvent(context.Background(), "die", "abc")
-	exit.State.OOMKilled = true
-	f.a.handleContainerEvent(context.Background(), "die", "abc")
+	f.a.handleContainerEvent(context.Background(), event("oom", ""))
+	f.a.handleContainerEvent(context.Background(), event("die", "137"))
+	f.a.handleContainerEvent(context.Background(), event("oom", ""))
+	f.a.handleContainerEvent(context.Background(), event("die", "137"))
 	got, err := f.a.store.OOMEvents(f.project.ID, 10)
 	if err != nil || len(got) != 1 || got[0].DeploymentID != dep.ID || got[0].AppID != app.ID || got[0].EnvironmentID != env.ID ||
-		got[0].Container != "startship-worker-1" || got[0].ExitCode != 137 || got[0].MemoryLimitBytes != 64<<20 {
+		got[0].Container != "startship-worker-1" || got[0].ExitCode != 137 || got[0].MemoryLimitBytes != 64<<20 ||
+		got[0].FinishedAt != "2026-12-10T05:00:00Z" {
 		t.Fatalf("oom events = %+v, %v", got, err)
 	}
 	select {

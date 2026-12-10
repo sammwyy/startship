@@ -8,6 +8,7 @@ import (
 	"log"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,16 @@ var inspectContainerExit = func(ctx context.Context, id string) (containerExit, 
 		err = json.Unmarshal(out, &c)
 	}
 	return c, err
+}
+
+// containerEvent is the subset of a `docker events` JSON line the guard uses.
+type containerEvent struct {
+	Action string `json:"Action"`
+	Actor  struct {
+		ID         string            `json:"ID"`
+		Attributes map[string]string `json:"Attributes"`
+	} `json:"Actor"`
+	TimeNano int64 `json:"timeNano"`
 }
 
 type oomGuard struct {
@@ -71,20 +82,16 @@ func (a *Server) followContainerEvents(ctx context.Context) error {
 	}
 	scanner := bufio.NewScanner(out)
 	for scanner.Scan() {
-		var event struct {
-			Action string `json:"Action"`
-			Actor  struct {
-				ID string `json:"ID"`
-			} `json:"Actor"`
-		}
+		var event containerEvent
 		if json.Unmarshal(scanner.Bytes(), &event) == nil {
-			a.handleContainerEvent(ctx, event.Action, event.Actor.ID)
+			a.handleContainerEvent(ctx, event)
 		}
 	}
 	return cmd.Wait()
 }
 
-func (a *Server) handleContainerEvent(ctx context.Context, action, id string) {
+func (a *Server) handleContainerEvent(ctx context.Context, event containerEvent) {
+	id := event.Actor.ID
 	if id == "" {
 		return
 	}
@@ -92,7 +99,7 @@ func (a *Server) handleContainerEvent(ctx context.Context, action, id string) {
 	if a.oom.recent == nil {
 		a.oom.recent = map[string]time.Time{}
 	}
-	if action == "oom" {
+	if event.Action == "oom" {
 		a.oom.recent[id] = time.Now()
 		a.oom.mu.Unlock()
 		return
@@ -106,7 +113,17 @@ func (a *Server) handleContainerEvent(ctx context.Context, action, id string) {
 	if err != nil {
 		return
 	}
-	c.State.OOMKilled = c.State.OOMKilled || sawOOM
+	// A restart policy can start the container again before inspect, which
+	// resets OOMKilled and ExitCode; the die event keeps the real exit.
+	if !c.State.OOMKilled && sawOOM {
+		c.State.OOMKilled = true
+		if event.TimeNano > 0 {
+			c.State.FinishedAt = time.Unix(0, event.TimeNano).UTC().Format(time.RFC3339Nano)
+		}
+	}
+	if code, err := strconv.Atoi(event.Actor.Attributes["exitCode"]); err == nil {
+		c.State.ExitCode = code
+	}
 	a.recordContainerExit(c)
 }
 
@@ -147,6 +164,13 @@ func (a *Server) recordContainerExit(c containerExit) {
 	environment := deployment.EnvironmentID
 	if deployment.PreviewID != "" {
 		environment = deployment.PreviewID
+	}
+	if environment == "" {
+		if app, err := a.store.Get(deployment.AppID); err == nil && app.EnvironmentID != "" {
+			environment = app.EnvironmentID
+		} else {
+			environment = a.productionEnvironment(project.ID)
+		}
 	}
 	event := store.OOMEvent{ProjectID: project.ID, EnvironmentID: environment, AppID: deployment.AppID, DeploymentID: deployment.ID,
 		Container: c.Name, ExitCode: c.State.ExitCode, MemoryLimitBytes: c.HostConfig.Memory, FinishedAt: c.State.FinishedAt,
