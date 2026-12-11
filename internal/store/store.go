@@ -91,6 +91,7 @@ type Record struct {
 	Status              string               `json:"status,omitempty"`
 	Commit              string               `json:"commit,omitempty"`
 	Log                 string               `json:"log,omitempty"`
+	LogStart            int                  `json:"log_start,omitempty"`
 	Image               string               `json:"image,omitempty"`
 	Container           string               `json:"container,omitempty"`
 	RemoteRuntime       string               `json:"remote_runtime,omitempty"`

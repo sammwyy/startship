@@ -221,6 +221,29 @@ func TestLive(t *testing.T) {
 	if m := read(); m["type"] != "log" || m["data"] != "next" {
 		t.Fatalf("duplicated snapshot log: %v", m)
 	}
+	c.SetReadLimit(4 * deploymentLogBytes)
+	noisy := strings.Repeat("é", deploymentLogBytes/2+1)
+	if _, err = logger.Write([]byte(noisy)); err != nil {
+		t.Fatal(err)
+	}
+	tail := noisy[len(noisy)-deploymentLogBytes*3/4:]
+	if m := read(); m["type"] != "log" || m["reset"] != true || m["data"] != tail {
+		t.Fatal("live subscriber did not get the retained tail")
+	}
+	send(map[string]any{"type": "subscribe", "id": "l", "topic": "release_log", "release_id": release.ID})
+	if m := read(); m["type"] != "snapshot" || m["data"].(map[string]any)["log"] != tail {
+		t.Fatal("reconnected subscriber did not get the retained tail")
+	}
+	record, err := a.store.Get(release.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := record.LogStart + len(tail)
+	a.live.publish(liveEvent{id: release.ID, text: tail, end: end, reset: true})
+	a.live.publish(liveEvent{id: release.ID, text: tail[len(tail)-2:] + "carry on", end: end + len("carry on")})
+	if m := read(); m["type"] != "log" || m["reset"] != false || m["data"] != "carry on" {
+		t.Fatalf("incorrect offset after truncation: %v", m)
+	}
 	send(map[string]any{"type": "unsubscribe", "id": "l"})
 	send(map[string]any{"type": "unsubscribe", "id": "p"})
 	send(map[string]any{"type": "subscribe", "id": "barrier", "topic": "unknown"})
@@ -371,6 +394,9 @@ func TestLiveLogOffsets(t *testing.T) {
 		if _, err := l.Write([]byte(text)); err != nil {
 			t.Fatal(err)
 		}
+		if err := l.flush(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, want := range []liveEvent{{id: "r", text: "[REDACTED]", end: 10}, {id: "group", text: "[REDACTED]", end: 10}, {id: "r", text: "next", end: 14}, {id: "group", text: "next", end: 14}} {
 		got := <-c.events
@@ -379,7 +405,10 @@ func TestLiveLogOffsets(t *testing.T) {
 		}
 	}
 	l.id = "missing"
-	if _, err := l.Write([]byte("not saved")); err == nil {
+	if _, err := l.Write([]byte("not saved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.flush(); err == nil {
 		t.Fatal("expected missing record error")
 	}
 	if len(c.events) != 0 {

@@ -639,7 +639,7 @@ func (a *Server) restoreProjectIntents() error {
 			if release.ID != "" {
 				now := time.Now().UTC()
 				release.Status, release.Finished = "failed", &now
-				release.Log += "\nProject deployment interrupted by restart or a missing container\n"
+				appendDeploymentLog(&release, "\nProject deployment interrupted by restart or a missing container\n")
 				if err := tx.Save(release); err != nil {
 					return err
 				}
@@ -664,7 +664,7 @@ func (a *Server) updateProjectRuntime(id, ip, health string) error {
 		}
 		if health == "missing" {
 			d.Status = "failed"
-			d.Log += "container unavailable after restart\n"
+			appendDeploymentLog(&d, "container unavailable after restart\n")
 		} else {
 			d.IP = ip
 		}

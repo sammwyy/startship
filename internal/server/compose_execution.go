@@ -43,6 +43,7 @@ func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	out := &logWriter{a: a, id: job.ID, secret: job.GitToken}
+	defer out.flush()
 	err := a.executeComposeProject(ctx, job, intent, out)
 	if err != nil {
 		code := "compose_failed"

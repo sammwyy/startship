@@ -43,6 +43,7 @@ func (a *Server) preferredDeploymentNode(intent store.Deployment) (string, error
 
 func (a *Server) buildRemoteProject(job Record, intent store.Deployment, nodeID string) {
 	logger := &logWriter{a: a, id: job.ID, secret: job.GitToken}
+	defer logger.flush()
 	if err := a.executeRemoteProject(job, intent, nodeID, logger); err != nil {
 		fmt.Fprintf(logger, "Agent deployment failed: %v\nPrevious deployment remains active.\n", err)
 		_ = a.failProjectIntent(job, "agent_deployment_failed")
@@ -190,8 +191,12 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 		if err := enqueueNodeCommand(tx, node, placement, command); err != nil {
 			return err
 		}
-		job.Commit, job.ContainerReleases, job.Status = commit, []string{revision.ID}, "starting"
-		if err := tx.Save(job); err != nil {
+		current, err := tx.Get(job.ID)
+		if err != nil {
+			return err
+		}
+		current.Commit, current.ContainerReleases, current.Status = commit, []string{revision.ID}, "starting"
+		if err := tx.Save(current); err != nil {
 			return err
 		}
 		return tx.SetDeploymentState(job.ID, []string{"building"}, "starting", "")
