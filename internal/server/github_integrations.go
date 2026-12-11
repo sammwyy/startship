@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sammwyy/startship/internal/detect"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -955,7 +956,7 @@ func (a *Server) projectSourceAPI(w http.ResponseWriter, r *http.Request, p []st
 		case project.SourceArchiveID != "":
 			v["kind"], v["archive"] = "archive", project.SourceArchive
 		case project.GitURL != "":
-			v["kind"], v["git_url"] = "git", project.GitURL
+			v["kind"], v["git_url"] = "git", detect.ScrubGitURL(project.GitURL)
 		}
 		reply(w, 200, v)
 	case "PUT":

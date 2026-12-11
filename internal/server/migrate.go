@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/catalog"
+	"github.com/sammwyy/startship/internal/detect"
 	"github.com/sammwyy/startship/internal/migrate"
 	"github.com/sammwyy/startship/internal/routing"
 	"github.com/sammwyy/startship/internal/store"
@@ -679,7 +680,7 @@ func (a *Server) migrateSingleProject(
 		Parent:        wsID,
 		WorkspaceID:   wsID,
 		Name:          pp.targetName,
-		GitURL:        pp.source.GitURL,
+		GitURL:        detect.ScrubGitURL(pp.source.GitURL),
 		GitToken:      pp.source.GitToken,
 		Branch:        branch,
 		RootDir:       pp.source.RootDir,

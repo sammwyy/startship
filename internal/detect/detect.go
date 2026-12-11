@@ -182,8 +182,52 @@ func ValidateGit(raw string) error {
 		return fmt.Errorf("git URL must use https://, ssh:// or file://")
 	}
 	switch u.Scheme {
-	case "https", "http", "ssh", "file":
+	case "https", "http", "file":
+		if u.User != nil {
+			return fmt.Errorf("git URL must not contain embedded credentials; configure a Git token instead")
+		}
+		return nil
+	case "ssh":
+		if u.User != nil && u.User.String() != "git" {
+			return fmt.Errorf("git URL must not contain embedded credentials")
+		}
 		return nil
 	}
 	return fmt.Errorf("unsupported git URL scheme")
+}
+
+// ScrubGitURL removes embedded URL userinfo (credentials) from a Git URL.
+// For ssh:// URLs, the standard passwordless "git@" transport user is preserved.
+// If raw cannot be parsed as a URL, any userinfo-like authority prefix before "@" is stripped.
+func ScrubGitURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	trimmed := strings.TrimSpace(raw)
+	if u, err := url.Parse(trimmed); err == nil && u.Scheme != "" {
+		if u.User != nil && !(u.Scheme == "ssh" && u.User.String() == "git") {
+			u.User = nil
+			return u.String()
+		}
+		return raw
+	}
+	schemeEnd := strings.Index(trimmed, "://")
+	if schemeEnd < 0 {
+		return raw
+	}
+	scheme := trimmed[:schemeEnd]
+	rest := trimmed[schemeEnd+3:]
+	authEnd := strings.IndexAny(rest, "/?#")
+	if authEnd < 0 {
+		authEnd = len(rest)
+	}
+	authority := rest[:authEnd]
+	at := strings.LastIndex(authority, "@")
+	if at < 0 {
+		return raw
+	}
+	if strings.EqualFold(scheme, "ssh") && authority[:at] == "git" {
+		return raw
+	}
+	return trimmed[:schemeEnd+3] + authority[at+1:] + rest[authEnd:]
 }

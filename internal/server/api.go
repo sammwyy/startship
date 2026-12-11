@@ -106,6 +106,7 @@ type apiRecord struct {
 func publicRecord(v Record) apiRecord {
 	hasToken := v.GitToken != ""
 	v.GitToken = ""
+	v.GitURL = detect.ScrubGitURL(v.GitURL)
 	v.SourceArchiveID = ""
 	v.BuildEnv = nil
 	v.EnvironmentSecrets, v.EnvironmentBindings = nil, nil
@@ -708,7 +709,7 @@ func (a *Server) api() http.Handler {
 			}
 			workspace, project := x.scope(old)
 			a.auditRecord(r.Context(), uid, p[3], old, workspace, project)
-			reply(w, 202, d)
+			reply(w, 202, publicRecord(d))
 			return
 		}
 		if r.Method == "GET" {
