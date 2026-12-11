@@ -522,7 +522,28 @@ func cleanName(name string) (string, error) {
 	return name, nil
 }
 
-var projectFieldPermissions = map[string]string{"env": "project.environment", "git_url": "project.source", "git_token": "project.source", "github": "project.source", "branch": "project.source", "source_archive": "project.source", "sleep_after": "project.settings", "previews": "project.settings", "auto_deploy": "environments.manage"}
+var projectFieldPermissions = map[string]string{
+	"auto_deploy":       "environments.manage",
+	"branch":            "project.source",
+	"build_type":        "project.settings",
+	"env":               "project.environment",
+	"git_token":         "project.source",
+	"git_url":           "project.source",
+	"github":            "project.source",
+	"name":              "project.settings",
+	"pipeline":          "project.settings",
+	"port":              "project.settings",
+	"preview_namespace": "project.settings",
+	"previews":          "project.settings",
+	"root_dir":          "project.settings",
+	"sleep_after":       "project.settings",
+	"sleeping":          "project.settings", // Accepted for compatibility; the API preserves the stored value.
+	"source_archive":    "project.source",   // Added by the multipart upload path, not writable in JSON.
+	"test_command":      "project.settings",
+	"uptime_monitoring": "project.settings",
+	"webhook_filters":   "project.settings",
+	"workspace_id":      "project.settings",
+}
 
 // canUpdate maps the fields a PATCH touches to the permissions that guard them.
 func (x *access) canUpdate(r Record, fields map[string]json.RawMessage) bool {
@@ -536,10 +557,7 @@ func (x *access) canUpdate(r Record, fields map[string]json.RawMessage) bool {
 	}
 	for field := range fields {
 		perm := projectFieldPermissions[field]
-		if perm == "" {
-			perm = "project.settings"
-		}
-		if !x.can(r, perm) || r.Kind == "projects" && !x.productionAllows(r, perm) {
+		if perm == "" || !x.can(r, perm) || r.Kind == "projects" && !x.productionAllows(r, perm) {
 			return false
 		}
 	}
