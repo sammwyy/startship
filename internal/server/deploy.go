@@ -15,20 +15,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sammwyy/startship/internal/store"
 )
-
-type logWriter struct {
-	a      *Server
-	id     string
-	group  string
-	secret string
-	values map[string]string
-	mu     sync.Mutex
-}
 
 type commandTail struct{ text string }
 
@@ -38,33 +28,6 @@ func (t *commandTail) Write(b []byte) (int, error) {
 		t.text = t.text[len(t.text)-2048:]
 	}
 	return len(b), nil
-}
-
-func (l *logWriter) Write(b []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.a.live != nil {
-		l.a.live.logMu.Lock()
-		defer l.a.live.logMu.Unlock()
-	}
-	s := string(b)
-	if l.secret != "" {
-		s = strings.ReplaceAll(s, l.secret, "[REDACTED]")
-	}
-	s = redactRuntimeValues(s, l.values)
-	end := 0
-	appendLog := func(r *Record) { r.Log += s; end = len(r.Log) }
-	e := l.a.store.Update(l.id, appendLog)
-	if e == nil {
-		l.a.live.publish(liveEvent{id: l.id, text: s, end: end})
-	}
-	if e == nil && l.group != "" {
-		e = l.a.store.Update(l.group, appendLog)
-		if e == nil {
-			l.a.live.publish(liveEvent{id: l.group, text: s, end: end})
-		}
-	}
-	return len(b), e
 }
 
 func redactRuntimeValues(s string, values map[string]string) string {
@@ -126,26 +89,11 @@ func (a *Server) enqueueDeployment(app Record, d Record) (Record, error) {
 	if e := a.store.Save(d); e != nil {
 		return d, e
 	}
-	a.mu.Lock()
-	q := a.queues[app.ID]
-	if q == nil {
-		q = make(chan string, 100)
-		a.queues[app.ID] = q
-		go func() {
-			for id := range q {
-				a.build(app.ID, id)
-			}
-		}()
-	}
-	select {
-	case q <- d.ID:
-		a.mu.Unlock()
+	if a.queueDeployment(app.ID, d.ID, func(id string) { a.build(app.ID, id) }) {
 		return d, nil
-	default:
-		a.mu.Unlock()
-		a.store.Update(d.ID, func(r *Record) { r.Status = "failed"; r.Log = "deployment queue full" })
-		return d, fmt.Errorf("deployment queue full")
 	}
+	a.store.Update(d.ID, func(r *Record) { r.Status = "failed"; r.Log = "deployment queue full" })
+	return d, fmt.Errorf("deployment queue full")
 }
 func checkoutRoot(dir, rootDir string) (string, error) {
 	checkout, err := filepath.EvalSymlinks(dir)
@@ -201,6 +149,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 		return err
 	}
 	logger := &logWriter{a: a, id: id, group: d.ReleaseID, secret: app.GitToken}
+	defer logger.flush()
 	defer func() {
 		if e != nil {
 			a.store.Update(id, func(r *Record) { r.Status = "failed"; now := time.Now(); r.Finished = &now })
@@ -826,7 +775,10 @@ func (a *Server) restore() {
 				}
 			}
 		case "queued", "building", "testing", "starting", "ready":
-			a.store.Update(d.ID, func(r *Record) { r.Status = "failed"; r.Log += "daemon restarted during deployment\n" })
+			a.store.Update(d.ID, func(r *Record) {
+				r.Status = "failed"
+				appendDeploymentLog(r, "daemon restarted during deployment\n")
+			})
 			command("", nil, "docker", "rm", "-f", "startship-"+d.AppID+"-"+d.ID, "startship-test-"+d.ID, "startship-artifact-"+d.ID)
 		}
 	}
@@ -843,7 +795,7 @@ func (a *Server) restore() {
 		if interrupted {
 			a.store.Update(release.ID, func(r *Record) {
 				r.Status = "failed"
-				r.Log += "\nProject deployment interrupted by restart or a missing container\n"
+				appendDeploymentLog(r, "\nProject deployment interrupted by restart or a missing container\n")
 				now := time.Now().UTC()
 				r.Finished = &now
 			})

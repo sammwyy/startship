@@ -257,28 +257,14 @@ func (a *Server) enqueueProjectWith(ctx context.Context, p Record, next Record, 
 }
 
 func (a *Server) queueProject(next Record) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	key := "project:" + next.ProjectID
 	if next.EnvironmentID != "" {
 		key += ":" + next.EnvironmentID
 	}
-	q := a.queues[key]
-	if q == nil {
-		q = make(chan string, 100)
-		a.queues[key] = q
-		go func() {
-			for id := range q {
-				a.buildProject(id)
-			}
-		}()
-	}
-	select {
-	case q <- next.ID:
+	if a.queueDeployment(key, next.ID, a.buildProject) {
 		return nil
-	default:
-		return fmt.Errorf("project deployment queue full")
 	}
+	return fmt.Errorf("project deployment queue full")
 }
 
 func (a *Server) buildProject(id string) {
@@ -293,7 +279,9 @@ func (a *Server) buildProject(id string) {
 	defer a.releaseProjectLock(intent)
 	if intent.State == "running" {
 		if artifact, err := a.loadDeploymentArtifact(intent); err == nil {
-			a.runPostHooks(context.Background(), job, intent, artifact.Manifest.Outputs, &logWriter{a: a, id: id})
+			logger := &logWriter{a: a, id: id}
+			defer logger.flush()
+			a.runPostHooks(context.Background(), job, intent, artifact.Manifest.Outputs, logger)
 		}
 		return
 	}
@@ -317,6 +305,7 @@ func (a *Server) buildProject(id string) {
 	p := job
 	p.ID, p.Kind = job.ProjectID, "projects"
 	logger := &logWriter{a: a, id: id, secret: job.GitToken}
+	defer logger.flush()
 	var containers []Record
 	var revisions []string
 	var project Record
@@ -482,6 +471,7 @@ func (a *Server) buildProject(id string) {
 		containers = append(containers, c)
 		a.store.Update(id, func(r *Record) { r.ContainerReleases = append([]string(nil), revisions...) })
 		fmt.Fprintf(logger, "\n--- Container %s · %s · :%d ---\n", c.Name, c.BuildType, c.Port)
+		logger.flush()
 		if err = a.buildContainer(c, d.ID, checkout, commit, true); err != nil {
 			if errors.Is(err, errUnhealthy) {
 				code = "unhealthy"
@@ -531,6 +521,7 @@ func (a *Server) buildProject(id string) {
 		c.EnvironmentTarget, c.EnvironmentSecrets, c.EnvironmentBindings = job.EnvironmentTarget, job.EnvironmentSecrets, job.EnvironmentBindings
 		c.Pipeline, c.Port = d.Pipeline, d.Port
 		out := &logWriter{a: a, id: id, group: job.ID}
+		defer out.flush()
 		if d.StaticDir != "" {
 			err = a.activate(c, id)
 		} else {
@@ -554,6 +545,7 @@ func (a *Server) buildProject(id string) {
 		} else {
 			fmt.Fprintln(out, "Container healthy; ready for project activation")
 		}
+		out.flush()
 	}
 	if err = a.store.Tx(func(tx *store.Tx) error {
 		return setProjectIntent(tx, id, []string{"starting"}, "activating", "")

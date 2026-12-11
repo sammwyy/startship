@@ -26,6 +26,7 @@ type liveEvent struct {
 	subscription      *liveSub
 	active            string
 	end               int
+	reset             bool
 }
 type liveHub struct {
 	mu      sync.Mutex
@@ -781,7 +782,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				continue
 			}
 			s := &req
-			s.logEnd = len(record.Log)
+			s.logEnd = record.LogStart + len(record.Log)
 			if run, ok := data.(CronRun); ok {
 				s.logEnd = len(run.Log)
 			}
@@ -830,13 +831,13 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					}
 					text := event.text
 					if isReleaseLog || isCronLog {
-						if overlap := s.logEnd - (event.end - len(text)); overlap > 0 {
+						if overlap := s.logEnd - (event.end - len(text)); !event.reset && overlap > 0 {
 							text = text[overlap:]
 						}
 						s.logEnd = event.end
 					}
 					m := s.message("log")
-					m["data"], m["reset"] = text, false
+					m["data"], m["reset"] = text, event.reset
 					if !send(m) {
 						return
 					}

@@ -110,6 +110,7 @@ func publicRecord(v Record) apiRecord {
 	v.BuildEnv = nil
 	v.EnvironmentSecrets, v.EnvironmentBindings = nil, nil
 	v.EnvironmentTarget = ""
+	v.LogStart = 0
 	if v.Kind != "projects" && v.Kind != "apps" {
 		v.Env = nil
 	}
