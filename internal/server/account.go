@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/mail"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,10 +17,12 @@ import (
 )
 
 const (
-	accessCookie  = "startship_session"
-	refreshCookie = "startship_refresh"
-	accessTTL     = 5 * time.Minute
-	sessionTTL    = 7 * 24 * time.Hour
+	accessCookie   = "startship_session"
+	refreshCookie  = "startship_refresh"
+	accessTTL      = 5 * time.Minute
+	sessionTTL     = 7 * 24 * time.Hour
+	dummyLoginHash = "$2a$10$XajjQvNhvvRt5GSeFk1xFeyqRrsxkhBkUiQeg0dt.wU1qD4aFDcga"
+	invalidLogin   = "invalid username or password"
 )
 
 type sessionIdentity struct {
@@ -88,16 +91,51 @@ func trimMetadata(s string, size int) string {
 	return strings.ToValidUTF8(s[:min(size, len(s))], "")
 }
 
+func loginPasswordMatches(hash, password string, compare func([]byte, []byte) error) bool {
+	validPassword := len(password) <= 72
+	if !validPassword {
+		password = ""
+	}
+	if hash != "" {
+		err := compare([]byte(hash), []byte(password))
+		if err == nil || errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+			return err == nil && validPassword
+		}
+	}
+	_ = compare([]byte(dummyLoginHash), []byte(password))
+	return false
+}
+
+func (a *Server) verifyLogin(ctx context.Context, username, password string) (uid, hash string) {
+	defer a.loginLimits.done()
+	err := a.store.DB.QueryRowContext(ctx, "SELECT id,password FROM users WHERE username=?", username).Scan(&uid, &hash)
+	if err != nil {
+		hash = ""
+	}
+	if !loginPasswordMatches(hash, password, bcrypt.CompareHashAndPassword) {
+		return "", ""
+	}
+	return uid, hash
+}
+
 func (a *Server) login(w http.ResponseWriter, r *http.Request) {
 	var v struct{ Username, Password string }
 	if decode(w, r, &v) != nil {
 		fail(w, 400, "invalid JSON")
 		return
 	}
-	var uid, hash string
-	err := a.store.DB.QueryRow("SELECT id,password FROM users WHERE username=?", strings.TrimSpace(v.Username)).Scan(&uid, &hash)
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(v.Password)) != nil {
-		fail(w, 401, "invalid username or password")
+	username := strings.TrimSpace(v.Username)
+	if len(username) > 100 {
+		username = ""
+	}
+	if wait := a.loginLimits.begin(username, loginPeer(r.RemoteAddr)); wait > 0 {
+		w.Header().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
+		fail(w, http.StatusTooManyRequests, "too many login attempts")
+		return
+	}
+	uid, hash := a.verifyLogin(r.Context(), username, v.Password)
+	if uid == "" {
+		fail(w, http.StatusUnauthorized, invalidLogin)
 		return
 	}
 	a.store.Lock()
@@ -119,7 +157,7 @@ func (a *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		fail(w, 401, "credentials changed; sign in again")
+		fail(w, http.StatusUnauthorized, invalidLogin)
 		return
 	}
 	token, tokenExpiry, err := issueAccess(tx, sid, now, expires)
@@ -399,6 +437,9 @@ func (a *Server) updateAccount(w http.ResponseWriter, r *http.Request, s session
 	if err != nil || tx.Commit() != nil {
 		fail(w, 500, "account update failed")
 		return
+	}
+	if v.NewPassword != nil {
+		a.loginLimits.clearAccount(profile.Username)
 	}
 	if len(changed) != 0 {
 		a.audit(r.Context(), s.userID, "account.update", "Account settings", scopeAccount, s.userID, map[string]any{"changed": changed})
