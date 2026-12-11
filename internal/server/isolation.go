@@ -43,10 +43,14 @@ func appRunArgs(app Record, network string, test bool) []string {
 	if app.EnvironmentLimits.CPUs != 0 {
 		cpus = strconv.FormatFloat(app.EnvironmentLimits.CPUs, 'f', -1, 64)
 	}
+	pids := limitEnv("STARTSHIP_APP_PIDS", "512")
+	if app.EnvironmentLimits.PidsLimit != 0 {
+		pids = strconv.Itoa(app.EnvironmentLimits.PidsLimit)
+	}
 	args := []string{"run", "--network", network, "--network-alias", appAlias(app.Name),
 		"--memory", memory,
 		"--cpus", cpus,
-		"--pids-limit", limitEnv("STARTSHIP_APP_PIDS", "512"),
+		"--pids-limit", pids,
 		"--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "SETUID",
 		"--cap-add", "SETGID", "--cap-add", "NET_BIND_SERVICE",
 		"--security-opt", "no-new-privileges", "--no-healthcheck", "-e", fmt.Sprintf("PORT=%d", app.Port)}

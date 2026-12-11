@@ -374,6 +374,23 @@ export interface GitHubAppSettings {
   permissions: string[];
   events: string[];
 }
+export interface EnvironmentLimits {
+  memory_mb?: number;
+  cpus?: number;
+  pids_limit?: number;
+}
+export interface OOMEvent {
+  id: number;
+  project_id: string;
+  environment_id?: string;
+  app_id: string;
+  deployment_id?: string;
+  container: string;
+  exit_code: number;
+  memory_limit_bytes: number;
+  finished_at: string;
+  detected_at: number;
+}
 export interface Container {
   environment_id?: string;
   pipeline?: Pipeline;
@@ -456,7 +473,7 @@ export interface DeploymentEnvironment {
   auto_deploy: boolean;
   state: "enabled" | "disabled";
   version: number;
-  limits: { memory_mb?: number; cpus?: number };
+  limits: EnvironmentLimits;
   maintenance?: EnvironmentMaintenance;
 }
 export interface ProjectStrategy {
@@ -679,6 +696,9 @@ export interface Traffic {
     cpu_percent: number;
     memory_bytes: number;
     limit_bytes: number;
+    pids?: number;
+    app_id?: string;
+    environment_id?: string;
   }[];
   resource_status: string;
   sampled_at: string;

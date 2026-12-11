@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -61,9 +60,8 @@ func (p environmentPatch) apply(e *store.Environment) error {
 	}
 	if p.Limits != nil {
 		l := *p.Limits
-		if l.MemoryMB < 0 || l.MemoryMB > 1048576 || l.MemoryMB > 0 && l.MemoryMB < 6 ||
-			l.CPUs < 0 || l.CPUs > 1024 || math.IsNaN(l.CPUs) {
-			return fmt.Errorf("invalid environment resource limits")
+		if err := validateEnvironmentLimits(l); err != nil {
+			return err
 		}
 		body, err := json.Marshal(l)
 		if err != nil {

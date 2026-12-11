@@ -54,6 +54,44 @@ func TestOpenAddsCanaryTableToExistingDatabase(t *testing.T) {
 	}
 }
 
+func TestOpenAddsOOMEventsToExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "startship.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := Record{ID: "existing-project", Kind: "projects", Name: "Existing project"}
+	if err := s.Save(project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("DROP TABLE container_oom_events"); err != nil {
+		t.Fatal(err)
+	}
+	s.DB.Close()
+	if s, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer s.DB.Close()
+	event := OOMEvent{ProjectID: project.ID, AppID: "app", Container: "c", ExitCode: 137, FinishedAt: "2026-12-10T05:00:00Z", DetectedAt: 1}
+	for i, want := range []bool{true, false} {
+		if inserted, err := s.RecordOOMEvent(event); err != nil || inserted != want {
+			t.Fatalf("insert %d: %v, %v", i, inserted, err)
+		}
+	}
+	if inserted, err := s.RecordOOMEvent(OOMEvent{ProjectID: "missing", AppID: "app", Container: "c", FinishedAt: "x"}); err != nil || inserted {
+		t.Fatalf("event for missing project: %v, %v", inserted, err)
+	}
+	if events, err := s.OOMEvents(project.ID, 10); err != nil || len(events) != 1 || events[0].EnvironmentID != "" {
+		t.Fatalf("events = %+v, %v", events, err)
+	}
+	if err := s.Delete(project); err != nil {
+		t.Fatal(err)
+	}
+	if events, err := s.OOMEvents(project.ID, 10); err != nil || len(events) != 0 {
+		t.Fatalf("events after project delete = %+v, %v", events, err)
+	}
+}
+
 func TestOpenRejectsIncompatiblePopulatedSchema(t *testing.T) {
 	for _, old := range []string{"", "old"} {
 		t.Run(old, func(t *testing.T) {

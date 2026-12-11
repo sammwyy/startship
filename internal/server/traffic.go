@@ -45,6 +45,11 @@ type containerUsage struct {
 	CPU    float64 `json:"cpu_percent"`
 	Memory float64 `json:"memory_bytes"`
 	Limit  float64 `json:"limit_bytes"`
+	PIDs   int     `json:"pids"`
+	// AppID and EnvironmentID let the Containers view pair a sample with its
+	// container when two environments run apps with the same name.
+	AppID         string `json:"app_id,omitempty"`
+	EnvironmentID string `json:"environment_id,omitempty"`
 }
 
 type projectMetrics struct {
@@ -223,7 +228,7 @@ func memoryBytes(s string) (float64, error) {
 	return n * unit, nil
 }
 
-type dockerUsage struct{ Name, CPUPerc, MemUsage string }
+type dockerUsage struct{ Name, CPUPerc, MemUsage, PIDs string }
 
 func parseContainerUsage(line []byte) (string, containerUsage, error) {
 	var d dockerUsage
@@ -243,7 +248,8 @@ func parseContainerUsage(line []byte) (string, containerUsage, error) {
 	if e1 != nil || e2 != nil {
 		return "", containerUsage{}, fmt.Errorf("invalid memory sample")
 	}
-	return d.Name, containerUsage{CPU: cpu, Memory: used, Limit: limit}, nil
+	pids, _ := strconv.Atoi(strings.TrimSpace(d.PIDs))
+	return d.Name, containerUsage{CPU: cpu, Memory: used, Limit: limit, PIDs: max(pids, 0)}, nil
 }
 
 func (a *Server) sampleTrafficResources(ctx context.Context) {
@@ -262,7 +268,7 @@ func (a *Server) sampleTrafficResources(ctx context.Context) {
 func (a *Server) collectTrafficResources(ctx context.Context) {
 	projects := a.store.List("projects", "")
 	apps := a.store.List("apps", "")
-	type activeContainer struct{ project, name, container, environment string }
+	type activeContainer struct{ project, app, name, container, environment string }
 	active := []activeContainer{}
 	args := []string{"stats", "--no-stream", "--format", "{{json .}}"}
 	for _, app := range apps {
@@ -272,7 +278,7 @@ func (a *Server) collectTrafficResources(ctx context.Context) {
 			if d.PreviewID != "" {
 				environment = d.PreviewID
 			}
-			active = append(active, activeContainer{app.ProjectID, app.Name, d.Container, environment})
+			active = append(active, activeContainer{app.ProjectID, app.ID, app.Name, d.Container, environment})
 			args = append(args, d.Container)
 		}
 	}
@@ -342,7 +348,7 @@ func (a *Server) collectTrafficResources(ctx context.Context) {
 			}
 			count++
 			if sample, ok := samples[c.container]; ok {
-				sample.Name = c.name
+				sample.Name, sample.AppID, sample.EnvironmentID = c.name, c.app, c.environment
 				p.Containers = append(p.Containers, sample)
 				cpu += sample.CPU
 				memory += sample.Memory

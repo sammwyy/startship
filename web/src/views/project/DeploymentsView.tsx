@@ -12,6 +12,7 @@ import { Icon } from "../../components/Icon";
 import { HookRuns, Promotion } from "./DeploymentLifecycle";
 import { CanaryRollout, type CanaryStatus } from "./CanaryRollout";
 import { useLiveFeed } from "../../providers/LiveProvider";
+import { useOOMEvents } from "./ResourceLimits";
 
 export function DeploymentsView() {
   const { project, releases, refresh, environment, environments } =
@@ -20,6 +21,7 @@ export function DeploymentsView() {
     ui = useUI();
   const [params, setParams] = useSearchParams();
   const [pending, setPending] = useState(false);
+  const oom = useOOMEvents(project.id);
   const canary = useLiveFeed<CanaryStatus>(
     environment?.kind === "persistent"
       ? {
@@ -159,6 +161,11 @@ export function DeploymentsView() {
                     <span className="badge">Preview · {r.branch}</span>
                   )}
                   <time>{new Date(r.created).toLocaleString()}</time>
+                  {oom.some(
+                    (e) =>
+                      e.deployment_id &&
+                      r.container_releases?.includes(e.deployment_id),
+                  ) && <span className="badge failed">Out of memory</span>}
                   <span>
                     {r.container_releases?.length || 0} container
                     {r.container_releases?.length === 1 ? "" : "s"}

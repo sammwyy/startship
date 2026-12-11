@@ -431,6 +431,20 @@ CREATE TABLE IF NOT EXISTS log_chunks (
   PRIMARY KEY(stream_id,sequence)
 );
 CREATE INDEX IF NOT EXISTS log_expiry ON log_chunks(last_at_ms,stream_id);
+CREATE TABLE IF NOT EXISTS container_oom_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  environment_id TEXT, app_id TEXT NOT NULL, deployment_id TEXT, container TEXT NOT NULL,
+  exit_code INTEGER NOT NULL, memory_limit_bytes INTEGER NOT NULL DEFAULT 0,
+  finished_at TEXT NOT NULL, detected_at INTEGER NOT NULL,
+  UNIQUE(container,finished_at)
+);
+CREATE INDEX IF NOT EXISTS container_oom_project ON container_oom_events(project_id,detected_at DESC);
+CREATE TRIGGER IF NOT EXISTS container_oom_prune AFTER INSERT ON container_oom_events BEGIN
+    DELETE FROM container_oom_events WHERE project_id=NEW.project_id AND id < (
+        SELECT id FROM container_oom_events WHERE project_id=NEW.project_id ORDER BY id DESC LIMIT 1 OFFSET 199
+    );
+END;
 CREATE TRIGGER IF NOT EXISTS observability_workspace_delete AFTER DELETE ON records WHEN OLD.kind='workspaces'
 BEGIN
   DELETE FROM observability_policies WHERE scope_kind='workspace' AND scope_id=OLD.id;

@@ -28,10 +28,6 @@ export function EnvironmentTargetForm({
           source_ref: text(form, "source_ref"),
           auto_deploy: ref !== "tag" && form.has("auto"),
           state: form.has("enabled") ? "enabled" : "disabled",
-          limits: {
-            memory_mb: Number(text(form, "memory")),
-            cpus: Number(text(form, "cpus")),
-          },
         })
       }
     >
@@ -78,23 +74,6 @@ export function EnvironmentTargetForm({
         />{" "}
         Accept new deployments
       </label>
-      <Field
-        name="memory"
-        label="Memory limit per container (MiB)"
-        type="number"
-        min="0"
-        defaultValue={environment?.limits.memory_mb}
-        placeholder="Default"
-      />
-      <Field
-        name="cpus"
-        label="CPU limit per container"
-        type="number"
-        min="0"
-        step="0.01"
-        defaultValue={environment?.limits.cpus}
-        placeholder="Default"
-      />
       <div className="deployment-actions">
         {onArchive && (
           <button type="button" onClick={onArchive}>

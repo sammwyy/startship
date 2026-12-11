@@ -31,6 +31,7 @@ import (
 )
 
 type Server struct {
+	oom                  oomGuard
 	buildBotMu           sync.Mutex
 	buildBotSlots        chan struct{}
 	buildBotQueue        int

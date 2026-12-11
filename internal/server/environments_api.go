@@ -160,6 +160,10 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 		a.environmentRequestsAPI(w, r, x, project, path)
 		return
 	}
+	if len(path) == 2 && path[1] == "limits" {
+		a.environmentLimitsAPI(w, r, x, project, path[0])
+		return
+	}
 	if len(path) == 2 && path[1] == "maintenance" {
 		a.environmentMaintenanceAPI(w, r, x, project, path[0])
 		return

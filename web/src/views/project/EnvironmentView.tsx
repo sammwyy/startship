@@ -9,9 +9,11 @@ import { EnvironmentPermissions } from "./EnvironmentPermissions";
 import { EnvironmentSettings } from "./EnvironmentSettings";
 import { EnvironmentTargetForm } from "./EnvironmentTargetForm";
 import { EnvironmentVariables } from "./EnvironmentVariables";
+import { EnvironmentResources } from "./ResourceLimits";
 
 const labels = {
   settings: "Settings",
+  resources: "Resources",
   variables: "Variables",
   permissions: "Permissions",
 };
@@ -26,7 +28,7 @@ export function EnvironmentView() {
   const [selected, selectTab] = useState<Tab>("settings");
   const id = useId();
   const base = `projects/${project.id}/environments`;
-  const tabs: Tab[] = ["settings"];
+  const tabs: Tab[] = ["settings", "resources"];
   if (
     can("project.environment", project) ||
     can("environment.secrets.manage", project)
@@ -126,6 +128,16 @@ export function EnvironmentView() {
                       environment={environment}
                       onSave={changed}
                     />
+                  ) : value === "resources" ? (
+                    tab === "resources" && (
+                      <EnvironmentResources
+                        path={path}
+                        projectId={project.id}
+                        environmentId={environment.id}
+                        editable={manage}
+                        onSave={changed}
+                      />
+                    )
                   ) : value === "variables" ? (
                     <EnvironmentVariables
                       path={path}

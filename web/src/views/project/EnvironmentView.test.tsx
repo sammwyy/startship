@@ -114,6 +114,8 @@ it("separates settings from variables and keeps an unsaved variables draft when 
 
   settings.focus();
   await userEvent.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Resources" })).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
   expect(variables).toHaveFocus();
   expect(variables).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("heading", { name: "Target settings" })).toBeNull();

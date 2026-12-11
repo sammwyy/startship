@@ -258,8 +258,9 @@ func (tx *Tx) UpdateEnvironment(e Environment) error {
 }
 
 type EnvironmentLimits struct {
-	MemoryMB int     `json:"memory_mb,omitempty"`
-	CPUs     float64 `json:"cpus,omitempty"`
+	MemoryMB  int     `json:"memory_mb,omitempty"`
+	CPUs      float64 `json:"cpus,omitempty"`
+	PidsLimit int     `json:"pids_limit,omitempty"`
 }
 
 type EnvironmentBinding struct {

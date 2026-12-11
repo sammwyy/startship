@@ -380,6 +380,9 @@ const usage = `startship [--json] COMMAND
                  [--retry-after SECONDS] [--eta TEXT] [--bypass-cidr CIDR,...] [--bypass-token TOKEN]
                  [--pause-cron|--no-pause-cron] [--stop-containers|--no-stop-containers]
   maintenance off PROJECT [--environment NAME|ID]
+  limits get PROJECT [--environment NAME|ID]
+  limits set PROJECT [--environment NAME|ID] [--memory 512m|1g] [--cpus CORES] [--pids COUNT]
+  limits clear PROJECT [--environment NAME|ID] [--memory] [--cpus] [--pids]   no field clears all
   requests [list] PROJECT [--environment NAME|ID] [--method M] [--status 404|5xx] [--path TEXT]
                  [--limit N] [--follow]   in-memory, redacted request inspector
   requests show|curl|replay PROJECT REQUEST_ID [--environment NAME|ID]
@@ -557,6 +560,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "maintenance" {
 		return c.runMaintenance(a)
+	}
+	if cmd == "limits" {
+		return c.runLimits(a)
 	}
 	if cmd == "requests" {
 		return c.runRequests(a)

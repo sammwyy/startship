@@ -171,6 +171,9 @@ func composeActivationModel(path string, values map[string]string, joins []netJo
 		if limits.CPUs > 0 {
 			service["cpus"] = limits.CPUs
 		}
+		if limits.PidsLimit > 0 {
+			service["pids_limit"] = limits.PidsLimit
+		}
 		if len(joins) == 0 {
 			continue
 		}
