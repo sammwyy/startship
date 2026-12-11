@@ -92,6 +92,11 @@ volumes:
 	git("checkout", "-b", "staging")
 	git("commit", "--allow-empty", "-m", "Staging revision")
 	project := f.project
+	pPolicy := defaultPlatformPolicies()
+	pPolicy.GitSource.AllowLocal = true
+	if err := f.a.savePlatformPolicies(pPolicy); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.a.store.Update(project.ID, func(p *Record) { p.GitURL, p.Branch = "file://"+repo, "main" }); err != nil {
 		t.Fatal(err)
 	}
