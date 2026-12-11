@@ -38,7 +38,8 @@ func filePath(p string) (string, error) {
 }
 
 type fileTarget struct {
-	container, volume, workspace, project string
+	container, volume, workspace, project, environment string
+	projectContainer                                   bool
 }
 
 type fileDocker struct {

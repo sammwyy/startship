@@ -3,9 +3,52 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestContainerOperationsRespectEnvironmentPolicy(t *testing.T) {
+	f := newRBACFixture(t)
+	f.assign(t, f.alice, f.bobID, "administrator", scopeWorkspace, f.workspace.ID, 201)
+	base := "projects/" + f.project.ID + "/environments"
+	stage := decodeBody[environmentRead](t, accountRequest(t, f.h, "POST", base, `{"name":"Staging"}`, f.root, 200).Body.Bytes())
+	stageExec := terminalProjectPath(t, f, f.project, "staging-container")
+	prodExec := terminalProjectPath(t, f, f.project, "production-container")
+	if err := f.a.store.Update("staging-container", func(app *Record) { app.EnvironmentID = stage.ID }); err != nil {
+		t.Fatal(err)
+	}
+	stagedRuntime := terminalProjectPath(t, f, f.project, "staging-runtime")
+	if err := f.a.store.Update("staging-runtime-active", func(deployment *Record) { deployment.EnvironmentID = stage.ID }); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/api/"+stageExec, nil)
+	req.AddCookie(f.bob)
+	parts := strings.Split(req.URL.Path, "/")[1:]
+	target, ok := f.a.resolveTerminalTarget(parts)
+	identity := f.a.authenticate(req)
+	if !ok || !f.a.terminalAuthorized(req, parts, identity, target) {
+		t.Fatal("terminal should initially be authorized")
+	}
+	path := base + "/" + stage.ID + "/access"
+	policy := decodeBody[environmentAccessPolicy](t, accountRequest(t, f.h, "GET", path, "", f.root, 200).Body.Bytes())
+	accountRequest(t, f.h, "PUT", path, fmt.Sprintf(`{"version":%d,"denies":[{"subject_type":"user","subject_id":%q,"permission":"containers.exec"},{"subject_type":"user","subject_id":%q,"permission":"files.write"}]}`,
+		policy.Version, f.bobID, f.bobID), f.root, 200)
+	accountRequest(t, f.h, "GET", stageExec, "", f.bob, 403)
+	accountRequest(t, f.h, "GET", stagedRuntime, "", f.bob, 403)
+	accountRequest(t, f.h, "GET", prodExec, "", f.bob, 200)
+	if f.a.terminalAuthorized(req, parts, identity, target) {
+		t.Fatal("existing terminal should lose authorization")
+	}
+	accountRequest(t, f.h, "GET", "containers/staging-container/files/list?path=relative", "", f.bob, 400)
+	accountRequest(t, f.h, "PUT", "containers/staging-container/files/upload?path=relative", "", f.bob, 403)
+	accountRequest(t, f.h, "PUT", "containers/staging-runtime/files/upload?path=relative", "", f.bob, 403)
+	accountRequest(t, f.h, "PUT", "containers/production-container/files/upload?path=relative", "", f.bob, 400)
+
+	accountRequest(t, f.h, "PUT", path, fmt.Sprintf(`{"version":%d,"denies":[{"subject_type":"user","subject_id":%q,"permission":"project.view"}]}`,
+		policy.Version+1, f.bobID), f.root, 200)
+	accountRequest(t, f.h, "GET", "containers/staging-container/files/list?path=relative", "", f.bob, 403)
+}
 
 func TestEnvironmentAccessRestrictsInheritedRights(t *testing.T) {
 	f := newRBACFixture(t)
