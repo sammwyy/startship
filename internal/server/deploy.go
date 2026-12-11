@@ -76,9 +76,6 @@ func (a *Server) clone(app Record, dir string, out io.Writer) error {
 	}
 	return command("", out, "git", "clone", "--depth", "1", "--branch", app.Branch, "--", raw, dir)
 }
-func (a *Server) enqueue(app Record) (Record, error) {
-	return a.enqueueDeployment(app, Record{})
-}
 func (a *Server) enqueueDeployment(app Record, d Record) (Record, error) {
 	if d.RedeployOf == "" {
 		if _, e := a.projectSource(app); e != nil {

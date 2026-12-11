@@ -42,8 +42,6 @@ type restoreRun struct {
 	AwaitingConfirm bool            `json:"awaiting_confirmation"`
 }
 
-var restoreActiveStates = []string{"queued", "verifying", "restoring", "validating", "switching"}
-
 const restoreColumns = `id,workspace_id,backup_id,coalesce(target_id,''),target_snapshot,coalesce(scratch_volume_id,''),coalesce(old_volume_id,''),state,attempt,actor,error,coalesce(error_code,''),created_at,finished_at,confirmed_at`
 
 func scanRestore(row scanner) (restoreRun, error) {

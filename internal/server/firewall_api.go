@@ -33,8 +33,8 @@ func readFirewallJSON(r *http.Request, v any) error {
 	return nil
 }
 
-func (a *Server) firewallAPI(w http.ResponseWriter, r *http.Request, path []string, uid string, x *access) bool {
-	path = strings.Split(strings.Trim(r.URL.EscapedPath(), "/"), "/")
+func (a *Server) firewallAPI(w http.ResponseWriter, r *http.Request, uid string, x *access) bool {
+	path := strings.Split(strings.Trim(r.URL.EscapedPath(), "/"), "/")
 	for i, part := range path {
 		decoded, err := url.PathUnescape(part)
 		if err != nil {

@@ -564,9 +564,8 @@ func (a *Server) executeBackup(id string) {
 		err = permanentBackupError{"destination is disabled"}
 	}
 	var st backup.Store
-	var prefix string
 	if err == nil {
-		st, prefix, err = a.destinationStore(d)
+		st, _, err = a.destinationStore(d)
 	}
 	if err != nil {
 		a.failBackup(run, permanentBackupError{err.Error()})
@@ -591,7 +590,7 @@ func (a *Server) executeBackup(id string) {
 	defer cancel()
 	go a.renewLease(ctx, "backup_runs", id)
 	key := run.ObjectKey
-	prefix = keyPrefix(key)
+	prefix := keyPrefix(key)
 	if err := st.Abort(ctx, key); err != nil {
 		a.failBackup(run, err)
 		return
