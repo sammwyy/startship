@@ -181,6 +181,7 @@ func (c *cli) readLive(ctx context.Context, sub map[string]string, handle func(s
 		}
 		var msg struct {
 			Type, ID, Error string
+			Reset           bool
 			Data            json.RawMessage
 		}
 		if err := json.Unmarshal(b, &msg); err != nil {
@@ -192,7 +193,10 @@ func (c *cli) readLive(ctx context.Context, sub map[string]string, handle func(s
 		if msg.Type == "error" {
 			return fmt.Errorf("live subscription: %s", msg.Error)
 		}
-		if msg.Type == "snapshot" || msg.Type == "append" {
+		if msg.Type == "log" && msg.Reset {
+			msg.Type = "reset"
+		}
+		if msg.Type == "snapshot" || msg.Type == "append" || msg.Type == "log" || msg.Type == "reset" {
 			if err := handle(msg.Type, msg.Data); err != nil {
 				return err
 			}

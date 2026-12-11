@@ -28,7 +28,18 @@ vi.mock("../../layouts/ProjectLayout", () => ({
   }),
 }));
 vi.mock("../../components/ProjectHeading", () => ({
-  ProjectHeading: ({ title }: { title: string }) => <h1>{title}</h1>,
+  ProjectHeading: ({
+    title,
+    actions,
+  }: {
+    title: string;
+    actions?: React.ReactNode;
+  }) => (
+    <header>
+      <h1>{title}</h1>
+      {actions}
+    </header>
+  ),
 }));
 vi.mock("../../services/api", () => ({ request: state.request }));
 vi.mock("../../providers/UIProvider", () => ({
@@ -95,8 +106,9 @@ afterEach(() => {
 
 it("loads runtime logs by default, appends live output, and switches containers", async () => {
   const socket = openLogs();
-  const selector = screen.getByRole("combobox", { name: "Container" });
-  expect(selector).toHaveValue("web");
+  expect(screen.getByRole("button", { name: "Container" })).toHaveTextContent(
+    "Web",
+  );
   expect(
     screen.getAllByRole("option").map((option) => option.textContent),
   ).toEqual(["Web", "Worker"]);
@@ -114,11 +126,13 @@ it("loads runtime logs by default, appends live output, and switches containers"
     data: "Live runtime output\n",
   });
   await screen.findByText(/Live runtime output/);
-  expect(screen.getByLabelText("Project logs").textContent).toBe(
-    "HTTP runtime output\nLive runtime output\n",
-  );
+  expect(
+    [...screen.getByLabelText("Project logs").children].map(
+      (row) => row.textContent,
+    ),
+  ).toEqual(["HTTP runtime output", "Live runtime output"]);
 
-  fireEvent.change(selector, { target: { value: "worker" } });
+  fireEvent.click(screen.getByRole("option", { name: "Worker" }));
   expect(screen.getByText("/project/p1/logs/worker")).toBeVisible();
   await screen.findByText("No runtime output yet.");
   expect(state.request.mock.calls.map(([path]) => path)).toEqual([
@@ -143,8 +157,8 @@ it.each([
   ["/removed", "web"],
 ])("selects an available container for %s", (path, expected) => {
   openLogs(path);
-  expect(screen.getByRole("combobox", { name: "Container" })).toHaveValue(
-    expected,
+  expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+    expected === "web" ? "Web" : "Worker",
   );
   expect(state.request.mock.calls.map(([path]) => path)).toEqual([
     `containers/${expected}/logs`,
@@ -157,7 +171,7 @@ it("has no log source when a project has deployments but no containers", () => {
   try {
     const socket = openLogs();
     expect(screen.getByText("No containers yet")).toBeVisible();
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Container" })).toBeNull();
     expect(state.request).not.toHaveBeenCalled();
     expect(socket.send).not.toHaveBeenCalled();
   } finally {

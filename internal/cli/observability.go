@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -155,7 +156,7 @@ func (c *cli) runObservability(args []string) error {
 	return c.print(out)
 }
 
-func (c *cli) runEnvironmentLogs(args []string) error {
+func (c *cli) runEnvironmentLogs(args []string, filter logFilter) error {
 	flags, positional, err := readFlags(args, map[string]bool{
 		"environment": true, "deployment": true, "follow": false, "stream": true, "cursor": true,
 	})
@@ -176,7 +177,16 @@ func (c *cli) runEnvironmentLogs(args []string) error {
 		parts := strings.Split(env, "/")
 		project, _ := url.PathUnescape(parts[1])
 		environment, _ := url.PathUnescape(parts[3])
-		return c.followEnvironmentLogs(project, environment, flags["deployment"])
+		return c.followEnvironmentLogs(project, environment, flags["deployment"], filter, false)
+	}
+	if filter.active && flags["stream"] == "" {
+		if flags["cursor"] != "" {
+			return errors.New("--cursor requires --stream when filtering")
+		}
+		parts := strings.Split(env, "/")
+		project, _ := url.PathUnescape(parts[1])
+		environment, _ := url.PathUnescape(parts[3])
+		return c.followEnvironmentLogs(project, environment, flags["deployment"], filter, true)
 	}
 	path := env + "/log-streams"
 	if flags["stream"] != "" {
@@ -186,10 +196,52 @@ func (c *cli) runEnvironmentLogs(args []string) error {
 	if err != nil {
 		return err
 	}
-	return c.print(out)
+	if !filter.active {
+		return c.print(out)
+	}
+	var page struct {
+		Entries []logTailEntry `json:"entries"`
+	}
+	if b, err := json.Marshal(out); err != nil {
+		return err
+	} else if err := json.Unmarshal(b, &page); err != nil {
+		return err
+	}
+	for _, entry := range page.Entries {
+		if err := c.writeLogEntry(entry, filter); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func (c *cli) followEnvironmentLogs(project, env, deployment string) error {
+type logTailEntry struct {
+	Stream    string `json:"stream_id"`
+	At        int64  `json:"at_ms"`
+	Text      string `json:"text"`
+	Truncated bool   `json:"truncated"`
+}
+
+func (c *cli) writeLogEntry(entry logTailEntry, filter logFilter) error {
+	if filter.active {
+		prefix := ""
+		if !filter.json {
+			prefix = time.UnixMilli(entry.At).UTC().Format(time.RFC3339) + " "
+		}
+		return filter.write(c.out, entry.Text, prefix)
+	}
+	if c.raw {
+		return json.NewEncoder(c.out).Encode(entry)
+	}
+	fmt.Fprintf(c.out, "%s %s", time.UnixMilli(entry.At).UTC().Format(time.RFC3339), entry.Text)
+	if entry.Truncated {
+		fmt.Fprintln(c.out, "[Output truncated]")
+	}
+	return nil
+}
+
+// followEnvironmentLogs streams log_tail entries; once stops after the first snapshot.
+func (c *cli) followEnvironmentLogs(project, env, deployment string, filter logFilter, once bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	server, client, err := c.transport()
@@ -224,12 +276,7 @@ func (c *cli) followEnvironmentLogs(project, env, deployment string) error {
 	for {
 		var message struct {
 			Type, Error string
-			Data        []struct {
-				Stream    string `json:"stream_id"`
-				At        int64  `json:"at_ms"`
-				Text      string `json:"text"`
-				Truncated bool   `json:"truncated"`
-			}
+			Data        []logTailEntry
 		}
 		if err := wsjson.Read(ctx, ws, &message); err != nil {
 			if ctx.Err() != nil {
@@ -249,16 +296,62 @@ func (c *cli) followEnvironmentLogs(project, env, deployment string) error {
 				continue
 			}
 			lastAt, lastStream = entry.At, entry.Stream
-			if c.raw {
-				if err := json.NewEncoder(c.out).Encode(entry); err != nil {
-					return err
-				}
-			} else {
-				fmt.Fprintf(c.out, "%s %s", time.UnixMilli(entry.At).UTC().Format(time.RFC3339), entry.Text)
-				if entry.Truncated {
-					fmt.Fprintln(c.out, "[Output truncated]")
-				}
+			if err := c.writeLogEntry(entry, filter); err != nil {
+				return err
 			}
 		}
+		if once {
+			return nil
+		}
 	}
+}
+
+// followContainerLogs streams a runtime container's output over the container_log topic.
+func (c *cli) followContainerLogs(id string, filter logFilter) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var pending string
+	seen := false
+	emit := func(text string, flush bool) error {
+		text = pending + text
+		pending = ""
+		if !flush {
+			if i := strings.LastIndexByte(text, '\n'); i < len(text)-1 {
+				pending, text = text[i+1:], text[:i+1]
+			}
+		}
+		if !filter.active {
+			_, err := io.WriteString(c.out, text)
+			return err
+		}
+		return filter.write(c.out, text, "")
+	}
+	return c.followLiveMessages(ctx, map[string]string{"topic": "container_log", "container_id": id}, func(kind string, data json.RawMessage) error {
+		switch kind {
+		case "snapshot":
+			if seen {
+				return nil
+			}
+			seen = true
+			var snap struct {
+				Log string `json:"log"`
+			}
+			if err := json.Unmarshal(data, &snap); err != nil {
+				return err
+			}
+			return emit(snap.Log, false)
+		case "log", "reset":
+			var text string
+			if err := json.Unmarshal(data, &text); err != nil {
+				return err
+			}
+			if kind == "reset" {
+				if err := emit("", true); err != nil {
+					return err
+				}
+			}
+			return emit(text, false)
+		}
+		return nil
+	})
 }

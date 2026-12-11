@@ -1,9 +1,12 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { useProject } from "../../layouts/ProjectLayout";
 import { ProjectHeading } from "../../components/ProjectHeading";
-import { LogPanel, useRuntimeLog } from "../../components/LogPanel";
+import { useRuntimeLog } from "../../components/LogPanel";
+import { LogExplorer } from "../../components/LogExplorer";
+import { ServicePicker } from "../../components/ServiceUI";
+import { splitLog, type LogSource } from "../../lib/logs";
 import { Empty, ErrorMessage } from "../../components/ui";
 import { Popover } from "../../components/Popover";
 import { useLiveFeed } from "../../providers/LiveProvider";
@@ -26,10 +29,12 @@ interface Stream {
 
 function RetainedLogs({
   project,
+  name,
   environment,
   modeControl,
 }: {
   project: string;
+  name: string;
   environment: string;
   modeControl: ReactNode;
 }) {
@@ -79,12 +84,16 @@ function RetainedLogs({
         },
   );
   const entries = stream ? log.data?.entries : live.data?.slice().reverse();
-  const content = entries
-    ?.map(
-      (e) =>
-        `[${new Date(e.at_ms).toLocaleString()}]${e.output ? ` ${e.output}` : ""}\n${e.text}${e.truncated ? "\n[Output truncated]" : ""}`,
-    )
-    .join("\n");
+  const sources = useMemo(
+    () =>
+      (entries ?? []).flatMap((e): LogSource[] => [
+        ...splitLog(e.text, { at: e.at_ms, label: e.output }),
+        ...(e.truncated
+          ? [{ text: "[Output truncated]", at: e.at_ms, label: e.output }]
+          : []),
+      ]),
+    [entries],
+  );
   const selected = deployments.data?.deployments.find(
     (d) => d.id === deployment,
   );
@@ -98,84 +107,89 @@ function RetainedLogs({
   }
   return (
     <>
-      <div className="logs-toolbar logs-filters">
-        {modeControl}
-        <Popover
-          id={filterId}
-          label="Filter by deployment"
-          trigger={
-            selected
-              ? `${selected.state} · ${selected.id.slice(0, 8)}`
-              : "All deployments"
-          }
-          menuRole="listbox"
-        >
-          <button
-            role="option"
-            aria-selected={!deployment}
-            popoverTarget={filterId}
-            popoverTargetAction="hide"
-            onClick={() => filter("")}
-          >
-            All deployments
-          </button>
-          {deployments.data?.deployments.map((d) => (
-            <button
-              key={d.id}
-              role="option"
-              aria-selected={deployment === d.id}
-              popoverTarget={filterId}
-              popoverTargetAction="hide"
-              onClick={() => filter(d.id)}
+      <ProjectHeading
+        title="Logs"
+        actions={
+          <>
+            {modeControl}
+            <Popover
+              id={filterId}
+              label="Filter by deployment"
+              trigger={
+                selected
+                  ? `${selected.state} · ${selected.id.slice(0, 8)}`
+                  : "All deployments"
+              }
+              menuRole="listbox"
             >
-              {d.state} · {d.id.slice(0, 8)}
-            </button>
-          ))}
-        </Popover>
-        <Popover
-          id={streamId}
-          label="Filter by stream"
-          trigger={stream ? streamLabel(stream) : "Latest entries"}
-          menuRole="listbox"
-        >
-          <button
-            role="option"
-            aria-selected={!stream}
-            popoverTarget={streamId}
-            popoverTargetAction="hide"
-            onClick={() => setStream(undefined)}
-          >
-            Latest entries
-          </button>
-          {streams.data?.streams.map((s) => (
-            <button
-              role="option"
-              key={s.id}
-              aria-selected={stream?.id === s.id}
-              popoverTarget={streamId}
-              popoverTargetAction="hide"
-              onClick={() => {
-                setStream(s);
-                setCursor("");
-              }}
+              <button
+                role="option"
+                aria-selected={!deployment}
+                popoverTarget={filterId}
+                popoverTargetAction="hide"
+                onClick={() => filter("")}
+              >
+                All deployments
+              </button>
+              {deployments.data?.deployments.map((d) => (
+                <button
+                  key={d.id}
+                  role="option"
+                  aria-selected={deployment === d.id}
+                  popoverTarget={filterId}
+                  popoverTargetAction="hide"
+                  onClick={() => filter(d.id)}
+                >
+                  {d.state} · {d.id.slice(0, 8)}
+                </button>
+              ))}
+            </Popover>
+            <Popover
+              id={streamId}
+              label="Filter by stream"
+              trigger={stream ? streamLabel(stream) : "Latest entries"}
+              menuRole="listbox"
             >
-              {streamLabel(s)}
-            </button>
-          ))}
-          {streams.data?.next_cursor && (
-            <button
-              className="button"
-              onClick={() => setPage(streams.data!.next_cursor!)}
-            >
-              More streams
-            </button>
-          )}
-        </Popover>
-      </div>
+              <button
+                role="option"
+                aria-selected={!stream}
+                popoverTarget={streamId}
+                popoverTargetAction="hide"
+                onClick={() => setStream(undefined)}
+              >
+                Latest entries
+              </button>
+              {streams.data?.streams.map((s) => (
+                <button
+                  role="option"
+                  key={s.id}
+                  aria-selected={stream?.id === s.id}
+                  popoverTarget={streamId}
+                  popoverTargetAction="hide"
+                  onClick={() => {
+                    setStream(s);
+                    setCursor("");
+                  }}
+                >
+                  {streamLabel(s)}
+                </button>
+              ))}
+              {streams.data?.next_cursor && (
+                <button
+                  className="button"
+                  onClick={() => setPage(streams.data!.next_cursor!)}
+                >
+                  More streams
+                </button>
+              )}
+            </Popover>
+          </>
+        }
+      />
       <ErrorMessage error={deployments.error || streams.error} />
-      <LogPanel
-        log={content}
-        title={stream ? `${stream.output} · retained` : "Retained output"}
+      <LogExplorer
+        sources={sources}
+        name={`${name}-retained`}
         emptyMessage="No retained output for this filter. Runtime retention is opt-in in workspace settings."
         error={stream ? log.error : live.error}
         loading={!!stream && log.isPending}
@@ -199,6 +213,7 @@ export function LogsView() {
   const [retained, setRetained] = useState(false);
   const active = containers.find((c) => c.id === containerId) ?? containers[0];
   const log = useRuntimeLog(retained ? undefined : active?.id);
+  const sources = useMemo(() => splitLog(log.data?.log), [log.data?.log]);
   const modeControl = environment && (
     <div className="traffic-window" role="group" aria-label="Log view">
       <button aria-pressed={!retained} onClick={() => setRetained(false)}>
@@ -209,54 +224,53 @@ export function LogsView() {
       </button>
     </div>
   );
-  return (
-    <div className="logs-view">
-      <ProjectHeading title="Logs" />
-      {retained && environment ? (
+  if (retained && environment)
+    return (
+      <div className="logs-view">
         <RetainedLogs
           key={environment.id}
           project={project.id}
+          name={project.name}
           environment={environment.id}
           modeControl={modeControl}
         />
-      ) : active ? (
-        <>
-          <div className="logs-toolbar logs-filters">
+      </div>
+    );
+  return (
+    <div className="logs-view">
+      <ProjectHeading
+        title="Logs"
+        actions={
+          <>
             {modeControl}
-            <label className="runtime-selector">
-              Container
-              <select
+            {active && (
+              <ServicePicker
+                compact
+                label="Container"
                 value={active.id}
-                onChange={(e) =>
-                  navigate(`/project/${project.id}/logs/${e.target.value}`)
-                }
-              >
-                {containers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <LogPanel
-            log={log.data?.log}
-            status={active.status}
-            title={`${active.name} · runtime`}
-            emptyMessage="No runtime output yet."
-            error={log.error}
-            loading={log.isFetching && !log.data}
-          />
-        </>
+                options={containers.map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                }))}
+                onChange={(id) => navigate(`/project/${project.id}/logs/${id}`)}
+              />
+            )}
+          </>
+        }
+      />
+      {active ? (
+        <LogExplorer
+          key={active.id}
+          sources={sources}
+          name={`${project.name}-${active.name}`}
+          emptyMessage="No runtime output yet."
+          error={log.error}
+          loading={log.isFetching && !log.data}
+        />
       ) : (
-        <>
-          {modeControl && (
-            <div className="logs-toolbar logs-filters">{modeControl}</div>
-          )}
-          <Empty title="No containers yet">
-            <p>Deploy the project to see its runtime logs here.</p>
-          </Empty>
-        </>
+        <Empty title="No containers yet">
+          <p>Deploy the project to see its runtime logs here.</p>
+        </Empty>
       )}
     </div>
   );
