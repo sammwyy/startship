@@ -1,20 +1,7 @@
 import { useEffect, useRef } from "react";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { StreamLanguage } from "@codemirror/language";
-import { json } from "@codemirror/lang-json";
-import { yaml } from "@codemirror/lang-yaml";
-import { javascript } from "@codemirror/lang-javascript";
-import { css } from "@codemirror/lang-css";
-import { html } from "@codemirror/lang-html";
-import { markdown } from "@codemirror/lang-markdown";
-import { xml } from "@codemirror/lang-xml";
-import { sql } from "@codemirror/lang-sql";
-import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
-import { nginx } from "@codemirror/legacy-modes/mode/nginx";
-import { properties } from "@codemirror/legacy-modes/mode/properties";
-import { shell } from "@codemirror/legacy-modes/mode/shell";
-import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { basicSetup } from "codemirror";
 import { useAppliedTheme } from "../lib/theme";
@@ -27,43 +14,54 @@ export function fileLanguage(name: string) {
   return { yml: "yaml", conf: "nginx", bash: "sh", zsh: "sh" }[ext] || ext;
 }
 
-function syntax(name: string) {
-  switch (fileLanguage(name)) {
+export async function loadFileSyntax(name: string): Promise<Extension> {
+  const language = fileLanguage(name);
+  switch (language) {
     case "json":
-      return json();
+      return (await import("@codemirror/lang-json")).json();
     case "yaml":
-      return yaml();
+      return (await import("@codemirror/lang-yaml")).yaml();
     case "js":
     case "mjs":
     case "cjs":
-      return javascript();
     case "jsx":
-      return javascript({ jsx: true });
     case "ts":
-      return javascript({ typescript: true });
     case "tsx":
-      return javascript({ typescript: true, jsx: true });
+      return (await import("@codemirror/lang-javascript")).javascript({
+        typescript: language === "ts" || language === "tsx",
+        jsx: language === "jsx" || language === "tsx",
+      });
     case "css":
-      return css();
+      return (await import("@codemirror/lang-css")).css();
     case "html":
-      return html();
+      return (await import("@codemirror/lang-html")).html();
     case "md":
-      return markdown();
+      return (await import("@codemirror/lang-markdown")).markdown();
     case "xml":
-      return xml();
+      return (await import("@codemirror/lang-xml")).xml();
     case "sql":
-      return sql();
+      return (await import("@codemirror/lang-sql")).sql();
     case "dockerfile":
-      return StreamLanguage.define(dockerFile);
+      return StreamLanguage.define(
+        (await import("@codemirror/legacy-modes/mode/dockerfile")).dockerFile,
+      );
     case "nginx":
-      return StreamLanguage.define(nginx);
+      return StreamLanguage.define(
+        (await import("@codemirror/legacy-modes/mode/nginx")).nginx,
+      );
     case "env":
     case "ini":
-      return StreamLanguage.define(properties);
+      return StreamLanguage.define(
+        (await import("@codemirror/legacy-modes/mode/properties")).properties,
+      );
     case "sh":
-      return StreamLanguage.define(shell);
+      return StreamLanguage.define(
+        (await import("@codemirror/legacy-modes/mode/shell")).shell,
+      );
     case "toml":
-      return StreamLanguage.define(toml);
+      return StreamLanguage.define(
+        (await import("@codemirror/legacy-modes/mode/toml")).toml,
+      );
     default:
       return [];
   }
@@ -135,11 +133,13 @@ export async function formatFile(name: string, value: string) {
 
 export default function FileEditor({
   name,
+  syntax,
   value,
   readOnly,
   onChange,
 }: {
   name: string;
+  syntax: Extension;
   value: string;
   readOnly: boolean;
   onChange: (value: string) => void;
@@ -164,7 +164,7 @@ export default function FileEditor({
         doc: current.current.value,
         extensions: [
           basicSetup,
-          syntax(name),
+          syntax,
           theme === "dark" ? oneDark : [],
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
@@ -184,6 +184,6 @@ export default function FileEditor({
       view.current = null;
       editor.destroy();
     };
-  }, [name, theme, readOnly]);
+  }, [name, syntax, theme, readOnly]);
   return <div className="files-code" ref={root} />;
 }
