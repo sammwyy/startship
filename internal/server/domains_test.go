@@ -31,7 +31,7 @@ func seedCoverage(t *testing.T, a *Server, ws, name string, subdomains bool) Wor
 func seedClaimedRoute(t *testing.T, a *Server, route Record) {
 	t.Helper()
 	if err := a.store.Tx(func(tx *store.Tx) error {
-		return a.saveEnvironmentRoute(context.Background(), tx, "", route, "")
+		return a.saveEnvironmentRoute(context.Background(), tx, "", route, "", false)
 	}); err != nil {
 		t.Fatal(err)
 	}

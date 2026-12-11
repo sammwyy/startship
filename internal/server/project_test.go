@@ -142,6 +142,11 @@ func TestProjectDeploymentSwitchesContainersTogether(t *testing.T) {
 		os.WriteFile(filepath.Join(repo, root, "index.html"), []byte("old "+root), 0600)
 	}
 	commitProjectFixture(t, repo)
+	pPolicy := defaultPlatformPolicies()
+	pPolicy.GitSource.AllowLocal = true
+	if err := a.savePlatformPolicies(pPolicy); err != nil {
+		t.Fatal(err)
+	}
 	a.store.Save(Record{ID: "ws", Kind: "workspaces"})
 	p := Record{ID: randomID(), Kind: "projects", Owner: "owner", Parent: "ws", WorkspaceID: "ws", GitURL: "file://" + repo, Branch: "main", RootDir: ".", BuildType: "auto", Env: map[string]string{"MODE": "shared"}}
 	a.store.Save(p)
@@ -349,6 +354,11 @@ func TestProjectDeploymentAPI(t *testing.T) {
 	a := testServer(t)
 	uid, _ := a.createUser("project-owner", "password123")
 	ws := a.store.List("workspaces", uid)[0].ID
+	pPolicy := defaultPlatformPolicies()
+	pPolicy.GitSource.AllowLocal = true
+	if err := a.savePlatformPolicies(pPolicy); err != nil {
+		t.Fatal(err)
+	}
 	p := Record{ID: "project", Kind: "projects", Owner: uid, Parent: ws, WorkspaceID: ws, Name: "Project", GitURL: "file:///repo", GitToken: "private-token", Branch: "main", Env: map[string]string{"MODE": "snapshot"}}
 	a.store.Save(p)
 	seedProduction(t, a, p.ID)

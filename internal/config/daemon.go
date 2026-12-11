@@ -18,6 +18,7 @@ import (
 
 const DefaultPath = "/etc/startship/config/startship.toml"
 const DefaultDashboardPort = "9000"
+const DefaultDashboardListen = "127.0.0.1:" + DefaultDashboardPort
 const DefaultDashboardURL = "http://localhost:" + DefaultDashboardPort
 
 type Daemon struct {
@@ -56,7 +57,7 @@ func (d *Daemon) lists() map[string]*[]string {
 	return map[string]*[]string{"dashboard_listen": &d.DashboardListen, "http_listen": &d.HTTPListen, "https_listen": &d.HTTPSListen, "trusted_proxies": &d.TrustedProxies}
 }
 func Defaults() Daemon {
-	return Daemon{DashboardListen: []string{":" + DefaultDashboardPort}, HTTPListen: []string{":80"}, HTTPSListen: []string{":443"}, DataDir: DataDirectory(), ACMEDirectory: "https://acme-v02.api.letsencrypt.org/directory"}
+	return Daemon{DashboardListen: []string{DefaultDashboardListen}, HTTPListen: []string{":80"}, HTTPSListen: []string{":443"}, DataDir: DataDirectory(), ACMEDirectory: "https://acme-v02.api.letsencrypt.org/directory"}
 }
 func Path(explicit string) string {
 	if explicit != "" {
@@ -111,7 +112,7 @@ func Load(args []string, out io.Writer) (Daemon, error) {
 		f.Var((*listenFlag)(p), strings.ReplaceAll(key, "_", "-"), "listen host:port or interface:port; comma-separated/repeatable ("+environment[key]+")")
 	}
 	f.Usage = func() {
-		fmt.Fprintln(out, "Usage: startshipd [flags]\nListener precedence: TOML file > flags > environment > defaults.\nOther settings: flags > environment > TOML file > defaults.\nDefaults: dashboard :"+DefaultDashboardPort+"; HTTP :80; HTTPS :443; data ./_data.\n--version prints the build version.")
+		fmt.Fprintln(out, "Usage: startshipd [flags]\nListener precedence: TOML file > flags > environment > defaults.\nOther settings: flags > environment > TOML file > defaults.\nDefaults: dashboard "+DefaultDashboardListen+"; HTTP :80; HTTPS :443; data ./_data.\n--version prints the build version.")
 		f.PrintDefaults()
 	}
 	if err := f.Parse(args); err != nil {
@@ -298,7 +299,7 @@ func (d *Daemon) ExportRouter() error {
 }
 
 func (d *Daemon) ExportDashboard() error {
-	return d.export("dashboard_listen")
+	return d.export("dashboard_listen", "dashboard_domain", "trusted_proxies")
 }
 
 func (d *Daemon) export(keys ...string) error {

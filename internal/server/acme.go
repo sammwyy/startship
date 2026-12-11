@@ -16,6 +16,8 @@ import (
 	"time"
 )
 
+const dashboardCertificateID = "system:dashboard"
+
 type httpChallenge struct{ Host, Response string }
 
 func (a *Server) serveChallenge(w http.ResponseWriter, r *http.Request) bool {
@@ -270,6 +272,79 @@ func (a *Server) renewCertificates(now time.Time) {
 	}
 	a.refresh()
 }
+func (a *Server) dashboardCertificate() (Certificate, bool) {
+	if a.store == nil || a.store.DB == nil {
+		return Certificate{}, false
+	}
+	c, err := a.certificate(dashboardCertificateID)
+	if err != nil {
+		return Certificate{}, false
+	}
+	return c, true
+}
+
+func (a *Server) hasUsableDashboardCertificate(host string) bool {
+	if host == "" {
+		return false
+	}
+	c, ok := a.dashboardCertificate()
+	return ok && c.usable() && c.covers(host)
+}
+
+func (a *Server) clearDashboardCertificate() {
+	if a.store == nil || a.store.DB == nil {
+		return
+	}
+	if cancel, ok := a.issuing.LoadAndDelete(dashboardCertificateID); ok {
+		cancel.(context.CancelFunc)()
+	}
+	a.certMu.Lock()
+	_, _ = a.store.DB.Exec("DELETE FROM certificates WHERE id=?", dashboardCertificateID)
+	a.certMu.Unlock()
+}
+
+func (a *Server) ensureDashboardCertificate() {
+	if a.store == nil || a.store.DB == nil {
+		return
+	}
+	host, ok := canonicalHostname(a.currentDashboardDomain())
+	if !ok || host == "" {
+		a.clearDashboardCertificate()
+		return
+	}
+	if a.acmeSettings().Email == "" {
+		return
+	}
+	a.certMu.Lock()
+	existing, err := a.certificate(dashboardCertificateID)
+	needsCreate := err != nil || len(existing.Domains) != 1 || existing.Domains[0] != host
+	if needsCreate {
+		if cancel, ok := a.issuing.LoadAndDelete(dashboardCertificateID); ok {
+			cancel.(context.CancelFunc)()
+		}
+		now := time.Now().UTC()
+		c := Certificate{
+			ID:        dashboardCertificateID,
+			Domains:   []string{host},
+			Source:    "acme",
+			Status:    "pending",
+			AutoRenew: true,
+			Created:   now,
+		}
+		err = a.saveCertificate(c)
+		a.certMu.Unlock()
+		if err == nil {
+			a.startIssuance(dashboardCertificateID)
+		}
+		return
+	}
+	shouldIssue := renewalDue(existing, time.Now()) || existing.Status == "pending" || existing.Status == "failed"
+	a.certMu.Unlock()
+	if shouldIssue {
+		a.startIssuance(dashboardCertificateID)
+	}
+}
+
 func (a *Server) watchCertificates(ctx context.Context) {
 	for _, c := range a.certificates("") {
 		if c.Status == "issuing" || c.Status == "pending" {
@@ -281,6 +356,7 @@ func (a *Server) watchCertificates(ctx context.Context) {
 			}
 		}
 	}
+	a.ensureDashboardCertificate()
 	a.renewCertificates(time.Now())
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()

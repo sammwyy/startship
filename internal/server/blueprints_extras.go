@@ -442,7 +442,7 @@ func (a *Server) planBlueprintDomains(tx *store.Tx, p *blueprintPlanner, ws, uid
 		return nil
 	}
 	p.extra = append(p.extra, func(tx *store.Tx) error {
-		claims, err := verifyDomainClaims(tx, ws)
+		claims, err := a.verifyDomainClaims(tx, ws)
 		if err != nil {
 			return err
 		}
@@ -474,7 +474,7 @@ func (a *Server) planBlueprintApps(tx *store.Tx, p *blueprintPlanner, ws string,
 	if err != nil {
 		return err
 	}
-	dashboardHost, _ := canonicalHostname(a.dashboardDomain)
+	dashboardHost, _ := canonicalHostname(a.currentDashboardDomain())
 	for _, v := range input {
 		if len(v.Routes) > 0 && !p.perms["workspace.domains"] {
 			return errBlueprintForbidden
@@ -609,7 +609,7 @@ func (a *Server) planBlueprintApps(tx *store.Tx, p *blueprintPlanner, ws string,
 				return err
 			}
 			for _, host := range newHosts {
-				if _, err := a.claimHost(tx, ws, targetRecipeApp, app.ID, host); err != nil {
+				if _, err := a.claimHost(tx, ws, targetRecipeApp, app.ID, host, false); err != nil {
 					return err
 				}
 			}

@@ -1,10 +1,10 @@
 package store
 
 // Bump when the schema changes incompatibly.
-const schemaVersion = "5"
+const schemaVersion = "6"
 
 // schema is the complete database layout for schemaVersion. Legacy databases
-// (pre-v0.19.0 and schema versions 1..4) are automatically migrated on startup.
+// (pre-v0.19.0 and schema versions 1..5) are automatically migrated on startup.
 const schema = `
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS record_parent_key ON records(id,parent);
@@ -141,7 +141,11 @@ CREATE INDEX IF NOT EXISTS audit_activity_workspace ON audit_log(workspace_id,id
 CREATE INDEX IF NOT EXISTS audit_activity_scope ON audit_log(scope,scope_id,id DESC);
 CREATE TABLE IF NOT EXISTS workspace_domains(
   id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
-  name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(id,workspace_id)
+  name TEXT NOT NULL UNIQUE,
+  verified INTEGER NOT NULL DEFAULT 0,
+  verification_token TEXT NOT NULL DEFAULT '',
+  verified_at TEXT NOT NULL DEFAULT '',
+  created TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(id,workspace_id)
 );
 CREATE TABLE IF NOT EXISTS domain_policies(
   domain_id TEXT NOT NULL REFERENCES workspace_domains(id) ON DELETE CASCADE,

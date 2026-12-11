@@ -63,7 +63,7 @@ func rejected(req *firewall.Request, id, name string, status int) firewall.Decis
 	return firewall.Decision{Action: firewall.Block, RuleID: id, RuleName: name, StatusCode: status, Events: []firewall.Event{{Time: time.Now().UTC(), WorkspaceID: req.WorkspaceID, ProjectID: req.ProjectID, RouteHost: req.RouteHost, IP: req.IP, Country: req.Country, Method: req.Method, Host: req.Host, Path: req.Path, UA: req.UA, UAClass: class, RuleID: id, RuleName: name, Action: firewall.Block, Status: status}}}
 }
 func (a *Router) enforce(w http.ResponseWriter, r *http.Request, target Target, workspace string, engine *firewall.Engine) (func(), bool) {
-	ip, country := firewall.ResolveClient(r.RemoteAddr, r.Header, a.options.TrustedProxies, a.options.GeoIP)
+	ip, country := firewall.ResolveClient(r.RemoteAddr, r.Header, a.getTrustedProxies(), a.options.GeoIP)
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"

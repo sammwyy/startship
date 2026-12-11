@@ -15,7 +15,7 @@ Install options:
   --version TAG             install release TAG instead of the latest (STARTSHIP_VERSION)
   --download-url URL        fetch release assets and checksums.txt from URL (STARTSHIP_DOWNLOAD_URL)
   --data-dir DIR            data directory, chosen on first install (STARTSHIP_DATA; default /var/lib/startship)
-  --dashboard-listen ADDRS  dashboard and API listeners, comma-separated (default :9000)
+  --dashboard-listen ADDRS  dashboard and API listeners, comma-separated (default 127.0.0.1:9000)
   --http-listen ADDRS       application router HTTP listeners, comma-separated (default :80)
   --https-listen ADDRS      application router HTTPS listeners, comma-separated (default :443)
   --no-router               disable the application router so ports 80 and 443 stay free

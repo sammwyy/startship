@@ -69,11 +69,16 @@ func Run(settings config.Daemon) {
 		log.Fatal(e)
 	}
 	defer s.DB.Close()
-	a := &Server{store: s, data: data, queues: make(map[string]chan string), dashboardDomain: os.Getenv("STARTSHIP_DASHBOARD_DOMAIN")}
+	dashboardDomain := settings.DashboardDomain
+	if dashboardDomain == "" {
+		dashboardDomain = os.Getenv("STARTSHIP_DASHBOARD_DOMAIN")
+	}
+	a := &Server{store: s, data: data, queues: make(map[string]chan string), dashboardDomain: dashboardDomain}
 	a.routerOptions.TrustedProxies, e = firewall.ParseTrustedProxies(settings.TrustedProxies)
 	if e != nil {
 		log.Fatal(e)
 	}
+	a.setTrustedProxies(a.routerOptions.TrustedProxies)
 	geo, e := firewall.OpenMMDB(settings.GeoIPDatabase)
 	if e != nil {
 		log.Fatal(e)

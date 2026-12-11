@@ -496,12 +496,17 @@ const usage = `startship [--json] COMMAND
   notifications update WORKSPACE CHANNEL_ID [--name NAME] [--kind KIND] [--url URL] [--events EVENT,...] [--enable|--disable]
   notifications remove|test WORKSPACE CHANNEL_ID
   interfaces                     list host network interfaces available for listening
-  dashboard [show]               show active dashboard listen addresses and startup overrides
+  dashboard [show]               show active dashboard listeners, HTTPS domain, and trusted proxies
   dashboard set [--listen ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--port PORT]
+                [--domain HOST] [--trusted-proxies CIDR[,CIDR]]
   router [show]                  show active router settings and startup overrides
   router set [--http ADDR[,ADDR]] [--https ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--http-port PORT] [--https-port PORT]
   router disable | router enable  apply and save changes without a restart (Platform Admin)
   system telemetry               stream host and Docker telemetry (Platform Admin)
+  system policies [show]         show platform Git source and domain security policies (Platform Admin)
+  system policies set [--allow-local-git BOOL] [--allow-private-git BOOL]
+                      [--require-dns-verification BOOL] [--restrict-project-domains BOOL]
+                      [--admin-domain-bypass BOOL]
   system prune [--yes]           prune dangling images and unused build cache (Platform Admin)
   nodes list|show|enroll|update|drain|revoke|delete|upgrade
   placement options|environment|service
@@ -617,6 +622,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "system" {
 		return c.runSystem(a)
+	}
+	if cmd == "policies" {
+		return c.runSystemPolicies(a)
 	}
 	if cmd == "nodes" {
 		return c.runNodes(a)

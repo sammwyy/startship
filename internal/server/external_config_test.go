@@ -39,6 +39,11 @@ func TestExternalConfigSourcePreviewAndDeployPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspaces := a.store.List("workspaces", owner)
+	pPolicy := defaultPlatformPolicies()
+	pPolicy.GitSource.AllowLocal = true
+	if err := a.savePlatformPolicies(pPolicy); err != nil {
+		t.Fatal(err)
+	}
 	p := Record{ID: randomID(), Kind: "projects", Owner: owner, Parent: workspaces[0].ID, WorkspaceID: workspaces[0].ID, Name: "External site", GitURL: "file://" + repo, Branch: "main"}
 	if err := a.store.Save(p); err != nil {
 		t.Fatal(err)

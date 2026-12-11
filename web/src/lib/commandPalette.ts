@@ -371,6 +371,7 @@ export function dashboardCommands(
   }
   if (platformAdmin) {
     commands.push(
+      page("/system/policies", "Policies", "System", "shield"),
       page("/system/migrations", "Migrations", "System", "download"),
     );
   }

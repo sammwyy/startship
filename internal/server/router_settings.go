@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/config"
+	"github.com/sammwyy/startship/internal/firewall"
 )
 
 type listenerKey struct {
@@ -482,23 +483,100 @@ func (a *Server) checkRouterPortConflicts(settings config.Daemon) error {
 	return nil
 }
 
+type dashboardHTTPSStatus struct {
+	Configured    bool   `json:"configured"`
+	Active        bool   `json:"active"`
+	Status        string `json:"status"`
+	ACMEEmail     string `json:"acme_email,omitempty"`
+	Issuer        string `json:"issuer,omitempty"`
+	NotAfter      string `json:"not_after,omitempty"`
+	LastError     string `json:"last_error,omitempty"`
+	RouterEnabled bool   `json:"router_enabled"`
+}
+
 type dashboardConfig struct {
-	DashboardListen []string `json:"dashboard_listen"`
-	ConfigPath      string   `json:"config_path"`
+	DashboardListen []string             `json:"dashboard_listen"`
+	DashboardDomain string               `json:"dashboard_domain"`
+	TrustedProxies  []string             `json:"trusted_proxies"`
+	HTTPS           dashboardHTTPSStatus `json:"https"`
+	ConfigPath      string               `json:"config_path"`
+}
+
+func (a *Server) dashboardHTTPSStatus(settings config.Daemon) dashboardHTTPSStatus {
+	domain := strings.TrimSpace(settings.DashboardDomain)
+	if domain == "" {
+		domain = strings.TrimSpace(a.currentDashboardDomain())
+	}
+	acmeEmail := ""
+	if a.store != nil && a.store.DB != nil {
+		acmeEmail = a.acmeSettings().Email
+	}
+	st := dashboardHTTPSStatus{
+		Configured:    domain != "",
+		ACMEEmail:     acmeEmail,
+		RouterEnabled: !settings.RouterDisabled,
+		Status:        "unconfigured",
+	}
+	if domain == "" {
+		return st
+	}
+	if settings.RouterDisabled {
+		st.Status = "router_disabled"
+		return st
+	}
+	if c, ok := a.dashboardCertificate(); ok && c.covers(domain) {
+		st.Status = c.Status
+		st.Active = c.usable()
+		st.Issuer = c.Issuer
+		st.LastError = c.LastError
+		if !c.NotAfter.IsZero() {
+			st.NotAfter = c.NotAfter.UTC().Format(time.RFC3339)
+		}
+		return st
+	}
+	if a.https {
+		st.Active = true
+		st.Status = "active"
+		return st
+	}
+	if acmeEmail == "" {
+		st.Status = "acme_unconfigured"
+		return st
+	}
+	st.Status = "pending"
+	return st
 }
 
 func (a *Server) dashboardConfig() dashboardConfig {
 	rt := &a.routerListeners
 	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return dashboardConfigFrom(rt.settings)
+	settings := rt.settings
+	rt.mu.Unlock()
+	return a.dashboardConfigFrom(settings)
 }
 
-func dashboardConfigFrom(settings config.Daemon) dashboardConfig {
+func (a *Server) dashboardConfigFrom(settings config.Daemon) dashboardConfig {
+	domain := settings.DashboardDomain
+	if domain == "" {
+		domain = a.currentDashboardDomain()
+	}
+	proxies := append([]string{}, settings.TrustedProxies...)
+	if proxies == nil {
+		proxies = []string{}
+	}
 	return dashboardConfig{
 		DashboardListen: append([]string{}, settings.DashboardListen...),
+		DashboardDomain: domain,
+		TrustedProxies:  proxies,
+		HTTPS:           a.dashboardHTTPSStatus(settings),
 		ConfigPath:      settings.ConfigPath,
 	}
+}
+
+type dashboardSettingsInput struct {
+	DashboardListen []string  `json:"dashboard_listen"`
+	DashboardDomain *string   `json:"dashboard_domain"`
+	TrustedProxies  *[]string `json:"trusted_proxies"`
 }
 
 func (a *Server) dashboardSettingsAPI(w http.ResponseWriter, r *http.Request, uid string, x *access) {
@@ -510,21 +588,29 @@ func (a *Server) dashboardSettingsAPI(w http.ResponseWriter, r *http.Request, ui
 			fail(w, http.StatusForbidden, "only Platform Admins can configure the dashboard")
 			return
 		}
-		var input struct {
-			DashboardListen []string `json:"dashboard_listen"`
-		}
-		if err := decode(w, r, &input); err != nil || input.DashboardListen == nil {
-			fail(w, http.StatusBadRequest, "dashboard_listen is required")
+		var input dashboardSettingsInput
+		if err := decode(w, r, &input); err != nil || (input.DashboardListen == nil && input.DashboardDomain == nil && input.TrustedProxies == nil) {
+			fail(w, http.StatusBadRequest, "dashboard_listen, dashboard_domain, or trusted_proxies is required")
 			return
 		}
-		a.updateDashboardSettings(w, r, uid, input.DashboardListen)
+		a.updateDashboardSettings(w, r, uid, input)
 	default:
 		w.Header().Set("Allow", "GET, PUT")
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
-func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request, uid string, dashboardListen []string) {
+func normalizeStringSlice(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request, uid string, input dashboardSettingsInput) {
 	rt := &a.routerListeners
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -534,32 +620,82 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 	}
 	current := rt.settings
 	next := current
-	next.DashboardListen = dashboardListen
 	next.HTTPListen = slices.Clone(current.HTTPListen)
 	next.HTTPSListen = slices.Clone(current.HTTPSListen)
-	next.TrustedProxies = slices.Clone(current.TrustedProxies)
+	if input.DashboardListen != nil {
+		next.DashboardListen = slices.Clone(input.DashboardListen)
+	} else {
+		next.DashboardListen = slices.Clone(current.DashboardListen)
+	}
+	if input.DashboardDomain != nil {
+		domain := strings.TrimSpace(*input.DashboardDomain)
+		if domain != "" {
+			if host, ok := canonicalHostname(domain); ok {
+				domain = host
+			}
+		}
+		next.DashboardDomain = domain
+	}
+	if input.TrustedProxies != nil {
+		next.TrustedProxies = normalizeStringSlice(*input.TrustedProxies)
+	} else {
+		next.TrustedProxies = slices.Clone(current.TrustedProxies)
+	}
 	if err := next.Validate(); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if slices.Equal(next.DashboardListen, current.DashboardListen) {
-		reply(w, http.StatusOK, dashboardConfigFrom(current))
+	parsedProxies, err := firewall.ParseTrustedProxies(next.TrustedProxies)
+	if err != nil {
+		fail(w, http.StatusBadRequest, fmt.Sprintf("trusted_proxies: %v", err))
 		return
+	}
+	listenChanged := !slices.Equal(next.DashboardListen, current.DashboardListen)
+	domainChanged := next.DashboardDomain != current.DashboardDomain
+	proxiesChanged := !slices.Equal(next.TrustedProxies, current.TrustedProxies)
+	if !listenChanged && !domainChanged && !proxiesChanged {
+		reply(w, http.StatusOK, a.dashboardConfigFrom(current))
+		return
+	}
+	if domainChanged && next.DashboardDomain != "" && a.store != nil && a.store.DB != nil {
+		var targetKind string
+		if err := a.store.DB.QueryRow("SELECT target_kind FROM host_claims WHERE host=?", next.DashboardDomain).Scan(&targetKind); err == nil {
+			fail(w, http.StatusConflict, fmt.Sprintf("hostname %s is already claimed by an existing route", next.DashboardDomain))
+			return
+		}
 	}
 	a.resourcesMu.Lock()
 	defer a.resourcesMu.Unlock()
-	if err := a.checkDashboardPortConflicts(next); err != nil {
-		fail(w, http.StatusConflict, err.Error())
-		return
+	var prepared preparedListeners
+	if listenChanged {
+		if err := a.checkDashboardPortConflicts(next); err != nil {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
+		prepared, err = a.prepareDashboardListeners(next)
+		if err != nil {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
 	}
-	prepared, err := a.prepareDashboardListeners(next)
-	if err != nil {
-		fail(w, http.StatusConflict, err.Error())
-		return
+	changes := map[string][]string{}
+	if listenChanged {
+		changes["dashboard_listen"] = next.DashboardListen
 	}
-	changes := map[string][]string{"dashboard_listen": next.DashboardListen}
+	if domainChanged {
+		if next.DashboardDomain == "" {
+			changes["dashboard_domain"] = nil
+		} else {
+			changes["dashboard_domain"] = []string{next.DashboardDomain}
+		}
+	}
+	if proxiesChanged {
+		changes["trusted_proxies"] = next.TrustedProxies
+	}
 	if err := config.EditSettings(current.ConfigPath, changes); err != nil {
-		a.rollbackPrepared(prepared)
+		if listenChanged {
+			a.rollbackPrepared(prepared)
+		}
 		log.Printf("apply dashboard configuration: %v", err)
 		fail(w, http.StatusInternalServerError, fmt.Errorf("cannot save dashboard configuration: %w", err).Error())
 		return
@@ -567,12 +703,26 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 	if err := next.ExportDashboard(); err != nil {
 		log.Printf("export dashboard configuration: %v", err)
 	}
-	removed := a.commitDashboardListeners(next, prepared.next)
+	var removed []*boundServer
+	if listenChanged {
+		removed = a.commitDashboardListeners(next, prepared.next)
+	} else {
+		rt.settings = next
+	}
+	if domainChanged {
+		a.setDashboardDomain(next.DashboardDomain)
+		a.ensureDashboardCertificate()
+	}
+	if proxiesChanged {
+		a.setTrustedProxies(parsedProxies)
+	}
 	a.audit(r.Context(), uid, "system.dashboard", "dashboard", scopePlatform, "", map[string]string{
 		"dashboard_listen": strings.Join(next.DashboardListen, ","),
+		"dashboard_domain": next.DashboardDomain,
+		"trusted_proxies":  strings.Join(next.TrustedProxies, ","),
 	})
 	a.live.publish(liveEvent{id: "system_dashboard", changeKey: "system_dashboard"})
-	reply(w, http.StatusOK, dashboardConfigFrom(next))
+	reply(w, http.StatusOK, a.dashboardConfigFrom(next))
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}

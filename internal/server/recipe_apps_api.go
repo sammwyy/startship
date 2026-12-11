@@ -202,7 +202,7 @@ func (a *Server) recipeAppsAPI(w http.ResponseWriter, r *http.Request, p []strin
 			forbidden(w)
 			return true
 		}
-		a.recipeAppDomainsAPI(w, r, p, app, uid)
+		a.recipeAppDomainsAPI(w, r, p, app, uid, x.admin)
 		return true
 	default:
 		fail(w, 405, "method not allowed")
@@ -324,7 +324,7 @@ func (a *Server) recipeAppFileAPI(w http.ResponseWriter, r *http.Request, app re
 	return false
 }
 
-func (a *Server) recipeAppDomainsAPI(w http.ResponseWriter, r *http.Request, p []string, app recipeApp, uid string) {
+func (a *Server) recipeAppDomainsAPI(w http.ResponseWriter, r *http.Request, p []string, app recipeApp, uid string, adminBypass bool) {
 	a.certMu.Lock()
 	defer a.certMu.Unlock()
 	action := "add"
@@ -372,7 +372,7 @@ func (a *Server) recipeAppDomainsAPI(w http.ResponseWriter, r *http.Request, p [
 	scope := activityScope{kind: scopeWorkspace, id: app.WorkspaceID, workspace: app.WorkspaceID}
 	err := a.store.Tx(func(tx *store.Tx) error {
 		if action == "add" {
-			if _, err := a.claimHost(tx, app.WorkspaceID, targetRecipeApp, app.ID, domain.Host); err != nil {
+			if _, err := a.claimHost(tx, app.WorkspaceID, targetRecipeApp, app.ID, domain.Host, adminBypass); err != nil {
 				return err
 			}
 			if err := writeAudit(tx, requestSession(r.Context()), uid, "route.claim", domain.Host, "system", scope, map[string]string{"app_id": app.ID}); err != nil {

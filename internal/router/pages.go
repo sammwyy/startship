@@ -86,7 +86,7 @@ func (a *Router) maintenanceBypassed(r *http.Request, policy MaintenancePolicy) 
 		}
 	}
 	if len(policy.BypassPrefixes) > 0 {
-		ip, _ := firewall.ResolveClient(r.RemoteAddr, r.Header, a.options.TrustedProxies, nil)
+		ip, _ := firewall.ResolveClient(r.RemoteAddr, r.Header, a.getTrustedProxies(), nil)
 		if addr, err := netip.ParseAddr(ip); err == nil {
 			addr = addr.Unmap()
 			for _, prefix := range policy.BypassPrefixes {

@@ -13,7 +13,7 @@ import (
 
 func isMigratableSchemaVersion(version string) bool {
 	switch version {
-	case "", "1", "2", "3", "4":
+	case "", "1", "2", "3", "4", "5":
 		return true
 	default:
 		return false
@@ -236,6 +236,53 @@ func migrateToV5(tx *sql.Tx) error {
 	}
 	if err := repairRouteState(tx); err != nil {
 		return fmt.Errorf("repair routes: %w", err)
+	}
+	return nil
+}
+
+func migrateToV6(tx *sql.Tx) error {
+	if _, err := tx.Exec(schema); err != nil {
+		return fmt.Errorf("apply v6 schema: %w", err)
+	}
+	addCols := []struct {
+		name string
+		ddl  string
+	}{
+		{"verified", "ALTER TABLE workspace_domains ADD COLUMN verified INTEGER NOT NULL DEFAULT 0"},
+		{"verification_token", "ALTER TABLE workspace_domains ADD COLUMN verification_token TEXT NOT NULL DEFAULT ''"},
+		{"verified_at", "ALTER TABLE workspace_domains ADD COLUMN verified_at TEXT NOT NULL DEFAULT ''"},
+	}
+	for _, col := range addCols {
+		ok, err := hasColumn(tx, "workspace_domains", col.name)
+		if err != nil {
+			return fmt.Errorf("inspect workspace_domains.%s: %w", col.name, err)
+		}
+		if !ok {
+			if _, err := tx.Exec(col.ddl); err != nil {
+				return fmt.Errorf("add workspace_domains.%s: %w", col.name, err)
+			}
+		}
+	}
+	rows, err := tx.Query("SELECT id FROM workspace_domains WHERE verification_token=''")
+	if err != nil {
+		return fmt.Errorf("scan workspace_domains tokens: %w", err)
+	}
+	var missingTokenIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan workspace_domains id: %w", err)
+		}
+		missingTokenIDs = append(missingTokenIDs, id)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, id := range missingTokenIDs {
+		if _, err := tx.Exec("UPDATE workspace_domains SET verification_token=? WHERE id=?", RandomID()[:32], id); err != nil {
+			return fmt.Errorf("backfill verification_token for %s: %w", id, err)
+		}
 	}
 	if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaVersion); err != nil {
 		return fmt.Errorf("record schema_version: %w", err)

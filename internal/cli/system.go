@@ -14,7 +14,7 @@ import (
 )
 
 func (c *cli) runSystem(args []string) error {
-	usage := errors.New("system telemetry | system prune [--yes]")
+	usage := errors.New("system telemetry | system prune [--yes] | system policies [show | set ...]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -26,6 +26,8 @@ func (c *cli) runSystem(args []string) error {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return c.followLive(ctx, map[string]string{"topic": "system_telemetry"}, c.printTelemetry)
+	case "policies":
+		return c.runSystemPolicies(args[1:])
 	case "prune":
 		if len(args) > 2 || len(args) == 2 && args[1] != "--yes" {
 			return usage

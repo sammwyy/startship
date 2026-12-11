@@ -127,20 +127,26 @@ func (a *Server) acmeSettings() ACMESettings {
 	}
 	return s
 }
-func (a *Server) certificateDomainsAllowed(ws string, domains []string) bool {
+func (a *Server) certificateDomainsAllowed(ws string, domains []string, adminBypass bool) bool {
 	if len(domains) == 0 {
 		return false
 	}
+	policy := a.platformPolicies().Domains
 	for _, d := range domains {
 		if strings.HasPrefix(d, "*.") {
 			base, valid := canonicalHostname(strings.TrimPrefix(d, "*."))
 			if !valid || len(base) > 251 {
 				return false
 			}
+			if adminBypass && policy.AdminBypass {
+				continue
+			}
 			ok := false
 			for _, claim := range a.domains(ws) {
 				if claim.Subdomains && (base == claim.Name || descendant(base, claim.Name)) {
-					ok = true
+					if !policy.RequireDNSVerification || claim.Verified {
+						ok = true
+					}
 				}
 			}
 			if !ok {
@@ -148,7 +154,7 @@ func (a *Server) certificateDomainsAllowed(ws string, domains []string) bool {
 			}
 		} else {
 			host, valid := canonicalHostname(d)
-			if !valid || !a.routeAllowed(ws, host) {
+			if !valid || !a.routeAllowed(ws, host, adminBypass) {
 				return false
 			}
 		}
@@ -175,6 +181,8 @@ func (a *Server) certificatesAPI(w http.ResponseWriter, r *http.Request, p []str
 				fail(w, 500, "save failed")
 			} else {
 				a.audit(r.Context(), uid, "acme.settings", "ACME settings", scopePlatform, "", nil)
+				a.ensureDashboardCertificate()
+				a.live.publish(liveEvent{id: "system_dashboard", changeKey: "system_dashboard"})
 				reply(w, 200, s)
 			}
 		default:
@@ -235,7 +243,7 @@ func (a *Server) certificatesAPI(w http.ResponseWriter, r *http.Request, p []str
 				fail(w, 400, err.Error())
 				return true
 			}
-			if !a.certificateDomainsAllowed(ws.ID, c.Domains) {
+			if !a.certificateDomainsAllowed(ws.ID, c.Domains, x.admin) {
 				fail(w, 403, "certificate names are not permitted by workspace domains")
 				return true
 			}

@@ -125,6 +125,8 @@ func (a *Server) systemAPI(w http.ResponseWriter, r *http.Request, p []string, u
 	switch p[2] {
 	case "dashboard":
 		a.dashboardSettingsAPI(w, r, uid, x)
+	case "policies":
+		a.policiesAPI(w, r, uid, x)
 	case "interfaces":
 		a.interfacesAPI(w, r, uid, x)
 	case "router":

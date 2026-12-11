@@ -165,12 +165,13 @@ func protectionPaths(paths []string) ([]string, error) {
 
 func (a *Server) protectionDashboard() string {
 	raw := strings.TrimSpace(os.Getenv("STARTSHIP_PROTECTION_DASHBOARD_URL"))
-	if raw == "" && a.dashboardDomain != "" {
-		host, ok := canonicalHostname(a.dashboardDomain)
+	dashboard := a.currentDashboardDomain()
+	if raw == "" && dashboard != "" {
+		host, ok := canonicalHostname(dashboard)
 		if !ok {
 			return ""
 		}
-		if a.https {
+		if a.https || a.hasUsableDashboardCertificate(host) {
 			if port := a.publicRouter().HTTPSPort(); port != "" && port != "443" {
 				host = net.JoinHostPort(host, port)
 			}

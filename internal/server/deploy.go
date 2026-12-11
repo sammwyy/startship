@@ -63,6 +63,9 @@ func (a *Server) clone(app Record, dir string, out io.Writer) error {
 		return a.cloneGitHub(app, dir)
 	}
 	raw := app.GitURL
+	if e := a.validateGitSource(raw, true); e != nil {
+		return e
+	}
 	if app.GitToken != "" {
 		u, e := url.Parse(raw)
 		if e != nil {
@@ -74,7 +77,11 @@ func (a *Server) clone(app Record, dir string, out io.Writer) error {
 		u.User = url.UserPassword("x-access-token", app.GitToken)
 		raw = u.String()
 	}
-	return command("", out, "git", "clone", "--depth", "1", "--branch", app.Branch, "--", raw, dir)
+	args := []string{"clone", "--depth", "1", "--branch", app.Branch, "--", raw, dir}
+	if !a.platformPolicies().GitSource.AllowLocal {
+		args = append([]string{"-c", "protocol.file.allow=never"}, args...)
+	}
+	return command("", out, "git", args...)
 }
 func (a *Server) enqueueDeployment(app Record, d Record) (Record, error) {
 	if d.RedeployOf == "" {

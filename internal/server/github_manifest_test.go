@@ -27,6 +27,7 @@ func testGitHubManifestStart(t *testing.T, f rbacFixture, cookie *http.Cookie, i
 }
 
 func TestGitHubManifestConnectsWorkspace(t *testing.T) {
+	t.Setenv("STARTSHIP_TRUSTED_PROXIES", "192.0.2.1/32")
 	f := newRBACFixture(t)
 	gh := newFakeGitHub(t, f.a)
 	gh.manifestPEM = githubTestPEM(t)

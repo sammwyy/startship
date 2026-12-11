@@ -222,6 +222,8 @@ func (a *Server) checkoutBuildBot(ctx context.Context, project, run Record, chec
 		auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 		env = append(env, "GIT_CONFIG_COUNT=4",
 			"GIT_CONFIG_KEY_3=http.https://github.com/.extraHeader", "GIT_CONFIG_VALUE_3=Authorization: Basic "+auth)
+	} else if err := a.validateGitSource(remote, true); err != nil {
+		return "", "", err
 	}
 	git := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", args...)

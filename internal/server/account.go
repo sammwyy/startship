@@ -64,7 +64,7 @@ func (a *Server) authenticate(r *http.Request) (s sessionIdentity) {
 	return s
 }
 
-func setAuthCookie(w http.ResponseWriter, r *http.Request, name, token string, expires int64) {
+func (a *Server) setAuthCookie(w http.ResponseWriter, r *http.Request, name, token string, expires int64) {
 	path := "/"
 	if name == refreshCookie {
 		path = "/api"
@@ -74,7 +74,7 @@ func setAuthCookie(w http.ResponseWriter, r *http.Request, name, token string, e
 		maxAge = max(1, int(expires-time.Now().Unix()))
 	}
 	http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: path, HttpOnly: true,
-		Secure: secureRequest(r), SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
+		Secure: a.secureRequest(r), SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 }
 
 func issueAccess(tx *sql.Tx, sid string, now, sessionExpiry int64) (string, int64, error) {
@@ -171,8 +171,8 @@ func (a *Server) login(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithValue(r.Context(), sessionKey{}, sessionIdentity{userID: uid, sessionID: sid})
 	a.audit(ctx, uid, "session.login", "Signed in", scopeAccount, uid, nil)
 	a.publishAccount(uid)
-	setAuthCookie(w, r, accessCookie, token, tokenExpiry)
-	setAuthCookie(w, r, refreshCookie, refresh, expires)
+	a.setAuthCookie(w, r, accessCookie, token, tokenExpiry)
+	a.setAuthCookie(w, r, refreshCookie, refresh, expires)
 	reply(w, 200, map[string]string{"id": uid})
 }
 
@@ -205,7 +205,7 @@ func (a *Server) refreshSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "session unavailable")
 		return
 	}
-	setAuthCookie(w, r, accessCookie, token, tokenExpiry)
+	a.setAuthCookie(w, r, accessCookie, token, tokenExpiry)
 	reply(w, 200, map[string]bool{"ok": true})
 }
 
@@ -275,8 +275,8 @@ func (a *Server) endSession(w http.ResponseWriter, r *http.Request, s sessionIde
 	a.audit(r.Context(), s.userID, action, target, scopeAccount, s.userID, map[string]string{"session_id": sid})
 	a.publishAccount(s.userID)
 	if sid == s.sessionID {
-		setAuthCookie(w, r, accessCookie, "", 0)
-		setAuthCookie(w, r, refreshCookie, "", 0)
+		a.setAuthCookie(w, r, accessCookie, "", 0)
+		a.setAuthCookie(w, r, refreshCookie, "", 0)
 	}
 	reply(w, 200, map[string]bool{"ok": true})
 }
@@ -293,8 +293,8 @@ func (a *Server) logout(w http.ResponseWriter, r *http.Request) {
 		a.endSession(w, r, s, s.sessionID, "session.logout")
 		return
 	}
-	setAuthCookie(w, r, accessCookie, "", 0)
-	setAuthCookie(w, r, refreshCookie, "", 0)
+	a.setAuthCookie(w, r, accessCookie, "", 0)
+	a.setAuthCookie(w, r, refreshCookie, "", 0)
 	reply(w, 200, map[string]bool{"ok": true})
 }
 
@@ -445,8 +445,8 @@ func (a *Server) updateAccount(w http.ResponseWriter, r *http.Request, s session
 		a.audit(r.Context(), s.userID, "account.update", "Account settings", scopeAccount, s.userID, map[string]any{"changed": changed})
 	}
 	if rotate {
-		setAuthCookie(w, r, accessCookie, token, accessExpiry)
-		setAuthCookie(w, r, refreshCookie, refresh, expiry)
+		a.setAuthCookie(w, r, accessCookie, token, accessExpiry)
+		a.setAuthCookie(w, r, refreshCookie, refresh, expiry)
 		a.publishAccount(s.userID)
 	}
 	if completed {

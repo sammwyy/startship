@@ -151,15 +151,7 @@ func effectiveDomain(domains []WorkspaceDomain, host string) (WorkspaceDomain, s
 	return best, coverage
 }
 
-func authorizeHost(q domainQuery, ws, kind, target, host string) error {
-	domains, err := readDomains(q, ws)
-	if err != nil {
-		return err
-	}
-	d, coverage := effectiveDomain(domains, host)
-	if coverage == "" {
-		return domainFailure(403, host+" is not covered by a workspace domain")
-	}
+func (a *Server) authorizeHost(q domainQuery, ws, kind, target, host string, adminBypass bool) error {
 	var projectID string
 	switch kind {
 	case targetRecipeApp:
@@ -170,7 +162,6 @@ func authorizeHost(q domainQuery, ws, kind, target, host string) error {
 			}
 			return err
 		}
-		return nil
 	case targetEnvironment:
 		if err := q.QueryRow("SELECT project_id FROM environments WHERE id=? AND workspace_id=? AND state='enabled'", target, ws).Scan(&projectID); err != nil {
 			if err == sql.ErrNoRows {
@@ -180,6 +171,44 @@ func authorizeHost(q domainQuery, ws, kind, target, host string) error {
 		}
 	default:
 		return fmt.Errorf("invalid hostname target kind %q", kind)
+	}
+
+	policy := platformPoliciesFrom(q).Domains
+	if adminBypass && policy.AdminBypass {
+		return nil
+	}
+
+	domains, err := readDomains(q, ws)
+	if err != nil {
+		return err
+	}
+	d, coverage := effectiveDomain(domains, host)
+	if coverage == "" {
+		if !policy.RestrictProjectDomains {
+			allDomains, err := readDomains(q, "")
+			if err != nil {
+				return err
+			}
+			for _, other := range allDomains {
+				if other.WorkspaceID != ws && other.matches(host) {
+					return domainFailure(403, host+" is owned by another workspace")
+				}
+			}
+			if policy.RequireDNSVerification {
+				return domainFailure(403, host+" must be registered and DNS-verified in this workspace before use")
+			}
+			return nil
+		}
+		return domainFailure(403, host+" is not covered by a workspace domain")
+	}
+	if policy.RequireDNSVerification && !d.Verified {
+		return domainFailure(403, d.Name+" must pass DNS verification before routing traffic")
+	}
+	if kind == targetRecipeApp {
+		return nil
+	}
+	if !policy.RestrictProjectDomains {
+		return nil
 	}
 	if d.policy(coverage) == policyAll {
 		return nil
@@ -196,11 +225,11 @@ func authorizeHost(q domainQuery, ws, kind, target, host string) error {
 	return domainFailure(403, host+" is not delegated to this project environment")
 }
 
-func (a *Server) claimHost(tx *store.Tx, ws, kind, target, host string) (bool, error) {
-	if dashboard, ok := canonicalHostname(a.dashboardDomain); ok && dashboard == host {
+func (a *Server) claimHost(tx *store.Tx, ws, kind, target, host string, adminBypass bool) (bool, error) {
+	if dashboard, ok := canonicalHostname(a.currentDashboardDomain()); ok && dashboard == host {
 		return false, domainFailure(409, "that hostname serves the Startship dashboard")
 	}
-	if err := authorizeHost(tx, ws, kind, target, host); err != nil {
+	if err := a.authorizeHost(tx, ws, kind, target, host, adminBypass); err != nil {
 		return false, err
 	}
 	var claimedWorkspace, claimedKind, claimedTarget string

@@ -132,7 +132,7 @@ func (c *cli) runInterfaces(args []string) error {
 
 func (c *cli) runDashboard(args []string) error {
 	const path = "system/dashboard"
-	const usage = "usage: dashboard [show | set [--listen ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--port PORT]]"
+	const usage = "usage: dashboard [show | set [--listen ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--port PORT] [--domain HOST] [--trusted-proxies CIDR[,CIDR]]]"
 	op := "show"
 	if len(args) > 0 {
 		op, args = args[0], args[1:]
@@ -140,13 +140,17 @@ func (c *cli) runDashboard(args []string) error {
 	var listenEntries []string
 	var ifaceValue string
 	var portValue string
+	var hasDomain bool
+	var domainValue string
+	var hasTrustedProxies bool
+	var trustedProxiesValue []string
 	switch op {
 	case "show":
 		if len(args) != 0 {
 			return fmt.Errorf("%s", usage)
 		}
 	case "set":
-		opts, err := parseAccessArgs(args, "listen interface port")
+		opts, err := parseAccessArgs(args, "listen interface port domain trusted-proxies")
 		if err != nil {
 			return err
 		}
@@ -179,41 +183,73 @@ func (c *cli) runDashboard(args []string) error {
 				return fmt.Errorf("--interface: %w", err)
 			}
 		}
+		if opts.has("domain") {
+			hasDomain = true
+			domainValue = strings.TrimSpace(opts.value("domain"))
+		}
+		if opts.has("trusted-proxies") {
+			hasTrustedProxies = true
+			raw := strings.TrimSpace(opts.value("trusted-proxies"))
+			if raw == "" {
+				trustedProxiesValue = []string{}
+			} else {
+				for _, entry := range strings.Split(raw, ",") {
+					if trimmed := strings.TrimSpace(entry); trimmed != "" {
+						trustedProxiesValue = append(trustedProxiesValue, trimmed)
+					}
+				}
+			}
+		}
 	default:
 		return fmt.Errorf("unknown dashboard command %q; %s", op, usage)
 	}
 
-	current, err := c.request("GET", path, nil)
-	if err != nil {
-		return err
-	}
 	if op == "show" {
-		return c.print(current)
-	}
-	m, ok := current.(map[string]any)
-	if !ok {
-		return fmt.Errorf("invalid dashboard settings response")
-	}
-	currentListen, isList := m["dashboard_listen"].([]any)
-	if !isList {
-		return fmt.Errorf("invalid dashboard settings response")
-	}
-	nextListen := listenEntries
-	if len(nextListen) == 0 {
-		port := portValue
-		if port == "" {
-			port = listenPort(currentListen, "9000")
-		}
-		if ifaceValue != "" {
-			nextListen, err = buildInterfaceListens(ifaceValue, port)
-		} else {
-			nextListen, err = replaceListenPort(currentListen, port)
-		}
+		current, err := c.request("GET", path, nil)
 		if err != nil {
 			return err
 		}
+		return c.print(current)
 	}
-	result, err := c.request("PUT", path, map[string]any{"dashboard_listen": nextListen})
+
+	payload := map[string]any{}
+	if len(listenEntries) > 0 || ifaceValue != "" || portValue != "" {
+		current, err := c.request("GET", path, nil)
+		if err != nil {
+			return err
+		}
+		m, ok := current.(map[string]any)
+		if !ok {
+			return fmt.Errorf("invalid dashboard settings response")
+		}
+		currentListen, isList := m["dashboard_listen"].([]any)
+		if !isList {
+			return fmt.Errorf("invalid dashboard settings response")
+		}
+		nextListen := listenEntries
+		if len(nextListen) == 0 {
+			port := portValue
+			if port == "" {
+				port = listenPort(currentListen, "9000")
+			}
+			if ifaceValue != "" {
+				nextListen, err = buildInterfaceListens(ifaceValue, port)
+			} else {
+				nextListen, err = replaceListenPort(currentListen, port)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		payload["dashboard_listen"] = nextListen
+	}
+	if hasDomain {
+		payload["dashboard_domain"] = domainValue
+	}
+	if hasTrustedProxies {
+		payload["trusted_proxies"] = trustedProxiesValue
+	}
+	result, err := c.request("PUT", path, payload)
 	if err != nil {
 		return err
 	}

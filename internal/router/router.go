@@ -74,13 +74,14 @@ type Options struct {
 	HTTPSPort      string
 }
 type Router struct {
-	snapshot   atomic.Pointer[Snapshot]
-	httpsPort  atomic.Value
-	httpPort   atomic.Value
-	protection protectionGate
-	hooks      Hooks
-	options    Options
-	inspector  *Inspector
+	snapshot       atomic.Pointer[Snapshot]
+	httpsPort      atomic.Value
+	httpPort       atomic.Value
+	trustedProxies atomic.Pointer[[]netip.Prefix]
+	protection     protectionGate
+	hooks          Hooks
+	options        Options
+	inspector      *Inspector
 }
 
 func New(hooks Hooks, options Options) *Router {
@@ -111,6 +112,18 @@ func (r *Router) SetHTTPSPort(port string) {
 
 func (r *Router) HTTPSPort() string {
 	return r.httpsPort.Load().(string)
+}
+
+func (r *Router) SetTrustedProxies(proxies []netip.Prefix) {
+	copied := append([]netip.Prefix(nil), proxies...)
+	r.trustedProxies.Store(&copied)
+}
+
+func (r *Router) getTrustedProxies() []netip.Prefix {
+	if p := r.trustedProxies.Load(); p != nil {
+		return *p
+	}
+	return r.options.TrustedProxies
 }
 
 // Update takes ownership of copies of the routing slices and maps. Engines are immutable.

@@ -125,6 +125,11 @@ func TestBuildAndDetectionUseProjectSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pPolicy := defaultPlatformPolicies()
+	pPolicy.GitSource.AllowLocal = true
+	if err := a.savePlatformPolicies(pPolicy); err != nil {
+		t.Fatal(err)
+	}
 	source := Record{ID: randomID(), Kind: "projects", Owner: uid, GitURL: "file://" + repo, Branch: "main"}
 	a.store.Save(source)
 	h := a.api()

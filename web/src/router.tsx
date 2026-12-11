@@ -127,6 +127,13 @@ export const router = createHashRouter([
                     }),
                   },
                   {
+                    path: "policies",
+                    lazy: async () => ({
+                      Component: (await import("./views/SystemPoliciesView"))
+                        .SystemPoliciesView,
+                    }),
+                  },
+                  {
                     path: "nodes",
                     lazy: async () => ({
                       Component: (await import("./views/NodesView")).NodesView,
