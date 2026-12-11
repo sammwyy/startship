@@ -1,8 +1,10 @@
+import { syntaxTree } from "@codemirror/language";
+import { EditorState } from "@codemirror/state";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import FileExplorer from "./FileExplorer";
-import { fileLanguage, formatFile } from "./FileEditor";
+import { fileLanguage, formatFile, loadFileSyntax } from "./FileEditor";
 import { fileEndpoint } from "../services/files";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -118,6 +120,17 @@ describe("file explorer", () => {
 });
 
 describe("file editor", () => {
+  it("loads TSX syntax without enabling it for plain text", async () => {
+    const doc = 'const name: string = "Startship"; <p>{name}</p>';
+    const tsx = EditorState.create({
+      doc,
+      extensions: await loadFileSyntax("example.tsx"),
+    });
+    expect(syntaxTree(tsx).toString()).toContain("TypeAnnotation");
+    expect(syntaxTree(tsx).toString()).toContain("JSXElement");
+    expect(await loadFileSyntax("example.txt")).toEqual([]);
+  });
+
   it("detects config formats and formats JSON and YAML", async () => {
     expect(fileLanguage("/Dockerfile.worker")).toBe("dockerfile");
     expect(fileLanguage("/.env.local")).toBe("env");

@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
+import type { Extension } from "@codemirror/state";
 import { request } from "../services/api";
 import {
   childPath,
@@ -37,7 +38,7 @@ import { ErrorMessage } from "./ui";
 import "./FileExplorer.css";
 
 const FileEditor = lazy(() => import("./FileEditor"));
-type Edit = { path: string; saved: string; value: string };
+type Edit = { path: string; saved: string; value: string; syntax: Extension };
 type Form = {
   title: string;
   value?: string;
@@ -221,14 +222,15 @@ export default function FileExplorer({
     if (entry.type === "directory") directory(name);
     if (entry.type === "file")
       void run("Opening…", async () => {
-        const { text } = await request<{ text: string }>(
-          endpoint("text", name),
-        );
-        const editor = await import("./FileEditor");
+        const [{ text }, editor] = await Promise.all([
+          request<{ text: string }>(endpoint("text", name)),
+          import("./FileEditor"),
+        ]);
+        const syntax = await editor.loadFileSyntax(name);
         setFormatter(
           editor.fileFormatter(name) ? { run: editor.formatFile } : undefined,
         );
-        setEdit({ path: name, saved: text, value: text });
+        setEdit({ path: name, saved: text, value: text, syntax });
       });
   }
   function save() {
@@ -418,6 +420,7 @@ export default function FileExplorer({
           <Suspense fallback={<p className="files-empty">Loading editor…</p>}>
             <FileEditor
               name={edit.path}
+              syntax={edit.syntax}
               value={edit.value}
               readOnly={!caps?.write || !!busy}
               onChange={(value) =>
