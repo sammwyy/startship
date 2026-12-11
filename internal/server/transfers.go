@@ -175,7 +175,7 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 		return true
 	}
 	var in transferInput
-	if decode(w, r, &in) != nil || in.Resource.ID == "" {
+	if decodeMutationBody(w, r, &in) != nil || in.Resource.ID == "" {
 		fail(w, 400, "invalid transfer request")
 		return true
 	}

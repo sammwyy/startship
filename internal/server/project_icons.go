@@ -44,6 +44,10 @@ type faviconImage struct {
 
 func (a *Server) projectIconAPI(w http.ResponseWriter, r *http.Request, x *access, id string) {
 	if r.Method == http.MethodPut {
+		if _, err := bufferMutationBody(w, r, 4096); err != nil {
+			fail(w, 400, "invalid project icon settings")
+			return
+		}
 		a.transferMu.Lock()
 		defer a.transferMu.Unlock()
 	}

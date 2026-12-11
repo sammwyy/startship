@@ -101,6 +101,10 @@ func (a *Server) buildBotAPI(w http.ResponseWriter, r *http.Request, p []string,
 		return false
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if _, err := bufferMutationBody(w, r, mutationBodyLimit); err != nil {
+			fail(w, 400, "invalid Build Bot request")
+			return true
+		}
 		a.transferMu.Lock()
 		defer a.transferMu.Unlock()
 	}
