@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -255,8 +254,7 @@ func (a *Server) githubAppWebhook(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "GitHub App not configured")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 25<<20)
-	body, err := io.ReadAll(r.Body)
+	body, err := readMutationBody(w, r, 25<<20)
 	if err != nil || !verifySignature(g.Secret, body, r.Header.Get("X-Hub-Signature-256")) {
 		fail(w, 401, "invalid signature")
 		return

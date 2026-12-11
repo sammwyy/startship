@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -83,42 +82,23 @@ func buildBotPush(project Record, kind, delivery string, event githubWebhookEven
 	return out, (trigger == "push" || trigger == "both") && event.Ref == "refs/heads/"+project.Branch
 }
 
-func (a *Server) buildBotWebhook(w http.ResponseWriter, r *http.Request, project Record) {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
-	if err != nil || project.WebhookSecret == "" || !verifySignature(project.WebhookSecret, body, r.Header.Get("X-Hub-Signature-256")) {
-		fail(w, 401, "invalid signature")
-		return
-	}
-	kind, delivery := r.Header.Get("X-GitHub-Event"), r.Header.Get("X-GitHub-Delivery")
-	if kind == "ping" {
-		reply(w, 200, map[string]bool{"ok": true})
-		return
-	}
-	var event githubWebhookEvent
-	if delivery == "" || len(delivery) > 128 || json.Unmarshal(body, &event) != nil {
-		fail(w, 400, "invalid GitHub delivery")
-		return
-	}
+func (a *Server) dispatchBuildBotWebhook(project Record, kind, delivery string, event githubWebhookEvent) (int, any) {
 	if remote, err := url.Parse(project.GitURL); err == nil && strings.EqualFold(remote.Hostname(), "github.com") &&
 		!strings.EqualFold(strings.TrimSuffix(strings.Trim(remote.Path, "/"), ".git"), event.Repository.Name) {
-		fail(w, 400, "repository does not match this Build Bot project")
-		return
+		return 400, map[string]string{"error": "repository does not match this Build Bot project"}
 	}
 	in, matched := buildBotPush(project, kind, delivery, event)
 	if !matched {
-		reply(w, 200, map[string]bool{"ignored": true})
-		return
+		return 200, map[string]bool{"ignored": true}
 	}
 	run, queued, err := a.queueBuildBot(project, in, event.After)
 	if err != nil {
-		fail(w, 503, err.Error())
-		return
+		return 503, map[string]string{"error": err.Error()}
 	}
 	if !queued {
-		reply(w, 200, map[string]bool{"duplicate": true})
-		return
+		return 200, map[string]bool{"duplicate": true}
 	}
-	reply(w, 202, map[string]string{"id": run.ID})
+	return 202, map[string]string{"id": run.ID}
 }
 
 func (a *Server) dispatchBuildBotGitHub(workspace, integration, delivery, kind string, event githubWebhookEvent) error {

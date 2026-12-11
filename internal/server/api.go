@@ -505,9 +505,34 @@ func (a *Server) api() http.Handler {
 			a.projectIconAPI(w, r, x, p[2])
 			return
 		}
+		var body []byte
+		var archiveID, archiveName string
 		if r.Method != "GET" && (kind == "projects" || kind == "workspaces" || kind == "apps" || kind == "routes") {
+			if kind == "projects" && len(p) <= 3 && (r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH") &&
+				strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+				var ok bool
+				body, archiveID, archiveName, ok = a.stageProjectSource(w, r, x, p[2:])
+				if !ok {
+					return
+				}
+				defer func() {
+					if archiveID != "" {
+						os.Remove(a.sourceArchivePath(archiveID))
+					}
+				}()
+			} else {
+				var err error
+				body, err = bufferMutationBody(w, r, mutationBodyLimit)
+				if err != nil {
+					fail(w, 400, "invalid JSON")
+					return
+				}
+			}
 			a.transferMu.Lock()
 			defer a.transferMu.Unlock()
+			if archiveID != "" {
+				x = a.accessFor(requestSession(r.Context()))
+			}
 		}
 		containers := kind == "containers"
 		if containers {
@@ -898,16 +923,14 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		v := old
-		body, archive, e := projectSourceBody(w, r, kind)
 		fields := map[string]json.RawMessage{}
-		if e == nil {
-			if kind == "projects" {
-				fields, e = projectMutationFields(body)
-			} else {
-				e = json.Unmarshal(body, &fields)
-			}
+		var err error
+		if kind == "projects" {
+			fields, err = projectMutationFields(body)
+		} else {
+			err = json.Unmarshal(body, &fields)
 		}
-		if e != nil {
+		if err != nil {
 			fail(w, 400, "invalid JSON")
 			return
 		}
@@ -954,7 +977,7 @@ func (a *Server) api() http.Handler {
 			}
 			v.ProjectID = routeProject
 		}
-		if archive != nil {
+		if archiveID != "" {
 			fields["source_archive"] = nil
 		}
 		if old.ID != "" && (v.WorkspaceID != old.WorkspaceID || v.ProjectID != old.ProjectID) {
@@ -1004,7 +1027,7 @@ func (a *Server) api() http.Handler {
 				fail(w, 400, e.Error())
 				return
 			}
-			if archive != nil {
+			if archiveID != "" {
 				v.GitHub, v.GitURL, v.GitToken, v.Branch, v.WebhookSecret = nil, "", "", "", ""
 				v.AutoDeploy, v.Previews = false, false
 			} else if v.GitURL != "" || v.GitHub != nil {
@@ -1018,7 +1041,7 @@ func (a *Server) api() http.Handler {
 			}
 			if v.GitHub != nil {
 				v.GitURL, v.GitToken = githubCloneURL(v.GitHub.Repository), ""
-			} else if old.GitHub != nil && archive == nil {
+			} else if old.GitHub != nil && archiveID == "" {
 				if _, changed := fields["git_url"]; !changed {
 					fail(w, 400, "provide a Git URL when changing to a manual source")
 					return
@@ -1072,7 +1095,7 @@ func (a *Server) api() http.Handler {
 				if v.WebhookSecret == "" {
 					v.WebhookSecret = randomID()
 				}
-			} else if old.GitURL != "" && archive == nil {
+			} else if old.GitURL != "" && archiveID == "" {
 				fail(w, 400, "project source cannot be empty")
 				return
 			}
@@ -1168,13 +1191,8 @@ func (a *Server) api() http.Handler {
 			}
 			v.Owner = parent.Owner
 		}
-		if archive != nil {
-			var err error
-			v.SourceArchiveID, v.SourceArchive, err = a.saveSourceArchive(archive)
-			if err != nil {
-				fail(w, 400, err.Error())
-				return
-			}
+		if archiveID != "" {
+			v.SourceArchiveID, v.SourceArchive = archiveID, archiveName
 		}
 		save := a.store.Save
 		if kind == "routes" {
@@ -1196,12 +1214,10 @@ func (a *Server) api() http.Handler {
 			save = func(p Record) error { return a.saveProject(r.Context(), uid, p, old.ID == "", updateUptime) }
 		}
 		if e := save(v); e != nil {
-			if archive != nil {
-				os.Remove(a.sourceArchivePath(v.SourceArchiveID))
-			}
 			reportDomainError(w, e, "save failed")
 			return
 		}
+		archiveID = ""
 		if kind == "projects" && !v.Previews {
 			for _, preview := range a.previews(v.ID) {
 				if err := a.removePreview(preview); err != nil {
@@ -1244,34 +1260,61 @@ func verifySignature(secret string, body []byte, signature string) bool {
 	return hmac.Equal(got, m.Sum(nil))
 }
 func (a *Server) webhook(w http.ResponseWriter, r *http.Request, id string) {
-	a.transferMu.Lock()
-	defer a.transferMu.Unlock()
 	if r.Method != "POST" {
 		fail(w, 405, "method not allowed")
 		return
 	}
 	project, e := a.store.Get(id)
-	if e == nil && project.Kind == buildBotProjectKind {
-		a.buildBotWebhook(w, r, project)
-		return
-	}
-	if e != nil || project.Kind != "projects" {
+	if e != nil || (project.Kind != "projects" && project.Kind != buildBotProjectKind) {
 		fail(w, 404, "not found")
 		return
 	}
-	body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	limit := int64(mutationBodyLimit)
+	if project.Kind == buildBotProjectKind {
+		limit *= 2
+	}
+	body, e := readMutationBody(w, r, limit)
 	if e != nil || project.WebhookSecret == "" || !verifySignature(project.WebhookSecret, body, r.Header.Get("X-Hub-Signature-256")) {
 		fail(w, 401, "invalid signature")
 		return
 	}
+	kind, delivery := r.Header.Get("X-GitHub-Event"), r.Header.Get("X-GitHub-Delivery")
+	buildBot := project.Kind == buildBotProjectKind
+	if buildBot && kind == "ping" {
+		reply(w, 200, map[string]bool{"ok": true})
+		return
+	}
 	var event githubWebhookEvent
+	if buildBot && (delivery == "" || len(delivery) > 128) {
+		fail(w, 400, "invalid GitHub delivery")
+		return
+	}
 	if json.Unmarshal(body, &event) != nil {
+		if buildBot {
+			fail(w, 400, "invalid GitHub delivery")
+			return
+		}
 		fail(w, 400, "invalid JSON")
 		return
 	}
-	kind := r.Header.Get("X-GitHub-Event")
-	status, result := a.handleGitHubEvent(r.Context(), project, kind, event, r.Header.Get("X-GitHub-Delivery"))
+	status, result := a.dispatchProjectWebhook(r.Context(), project, kind, delivery, event)
 	reply(w, status, result)
+}
+
+func (a *Server) dispatchProjectWebhook(ctx context.Context, verified Record, kind, delivery string, event githubWebhookEvent) (int, any) {
+	a.transferMu.Lock()
+	defer a.transferMu.Unlock()
+	project, err := a.store.Get(verified.ID)
+	if err != nil || project.Kind != verified.Kind {
+		return 404, map[string]string{"error": "not found"}
+	}
+	if project.WebhookSecret != verified.WebhookSecret {
+		return 401, map[string]string{"error": "invalid signature"}
+	}
+	if project.Kind == buildBotProjectKind {
+		return a.dispatchBuildBotWebhook(project, kind, delivery, event)
+	}
+	return a.handleGitHubEvent(ctx, project, kind, event, delivery)
 }
 
 func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind string, event githubWebhookEvent, delivery string) (int, any) {

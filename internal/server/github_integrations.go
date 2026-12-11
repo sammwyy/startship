@@ -969,7 +969,7 @@ func (a *Server) projectSourceAPI(w http.ResponseWriter, r *http.Request, p []st
 			RepositoryID  int64  `json:"repository_id"`
 			Branch        string `json:"branch"`
 		}
-		if decode(w, r, &in) != nil {
+		if decodeMutationBody(w, r, &in) != nil {
 			fail(w, 400, "invalid JSON")
 			return true
 		}
