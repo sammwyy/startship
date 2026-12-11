@@ -32,6 +32,7 @@ import (
 
 type Server struct {
 	oom                  oomGuard
+	loginLimits          loginLimiter
 	buildBotMu           sync.Mutex
 	buildBotSlots        chan struct{}
 	buildBotQueue        int
@@ -214,7 +215,8 @@ func (a *Server) resetPassword(uid, pass string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec("UPDATE users SET password=?,must_change_password=1 WHERE id=?", string(hash), uid); err != nil {
+	var username string
+	if err = tx.QueryRow("UPDATE users SET password=?,must_change_password=1 WHERE id=? RETURNING username", string(hash), uid).Scan(&username); err != nil {
 		return err
 	}
 	if _, err = tx.Exec("DELETE FROM sessions WHERE user_id=?", uid); err != nil {
@@ -223,6 +225,7 @@ func (a *Server) resetPassword(uid, pass string) error {
 	if err = tx.Commit(); err != nil {
 		return err
 	}
+	a.loginLimits.clearAccount(username)
 	a.publishAccount(uid)
 	return nil
 }
