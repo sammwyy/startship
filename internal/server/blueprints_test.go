@@ -13,7 +13,10 @@ import (
 func TestBlueprintRoundTrip(t *testing.T) {
 	f := newRBACFixture(t)
 	projectPath := "projects/" + f.project.ID
-	accountRequest(t, f.h, "PATCH", projectPath, `{"git_url":"https://user:token@example.test/repo?key=sensitive","git_token":"private-token","root_dir":"app","port":4000}`, f.alice, 200)
+	accountRequest(t, f.h, "PATCH", projectPath, `{"git_url":"https://example.test/repo","git_token":"private-token","root_dir":"app","port":4000}`, f.alice, 200)
+	if err := f.a.store.Update(f.project.ID, func(r *Record) { r.GitURL = "https://user:token@example.test/repo?key=sensitive" }); err != nil {
+		t.Fatal(err)
+	}
 	envs := decodeBody[[]environmentRead](t, accountRequest(t, f.h, "GET", projectPath+"/environments", "", f.alice, 200).Body.Bytes())
 	accountRequest(t, f.h, "PUT", projectPath+"/environments/"+envs[0].ID+"/secrets/PRIVATE", `{"value":"encrypted-secret"}`, f.alice, 200)
 	if err := f.a.store.Tx(func(tx *store.Tx) error {

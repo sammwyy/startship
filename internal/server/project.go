@@ -229,7 +229,7 @@ func (a *Server) enqueueProjectWith(ctx context.Context, p Record, next Record, 
 	}
 	next.ID, next.Kind, next.Owner, next.Parent, next.ProjectID = randomID(), "releases", p.Owner, p.ID, p.ID
 	next.Status, next.Created, next.Name = "queued", time.Now().UTC(), p.Name
-	next.GitURL, next.GitToken, next.Branch = p.GitURL, p.GitToken, p.Branch
+	next.GitURL, next.GitToken, next.Branch = detect.ScrubGitURL(p.GitURL), p.GitToken, p.Branch
 	next.GitHub = p.GitHub
 	next.SourceArchiveID, next.SourceArchive = p.SourceArchiveID, p.SourceArchive
 	next.RootDir, next.BuildType, next.Port, next.Env, next.TestCommand, next.WebhookFilters = p.RootDir, p.BuildType, p.Port, maps.Clone(p.Env), p.TestCommand, p.WebhookFilters

@@ -1,6 +1,10 @@
 package migrate
 
-import "context"
+import (
+	"context"
+
+	"github.com/sammwyy/startship/internal/detect"
+)
 
 func DetectPlatform(ctx context.Context, host Host, platform Platform) DetectedPlatform {
 	if host == nil {
@@ -44,6 +48,7 @@ func RedactPlatform(dp DetectedPlatform) DetectedPlatform {
 	for i, p := range dp.Projects {
 		p.Env = nil
 		p.GitToken = ""
+		p.GitURL = detect.ScrubGitURL(p.GitURL)
 		if len(p.Logs) > 0 {
 			trimmed := make([]DiscoveredLog, len(p.Logs))
 			for j, l := range p.Logs {

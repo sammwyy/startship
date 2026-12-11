@@ -99,3 +99,61 @@ func TestEntrypoints(t *testing.T) {
 		t.Fatal("missing entrypoint accepted")
 	}
 }
+
+func TestValidateGitAndScrubGitURL(t *testing.T) {
+	valid := []string{
+		"https://github.com/org/repo.git",
+		"http://example.com/repo.git",
+		"ssh://git@github.com/org/repo.git",
+		"ssh://example.com/org/repo.git",
+		"file:///tmp/repo",
+	}
+	for _, raw := range valid {
+		if err := ValidateGit(raw); err != nil {
+			t.Errorf("ValidateGit(%q) unexpected error: %v", raw, err)
+		}
+		if got := ScrubGitURL(raw); got != raw {
+			t.Errorf("ScrubGitURL(%q) = %q, want unchanged", raw, got)
+		}
+	}
+
+	rejected := []string{
+		"https://user:secret@github.com/org/repo.git",
+		"https://ghp_secret@github.com/org/repo.git",
+		"https://:secret@github.com/org/repo.git",
+		"https://@github.com/org/repo.git",
+		"http://user:secret@example.com/repo.git",
+		"file://user:secret@localhost/tmp/repo",
+		"ssh://git:secret@github.com/org/repo.git",
+		"ssh://git:@github.com/org/repo.git",
+		"ssh://token@github.com/org/repo.git",
+		"-https://github.com/org/repo.git",
+		"ftp://example.com/repo.git",
+	}
+	for _, raw := range rejected {
+		if err := ValidateGit(raw); err == nil {
+			t.Errorf("ValidateGit(%q) = nil, want error", raw)
+		}
+	}
+
+	scrubCases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"https://user:secret@github.com/org/repo.git", "https://github.com/org/repo.git"},
+		{"https://ghp_secret@github.com/org/repo.git", "https://github.com/org/repo.git"},
+		{"http://user:secret@example.com/repo.git", "http://example.com/repo.git"},
+		{"file://user:secret@localhost/tmp/repo", "file://localhost/tmp/repo"},
+		{"ssh://git@github.com/org/repo.git", "ssh://git@github.com/org/repo.git"},
+		{"ssh://git:secret@github.com/org/repo.git", "ssh://github.com/org/repo.git"},
+		{"ssh://token@github.com/org/repo.git", "ssh://github.com/org/repo.git"},
+		{"https://user:p%zz@github.com/org/repo.git", "https://github.com/org/repo.git"},
+		{"https://user:a@b%zz@github.com/org/repo.git", "https://github.com/org/repo.git"},
+	}
+	for _, tc := range scrubCases {
+		if got := ScrubGitURL(tc.in); got != tc.want {
+			t.Errorf("ScrubGitURL(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sammwyy/startship/internal/detect"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -29,6 +30,7 @@ func (a *Server) getBuildBot(workspace, id string) (Record, error) {
 }
 
 func buildBotProjectView(r Record, editable bool) Record {
+	r.GitURL = detect.ScrubGitURL(r.GitURL)
 	if !editable {
 		r.WebhookSecret = ""
 		c := *r.BuildBot
