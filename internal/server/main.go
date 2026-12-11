@@ -99,6 +99,9 @@ func Run(settings config.Daemon) {
 	if e = a.bootstrapAdmin(os.Getenv("STARTSHIP_ADMIN_USER"), os.Getenv("STARTSHIP_ADMIN_PASSWORD")); e != nil {
 		log.Fatal(e)
 	}
+	if e = a.applySetupPolicies(settings.ConfigPath); e != nil {
+		log.Printf("Platform policies from startship setup were not applied: %v", e)
+	}
 	metricsContext, stopMetrics := context.WithCancel(context.Background())
 	defer stopMetrics()
 	nodeServer, e := a.startNodeTransport(metricsContext, os.Getenv("STARTSHIP_AGENT_ADDR"), os.Getenv("STARTSHIP_AGENT_URL"))

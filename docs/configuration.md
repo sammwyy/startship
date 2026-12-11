@@ -19,6 +19,14 @@ Startship loads settings at startup. For listener addresses (`dashboard_listen`,
 
 Run `startshipd --help` for the corresponding flags. Listeners accept `host:port`, `[IPv6]:port`, `:port` for all interfaces, or a name such as `eth0:9000` to bind the interface's current addresses. Environment variables accept comma-separated entries and listener flags can be repeated.
 
+## Setup wizard
+
+`startship setup` (alias `startship init`) asks five questions: who uses the server (solo self-hoster or team), how to reach the dashboard (loopback, a VPN interface, a tunnel, a reverse proxy, or an HTTPS admin domain with an automatic Let's Encrypt certificate), Git source policies, domain policies, and a final review. It detects Tailscale, Cloudflare Tunnel, WireGuard and other VPN interfaces, and LAN and public addresses to mark the safest option as `[recommended]`. Nothing is written until you confirm the summary.
+
+When the daemon is reachable, setup applies the answers through the API and saves them to the TOML. Before the first start it writes the TOML and leaves the platform policies in `setup-policies.json` next to it; the daemon applies and removes that file when it starts. The installer runs the wizard on a first install from a terminal; `--setup-mode solo|team` runs it unattended and `--no-setup` skips it. Explicit installer options such as `--dashboard-listen` take precedence over the wizard's answers.
+
+For scripts, pass `--non-interactive` with flags such as `--mode team`, `--exposure proxy --trusted-proxies 10.0.0.0/8`, `--exposure domain --domain admin.example.com --acme-email ops@example.com`, `--allow-private-git`, or `--require-dns-verification`. Run `startship setup --help` for the full list.
+
 ## Bind the dashboard privately
 
 For a native install, set `STARTSHIP_DASHBOARD_ADDR=127.0.0.1:9000` in the service environment or add this to the TOML file:

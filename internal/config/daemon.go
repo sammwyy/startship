@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -342,4 +343,10 @@ func (d *Daemon) export(keys ...string) error {
 		}
 	}
 	return nil
+}
+
+// SetupPoliciesPath is where `startship setup` leaves platform policies for
+// a daemon that is not running yet; the daemon applies them on start.
+func SetupPoliciesPath(configPath string) string {
+	return filepath.Join(filepath.Dir(Path(configPath)), "setup-policies.json")
 }
