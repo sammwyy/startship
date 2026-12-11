@@ -72,7 +72,7 @@ startship logs website
 startship containers list website
 ```
 
-`startship logs website` shows the build log; use `startship logs --container CONTAINER_ID` for runtime output. Use IDs when names are ambiguous. `startship --json` before a command requests the API response as JSON. `startship projects env set` replaces the whole environment, not just the named keys.
+`startship logs website` shows the build log; use `startship logs --container CONTAINER_ID` for runtime output and add `--follow` to stream it live. Filter any `logs` command with `--grep PATTERN` (case-insensitive text; add `--regex` for a regular expression) and `--level error|warn|info|debug`, which reads JSON `level`/`severity`/`lvl` fields and common plain-text prefixes such as `[WARN]` or `ERROR:`. `--json` after `logs` keeps only structured JSON lines and prints them as JSONL, for example `startship logs --container web --follow --level error --json | jq .`. Use IDs when names are ambiguous. `startship --json` before a command requests the API response as JSON. `startship projects env set` replaces the whole environment, not just the named keys.
 
 For a ZIP source, create a project with `startship projects create website Team --zip ./site.zip` or replace its source with `startship projects source website --zip ./site.zip`. Uploading does not deploy the project; run `startship deploy website --wait`. ZIP sources do not receive Git webhooks.
 
