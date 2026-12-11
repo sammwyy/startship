@@ -400,7 +400,11 @@ const usage = `startship [--json] COMMAND
   hooks resolve PROJECT ENVIRONMENT RELEASE RUN abandon|attest_completed --confirm
   projects strategy PROJECT [JSON] | compose validate PROJECT [JSON]
   deployments PROJECT [--environment NAME|ID] [--cursor CURSOR]
-  logs PROJECT | logs --container CONTAINER | logs --deployment RELEASE
+  logs PROJECT | logs --container CONTAINER [--follow] | logs --deployment RELEASE
+  logs ... [--grep PATTERN [--regex]] [--level error|warn|info|debug] [--json]
+                                 filter lines (case-insensitive); --level matches
+                                 JSON level/severity/lvl or plain-text prefixes;
+                                 --json after logs keeps only JSON lines (JSONL)
   containers list [PROJECT] | containers get ID
   routes list [PROJECT] | routes add PROJECT CONTAINER HOST [PATH] | routes rm ID
   routes update ID JSON          edit an existing route
@@ -538,11 +542,17 @@ func (c *cli) run(args []string) error {
 		return c.runExec(args[1:])
 	}
 	var a []string
+	var filter logFilter
 	wait, noCache := false, false
 	for _, s := range args {
 		switch s {
 		case "--json":
-			c.raw = true
+			// After `logs`, --json is the structured-lines filter; before a command it requests API JSON.
+			if len(a) > 0 && a[0] == "logs" {
+				a = append(a, s)
+			} else {
+				c.raw = true
+			}
 		case "--wait":
 			wait = true
 		case "--no-cache":
@@ -826,11 +836,24 @@ func (c *cli) run(args []string) error {
 	case "observability":
 		return c.runObservability(a)
 	case "deploy", "redeploy", "traffic", "logs":
+		if cmd == "logs" {
+			var e error
+			if filter, a, e = splitLogFilter(a); e != nil {
+				return e
+			}
+		}
 		if len(a) == 0 {
 			return errors.New("project or log target required")
 		}
 		if cmd == "logs" && slices.Contains(a, "--environment") {
-			return c.runEnvironmentLogs(a)
+			return c.runEnvironmentLogs(a, filter)
+		}
+		if cmd == "logs" && len(a) == 3 && a[0] == "--container" && a[2] == "--follow" {
+			id, e := c.resolve("containers", a[1])
+			if e != nil {
+				return e
+			}
+			return c.followContainerLogs(id, filter)
 		}
 		if cmd == "deploy" && len(a) == 3 && a[1] == "--environment" {
 			env, err := c.environmentPath(a[0], a[2])
@@ -1090,8 +1113,11 @@ func (c *cli) run(args []string) error {
 	if wait && (cmd == "deploy" || cmd == "redeploy" || cmd == "rollback") {
 		return c.waitDeployment(v)
 	}
-	if cmd == "logs" && !c.raw {
+	if cmd == "logs" && (filter.active || !c.raw) {
 		m, _ := v.(map[string]any)
+		if filter.active {
+			return filter.write(c.out, field(m, "log"), "")
+		}
 		fmt.Fprintln(c.out, field(m, "log"))
 		return nil
 	}

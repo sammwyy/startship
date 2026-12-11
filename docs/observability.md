@@ -22,6 +22,7 @@ startship metrics export my-project --environment Production --format csv > metr
 startship metrics query --node local
 startship metrics query --service SERVICE_ID
 startship logs my-project --follow --environment Production --deployment DEPLOYMENT_ID
+startship logs my-project --follow --environment Production --level error --grep timeout
 startship observability get system
 startship observability get my-workspace
 startship observability set my-workspace policy.json

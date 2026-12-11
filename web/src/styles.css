@@ -1780,3 +1780,326 @@
     display: block;
   }
 }
+.log-explorer-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  font-size: 11px;
+}
+.log-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 220px;
+  min-width: 180px;
+  height: 32px;
+  margin: 0;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--field);
+}
+.log-search:focus-within {
+  border-color: var(--accent-ink);
+}
+.log-search .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+.log-search input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font:
+    11px ui-monospace,
+    SFMono-Regular,
+    monospace;
+  color: var(--text);
+}
+.log-search input[aria-invalid="true"] {
+  color: var(--error);
+}
+.log-search-count {
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.log-search .log-regex {
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  font:
+    11px ui-monospace,
+    monospace;
+}
+.log-search .log-regex[aria-pressed="true"] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.log-levels,
+.log-error-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.log-levels button {
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.log-levels button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.log-level-count {
+  color: var(--faint);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.log-error-nav {
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.log-error-nav span {
+  min-width: 52px;
+  text-align: center;
+  white-space: nowrap;
+}
+.log-error-nav .icon-button,
+.log-explorer-bar .log-actions .icon-button {
+  width: 28px;
+  min-height: 26px;
+  padding: 5px;
+  border: 0;
+}
+.log-explorer-bar .log-actions {
+  margin-left: auto;
+  gap: 4px;
+}
+.log-rows {
+  flex: 1;
+  min-height: 320px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 0;
+  background: var(--terminal);
+  font:
+    11px/1.75 ui-monospace,
+    SFMono-Regular,
+    monospace;
+  --log-time: 0px;
+  --log-level: 0px;
+}
+.log-rows.has-time {
+  --log-time: 92px;
+}
+.log-rows.has-level {
+  --log-level: 52px;
+}
+.log-rows > .log-placeholder {
+  margin: 0;
+  padding: 12px 18px;
+}
+.log-entry {
+  border-left: 2px solid transparent;
+}
+.log-entry.current {
+  border-left-color: var(--error);
+  background: var(--error-bg);
+}
+.log-plain,
+.log-summary {
+  display: grid;
+  grid-template-columns: var(--log-time) var(--log-level) minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: baseline;
+  padding: 0 18px 0 16px;
+}
+.log-rows:not(.has-time) :is(.log-plain, .log-summary) .log-time,
+.log-rows:not(.has-level) :is(.log-plain, .log-summary) .log-level {
+  display: none;
+}
+.log-rows:not(.has-time):not(.has-level) :is(.log-plain, .log-summary) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.log-rows.has-time:not(.has-level) :is(.log-plain, .log-summary),
+.log-rows.has-level:not(.has-time) :is(.log-plain, .log-summary) {
+  grid-template-columns: max(var(--log-time), var(--log-level)) minmax(0, 1fr);
+}
+.log-summary {
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  white-space: normal;
+}
+.log-summary:hover,
+.log-structured.open .log-summary {
+  background: var(--raised);
+}
+.log-time {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.log-level-badge {
+  display: inline-block;
+  min-width: 42px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  line-height: 16px;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--muted);
+  background: var(--raised);
+}
+.log-level-badge.error {
+  color: var(--error);
+  background: var(--error-bg);
+}
+.log-level-badge.warn {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+.log-level-badge.info {
+  color: var(--text);
+}
+.log-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log-no-wrap .log-text {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.log-no-wrap .log-summary .log-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log-plain.level-error .log-text {
+  color: var(--error);
+}
+.log-plain.level-warn .log-text {
+  color: var(--warning);
+}
+.log-output {
+  margin-right: 8px;
+  color: var(--faint);
+}
+.log-message {
+  color: var(--text);
+}
+.log-keys {
+  margin-left: 12px;
+  color: var(--faint);
+}
+.log-rows mark {
+  border-radius: 2px;
+  color: var(--accent-text);
+  background: var(--accent);
+}
+.log-inspector {
+  margin: 2px 18px 8px calc(16px + var(--log-time) + var(--log-level) + 20px);
+  padding: 8px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 11px;
+}
+.log-rows:not(.has-time):not(.has-level) .log-inspector {
+  margin-left: 16px;
+}
+.log-inspector dl {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
+  margin: 0;
+}
+.log-inspector dl > div {
+  display: contents;
+}
+.log-inspector dt,
+.log-inspector dd {
+  padding: 2px 12px;
+}
+.log-inspector dt {
+  color: var(--muted);
+}
+.log-inspector dd {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.log-inspector code {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.log-inspector dd .icon-button {
+  width: 22px;
+  min-height: 20px;
+  padding: 3px;
+  border: 0;
+  opacity: 0;
+}
+.log-inspector dl > div:hover .icon-button,
+.log-inspector dd .icon-button:focus-visible {
+  opacity: 1;
+}
+.log-inspector .icon-button .icon,
+.log-copy-json .icon {
+  width: 12px;
+  height: 12px;
+}
+.log-copy-json {
+  min-height: 26px;
+  margin: 8px 12px 0;
+  padding: 3px 9px;
+  font-size: 10px;
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .log-explorer-bar .log-actions {
+    margin-left: 0;
+  }
+  .log-rows.has-time {
+    --log-time: 0px;
+  }
+  .log-rows .log-time {
+    display: none;
+  }
+}
+.logs-view .log-explorer .log-rows {
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
+}
