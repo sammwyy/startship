@@ -110,7 +110,9 @@ function LogRow({
           <span className="log-message">
             <Highlight text={line.message || "—"} matcher={matcher} />
           </span>
-          <span className="log-keys">{preview(line.fields)}</span>
+          <span className="log-keys">
+            <Highlight text={preview(line.fields)} matcher={matcher} />
+          </span>
         </span>
       </button>
       {open && (

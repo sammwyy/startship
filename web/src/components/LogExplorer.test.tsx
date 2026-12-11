@@ -46,6 +46,10 @@ describe("log explorer", () => {
     });
     expect(screen.getByText("1 match")).toBeTruthy();
     expect(rows.querySelector("mark")?.textContent).toBe("disk");
+    fireEvent.change(screen.getByLabelText("Search logs"), {
+      target: { value: "pg" },
+    });
+    expect(rows.querySelector(".log-keys mark")?.textContent).toBe("pg");
   });
   it("toggles regex mode and flags invalid patterns", () => {
     view();
