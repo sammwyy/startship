@@ -49,19 +49,21 @@ func (x *access) canProduction(project Record, permission string) bool {
 	return x.can(project, permission) && x.productionAllows(project, permission)
 }
 
-func (x *access) recordEnvironmentAllows(r Record, project, permission string) bool {
-	id := r.EnvironmentID
+func recordEnvironmentID(r Record) string {
 	if r.PreviewID != "" {
-		id = r.PreviewID
-	} else if r.Kind == "previews" {
-		id = r.ID
+		return r.PreviewID
 	}
+	if r.Kind == "previews" {
+		return r.ID
+	}
+	return r.EnvironmentID
+}
+
+func (x *access) recordEnvironmentAllows(r Record, project, permission string) bool {
+	id := recordEnvironmentID(r)
 	if id == "" && r.AppID != "" && r.Kind != "apps" {
 		if app, err := x.a.store.Get(r.AppID); err == nil {
-			id = app.EnvironmentID
-			if app.PreviewID != "" {
-				id = app.PreviewID
-			}
+			id = recordEnvironmentID(app)
 		}
 	}
 	return x.environmentAllows(x.a.store.DB, Record{ID: project}, id, permission)

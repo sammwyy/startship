@@ -35,8 +35,12 @@ func (a *Server) resolveFileTarget(p []string) (fileTarget, string, bool) {
 				project, err := a.store.Get(c.ProjectID)
 				if err == nil && project.Kind == "projects" {
 					t.workspace, t.project = projectWorkspace(project), project.ID
+					t.projectContainer, t.environment = true, recordEnvironmentID(c)
 					if d, err := a.store.Get(c.Active); err == nil && d.Kind == "deployments" && d.AppID == c.ID {
 						t.container = d.Container
+						if environment := recordEnvironmentID(d); environment != "" {
+							t.environment = environment
+						}
 					}
 				}
 			}
@@ -99,7 +103,16 @@ func (a *Server) filesAPI(w http.ResponseWriter, r *http.Request, p []string, ui
 		return true
 	}
 	perms := x.masked(x.at(target.workspace, target.project), target.workspace)
-	if !perms["files.read"] || r.Method != http.MethodGet && !perms["files.write"] {
+	allowed := func(permission string) bool {
+		return perms[permission] && (!target.projectContainer ||
+			x.environmentAllows(a.store.DB, Record{ID: target.project}, target.environment, permission))
+	}
+	if !allowed("files.read") {
+		forbidden(w)
+		return true
+	}
+	write := allowed("files.write")
+	if r.Method != http.MethodGet && !write {
 		forbidden(w)
 		return true
 	}
@@ -123,7 +136,7 @@ func (a *Server) filesAPI(w http.ResponseWriter, r *http.Request, p []string, ui
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	fs, close, err := target.open(ctx, perms["files.write"] && (r.Method != "GET" || target.volume == ""))
+	fs, close, err := target.open(ctx, write && (r.Method != "GET" || target.volume == ""))
 	defer close()
 	if err != nil {
 		status := 502
@@ -134,7 +147,7 @@ func (a *Server) filesAPI(w http.ResponseWriter, r *http.Request, p []string, ui
 		return true
 	}
 	if target.volume != "" && op == "list" {
-		fs.write, fs.move = perms["files.write"], perms["files.write"]
+		fs.write, fs.move = write, write
 		if !fs.write {
 			fs.reason = "You have read-only file access."
 		}

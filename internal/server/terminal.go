@@ -16,7 +16,7 @@ import (
 )
 
 type terminalTarget struct {
-	container, workspace, project, name string
+	container, workspace, project, environment, name string
 }
 
 func (a *Server) resolveTerminalTarget(p []string) (terminalTarget, bool) {
@@ -25,9 +25,12 @@ func (a *Server) resolveTerminalTarget(p []string) (terminalTarget, bool) {
 	case len(p) == 4 && p[1] == "containers" && p[3] == "exec":
 		if c, err := a.store.Get(p[2]); err == nil && c.Kind == "apps" {
 			if project, err := a.store.Get(c.ProjectID); err == nil && project.Kind == "projects" {
-				t = terminalTarget{workspace: projectWorkspace(project), project: project.ID, name: c.ID}
+				t = terminalTarget{workspace: projectWorkspace(project), project: project.ID, environment: recordEnvironmentID(c), name: c.ID}
 				if d, err := a.store.Get(c.Active); err == nil && d.Kind == "deployments" && d.AppID == c.ID && d.RemoteRuntime == "" {
 					t.container = d.Container
+					if environment := recordEnvironmentID(d); environment != "" {
+						t.environment = environment
+					}
 				}
 			}
 		}
@@ -54,7 +57,9 @@ func (a *Server) resolveTerminalTarget(p []string) (terminalTarget, bool) {
 }
 
 func (t terminalTarget) allowed(x *access) bool {
-	return x.memberOf(t.workspace) && x.at(t.workspace, t.project)["containers.exec"]
+	const permission = "containers.exec"
+	return x.memberOf(t.workspace) && x.at(t.workspace, t.project)[permission] &&
+		(t.project == "" || x.environmentAllows(x.a.store.DB, Record{ID: t.project}, t.environment, permission))
 }
 
 type terminalMessage struct {
