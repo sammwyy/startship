@@ -14,6 +14,7 @@ import type {
   Workspace,
   UpdateInfo,
   DashboardConfig,
+  PlatformPolicies,
   NetworkInterface,
   RouterConfig,
   MigrationDetectedPlatform,
@@ -78,6 +79,7 @@ export const queries = {
     retry: false,
   }),
   dashboard: () => resource<DashboardConfig>("system/dashboard"),
+  policies: () => resource<PlatformPolicies>("system/policies"),
   interfaces: () =>
     resource<{ interfaces: NetworkInterface[] }>("system/interfaces"),
   router: () => resource<RouterConfig>("system/router"),

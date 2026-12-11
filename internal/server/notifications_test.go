@@ -238,6 +238,11 @@ func TestNotificationTransitions(t *testing.T) {
 	if err := command("", nil, "git", "-C", repo, "init", "-b", "main"); err != nil {
 		t.Fatal(err)
 	}
+	pPolicy := defaultPlatformPolicies()
+	pPolicy.GitSource.AllowLocal = true
+	if err := a.savePlatformPolicies(pPolicy); err != nil {
+		t.Fatal(err)
+	}
 	p.GitURL, p.BuildType = "file://"+repo, "auto"
 	if err := a.store.Save(p); err != nil {
 		t.Fatal(err)

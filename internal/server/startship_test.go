@@ -44,6 +44,11 @@ func TestDeploymentResultLog(t *testing.T) {
 
 func TestBuildFailureLog(t *testing.T) {
 	a := testServer(t)
+	pPolicy := defaultPlatformPolicies()
+	pPolicy.GitSource.AllowLocal = true
+	if err := a.savePlatformPolicies(pPolicy); err != nil {
+		t.Fatal(err)
+	}
 	project := Record{ID: "project", Kind: "projects", GitURL: "file:///nonexistent-startship-test-repo", Branch: "main"}
 	if err := a.store.Save(project); err != nil {
 		t.Fatal(err)
@@ -389,6 +394,7 @@ func TestNamesRequiredAndTrimmed(t *testing.T) {
 	}
 }
 func TestSecureCookiesBehindTLSProxy(t *testing.T) {
+	t.Setenv("STARTSHIP_TRUSTED_PROXIES", "192.0.2.1/32")
 	a := testServer(t)
 	h := a.api()
 	res := setupAndLogin(t, h, map[string]string{"X-Forwarded-Proto": "https"})

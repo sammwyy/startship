@@ -12,6 +12,7 @@ import (
 	"github.com/sammwyy/startship/internal/catalog"
 	"github.com/sammwyy/startship/internal/config"
 	"github.com/sammwyy/startship/internal/detect"
+	"github.com/sammwyy/startship/internal/firewall"
 	"github.com/sammwyy/startship/internal/metrics"
 	"github.com/sammwyy/startship/internal/migrate"
 	"github.com/sammwyy/startship/internal/pipeline"
@@ -22,7 +23,9 @@ import (
 	"github.com/sammwyy/startship/registry"
 	"golang.org/x/crypto/bcrypt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +81,9 @@ type Server struct {
 	metricsExporter      *observabilityExporter
 	cron                 cronRuntime
 	// https preserves the legacy dashboard HTTP redirect when autocert is enabled.
+	proxyMu             sync.RWMutex
+	trustedProxiesSet   bool
+	trustedProxiesList  []netip.Prefix
 	dashboardDomain     string
 	https               bool
 	updates             *updates
@@ -92,6 +98,8 @@ type Server struct {
 	migrationsMu        sync.Mutex
 	migrationJobs       []*migrate.MigrationJob
 	migrationJobsLoaded bool
+	lookupNetIP         func(context.Context, string) ([]netip.Addr, error)
+	lookupTXT           func(context.Context, string) ([]string, error)
 }
 
 // Response-only fields must not be persisted or accepted as app configuration.
@@ -138,8 +146,90 @@ func fail(w http.ResponseWriter, status int, msg string) {
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	return json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v)
 }
-func secureRequest(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+func (a *Server) setTrustedProxies(proxies []netip.Prefix) {
+	a.proxyMu.Lock()
+	a.trustedProxiesSet = true
+	a.trustedProxiesList = append([]netip.Prefix(nil), proxies...)
+	a.proxyMu.Unlock()
+	if a.router != nil {
+		a.router.SetTrustedProxies(proxies)
+	}
+}
+
+func (a *Server) trustedProxies() []netip.Prefix {
+	a.proxyMu.RLock()
+	set := a.trustedProxiesSet
+	list := a.trustedProxiesList
+	a.proxyMu.RUnlock()
+	if set {
+		return list
+	}
+	if len(a.routerOptions.TrustedProxies) > 0 {
+		return a.routerOptions.TrustedProxies
+	}
+	raw := strings.TrimSpace(os.Getenv("STARTSHIP_TRUSTED_PROXIES"))
+	if raw == "" {
+		return nil
+	}
+	var parts []string
+	for _, entry := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(entry); trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	parsed, err := firewall.ParseTrustedProxies(parts)
+	if err != nil {
+		return nil
+	}
+	return parsed
+}
+
+func (a *Server) currentDashboardDomain() string {
+	a.proxyMu.RLock()
+	domain := a.dashboardDomain
+	a.proxyMu.RUnlock()
+	return domain
+}
+
+func (a *Server) setDashboardDomain(domain string) {
+	a.proxyMu.Lock()
+	a.dashboardDomain = domain
+	a.proxyMu.Unlock()
+}
+
+func isTrustedProxyPeer(remoteAddr string, proxies []netip.Prefix) bool {
+	if len(proxies) == 0 {
+		return false
+	}
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	peer, err := netip.ParseAddr(strings.TrimSpace(host))
+	if err != nil {
+		return false
+	}
+	peer = peer.Unmap()
+	for _, prefix := range proxies {
+		if prefix.Contains(peer) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Server) secureRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+	if !strings.EqualFold(proto, "https") {
+		return false
+	}
+	return isTrustedProxyPeer(r.RemoteAddr, a.trustedProxies())
 }
 func (a *Server) createUser(user, pass string) (string, error) {
 	return a.createUserPending(user, pass, false)
@@ -1088,7 +1178,7 @@ func (a *Server) api() http.Handler {
 				return
 			}
 			if v.GitURL != "" {
-				if e := detect.ValidateGit(v.GitURL); e != nil {
+				if e := a.validateGitSource(v.GitURL, false); e != nil {
 					fail(w, 400, e.Error())
 					return
 				}
@@ -1205,7 +1295,7 @@ func (a *Server) api() http.Handler {
 					if environment == "" {
 						environment = route.EnvironmentID
 					}
-					return a.saveEnvironmentRoute(r.Context(), tx, uid, route, environment)
+					return a.saveEnvironmentRoute(r.Context(), tx, uid, route, environment, x.admin)
 				})
 			}
 		}

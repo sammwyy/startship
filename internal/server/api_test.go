@@ -172,7 +172,7 @@ func TestRecordCreationTimes(t *testing.T) {
 			switch kind {
 			case "projects":
 				body["workspace_id"] = ids["workspaces"]
-				body["git_url"] = "file:///local/repo"
+				body["git_url"] = "https://example.com/local/repo.git"
 				request("POST", kind, body, 400)
 				delete(body, "created")
 			case "apps":

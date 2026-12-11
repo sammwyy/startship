@@ -56,6 +56,8 @@ type blueprintPlan struct {
 
 type blueprintPlanner struct {
 	blueprintPlan
+	server         *Server
+	gitPolicy      GitSourcePolicy
 	request        blueprintRequest
 	perms          map[string]bool
 	required       map[string]bool
@@ -241,7 +243,7 @@ func (p *blueprintPlanner) environments(project Record, input blueprintProject, 
 
 func (a *Server) planBlueprint(tx *store.Tx, ws Record, x *access, perms map[string]bool, projectPerms map[string]map[string]bool, b stackBlueprint, request blueprintRequest) (blueprintPlan, error) {
 	uid := x.uid
-	p := blueprintPlanner{request: request, perms: perms, projectPerms: projectPerms, required: map[string]bool{}, matched: map[string]bool{}}
+	p := blueprintPlanner{server: a, gitPolicy: platformPoliciesFrom(tx).GitSource, request: request, perms: perms, projectPerms: projectPerms, required: map[string]bool{}, matched: map[string]bool{}}
 	p.existing = map[string]bool{}
 	p.backupServices = map[string]bool{}
 	p.preview = blueprintPreview{Changes: []blueprintChange{}, CanApply: true, Notes: b.Notes}
@@ -636,8 +638,8 @@ func (p *blueprintPlanner) project(v blueprintProject, ws Record, name string, n
 		return project, invalidBlueprint("invalid Compose strategy")
 	}
 	if r.GitURL != "" {
-		if detect.ValidateGit(r.GitURL) != nil || blueprintGitURL(r.GitURL) != r.GitURL {
-			return project, invalidBlueprint("use a portable Git URL without inline credentials")
+		if p.server.validateGitSourceWithPolicy(r.GitURL, p.gitPolicy, false) != nil || blueprintGitURL(r.GitURL) != r.GitURL {
+			return project, invalidBlueprint("use an allowed portable Git URL without inline credentials")
 		}
 		if r.Branch == "" {
 			r.Branch = "main"

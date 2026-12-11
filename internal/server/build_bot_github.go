@@ -132,8 +132,8 @@ func (a *Server) buildBotGitHubStatus(ctx context.Context, project, run Record, 
 		return fmt.Errorf("request Commit statuses write permission: %w", err)
 	}
 	body := map[string]string{"state": state, "context": "Startship / Build Bot / " + project.Name}
-	if a.dashboardDomain != "" {
-		body["target_url"] = "https://" + a.dashboardDomain + "/#/workspace/" + project.WorkspaceID + "/build-bot/" + project.ID + "/runs?run=" + run.ID
+	if dashboard := a.currentDashboardDomain(); dashboard != "" {
+		body["target_url"] = "https://" + dashboard + "/#/workspace/" + project.WorkspaceID + "/build-bot/" + project.ID + "/runs?run=" + run.ID
 	}
 	var response any
 	return a.githubRequest(ctx, "POST", "/repos/"+src.repository+"/statuses/"+run.Commit, token, body, &response)

@@ -178,11 +178,11 @@ func (a *Server) githubToken(ctx context.Context, g githubApp, installation, rep
 }
 
 func (a *Server) githubPublicBase(r *http.Request) string {
-	if a.dashboardDomain != "" {
-		return "https://" + a.dashboardDomain
+	if domain := a.currentDashboardDomain(); domain != "" {
+		return "https://" + domain
 	}
 	u := url.URL{Scheme: "http", Host: r.Host}
-	if secureRequest(r) {
+	if a.secureRequest(r) {
 		u.Scheme = "https"
 	}
 	return u.String()

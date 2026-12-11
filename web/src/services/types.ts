@@ -510,6 +510,10 @@ export interface WorkspaceDomain {
   apex: boolean;
   subdomains: boolean;
   routes: number;
+  verified?: boolean;
+  verification_record?: string;
+  verification_token?: string;
+  verified_at?: string;
   policies?: Partial<Record<DomainCoverage, DomainPolicy>>;
 }
 export type DomainCoverage = "apex" | "descendants";
@@ -589,11 +593,40 @@ export interface NetworkInterface {
   up: boolean;
   loopback: boolean;
 }
-export interface DashboardSettings {
-  dashboard_listen: string[];
+export interface DashboardHTTPSStatus {
+  configured: boolean;
+  active: boolean;
+  status: string;
+  acme_email?: string;
+  issuer?: string;
+  not_after?: string;
+  last_error?: string;
+  router_enabled: boolean;
 }
-export interface DashboardConfig extends DashboardSettings {
+export interface DashboardSettings {
+  dashboard_listen?: string[];
+  dashboard_domain?: string;
+  trusted_proxies?: string[];
+}
+export interface DashboardConfig {
+  dashboard_listen: string[];
+  dashboard_domain?: string;
+  trusted_proxies?: string[];
+  https?: DashboardHTTPSStatus;
   config_path: string;
+}
+export interface GitSourcePolicy {
+  allow_local: boolean;
+  allow_private_network: boolean;
+}
+export interface DomainPlatformPolicy {
+  require_dns_verification: boolean;
+  restrict_project_domains: boolean;
+  admin_bypass: boolean;
+}
+export interface PlatformPolicies {
+  git_source: GitSourcePolicy;
+  domains: DomainPlatformPolicy;
 }
 export interface RouterSettings {
   enabled: boolean;

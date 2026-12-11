@@ -862,7 +862,7 @@ func (a *Server) importDomainRoute(ctx context.Context, wsID, uid string, route 
 				return err
 			}
 		}
-		return a.saveEnvironmentRoute(ctx, tx, uid, route, "")
+		return a.saveEnvironmentRoute(ctx, tx, uid, route, "", false)
 	})
 }
 

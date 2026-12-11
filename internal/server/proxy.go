@@ -78,10 +78,11 @@ func (a *Server) publicRouter() *router.Router {
 			ProtectionAccess:    a.protectionAccess,
 			ProtectionDashboard: a.protectionDashboard,
 			Dashboard: func(w http.ResponseWriter, r *http.Request) bool {
-				if a.dashboardDomain == "" || routing.NormalizeHost(r.Host) != routing.NormalizeHost(a.dashboardDomain) {
+				dashboard := a.currentDashboardDomain()
+				if dashboard == "" || routing.NormalizeHost(r.Host) != routing.NormalizeHost(dashboard) {
 					return false
 				}
-				if a.https && r.TLS == nil {
+				if r.TLS == nil && (a.https || a.hasUsableDashboardCertificate(dashboard)) {
 					host := routing.NormalizeHost(r.Host)
 					if port := a.publicRouter().HTTPSPort(); port != "" && port != "443" {
 						host = net.JoinHostPort(strings.Trim(host, "[]"), port)
@@ -324,7 +325,7 @@ func (a *Server) certAllowed(host string) bool {
 	if host == "" {
 		return false
 	}
-	if a.dashboardDomain != "" && host == routing.NormalizeHost(a.dashboardDomain) {
+	if dashboard := a.currentDashboardDomain(); dashboard != "" && host == routing.NormalizeHost(dashboard) {
 		return true
 	}
 	for _, r := range a.publicRouteRecords() {

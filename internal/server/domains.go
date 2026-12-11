@@ -1,26 +1,36 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sammwyy/startship/internal/store"
 )
 
+const domainChallengePrefix = "_startship-challenge."
+
 type WorkspaceDomain struct {
-	ID          string            `json:"id"`
-	WorkspaceID string            `json:"workspace_id"`
-	Name        string            `json:"name"`
-	Apex        bool              `json:"apex"`
-	Subdomains  bool              `json:"subdomains"`
-	Policies    map[string]string `json:"policies"`
-	Routes      int               `json:"routes"`
-	Created     string            `json:"created"`
-	CreatedBy   string            `json:"created_by"`
+	ID                 string            `json:"id"`
+	WorkspaceID        string            `json:"workspace_id"`
+	Name               string            `json:"name"`
+	Apex               bool              `json:"apex"`
+	Subdomains         bool              `json:"subdomains"`
+	Policies           map[string]string `json:"policies"`
+	Routes             int               `json:"routes"`
+	Verified           bool              `json:"verified"`
+	VerificationRecord string            `json:"verification_record,omitempty"`
+	VerificationToken  string            `json:"verification_token,omitempty"`
+	VerifiedAt         string            `json:"verified_at,omitempty"`
+	Created            string            `json:"created"`
+	CreatedBy          string            `json:"created_by"`
 }
 
 var domainPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -36,7 +46,7 @@ func (d WorkspaceDomain) overlaps(o WorkspaceDomain) bool {
 }
 
 func readDomains(q domainQuery, workspaceID string) ([]WorkspaceDomain, error) {
-	rows, err := q.Query(`SELECT d.id,d.workspace_id,d.name,d.created,d.created_by,
+	rows, err := q.Query(`SELECT d.id,d.workspace_id,d.name,d.verified,d.verification_token,d.verified_at,d.created,d.created_by,
 		coalesce(ap.policy,''),coalesce(sub.policy,'')
 		FROM workspace_domains d
 		LEFT JOIN domain_policies ap ON ap.domain_id=d.id AND ap.coverage='apex'
@@ -49,10 +59,13 @@ func readDomains(q domainQuery, workspaceID string) ([]WorkspaceDomain, error) {
 	out := []WorkspaceDomain{}
 	for rows.Next() {
 		var d WorkspaceDomain
+		var verified int
 		var apex, sub string
-		if err := rows.Scan(&d.ID, &d.WorkspaceID, &d.Name, &d.Created, &d.CreatedBy, &apex, &sub); err != nil {
+		if err := rows.Scan(&d.ID, &d.WorkspaceID, &d.Name, &verified, &d.VerificationToken, &d.VerifiedAt, &d.Created, &d.CreatedBy, &apex, &sub); err != nil {
 			return nil, err
 		}
+		d.Verified = verified != 0
+		d.VerificationRecord = domainChallengePrefix + d.Name
 		d.Policies = map[string]string{}
 		if apex != "" {
 			d.Apex, d.Policies[coverageApex] = true, apex
@@ -70,12 +83,40 @@ func (a *Server) domains(workspaceID string) []WorkspaceDomain {
 	return domains
 }
 
-func (a *Server) routeAllowed(workspaceID, host string) bool {
+func (a *Server) lookupTXTRecords(ctx context.Context, name string) ([]string, error) {
+	if a.lookupTXT != nil {
+		return a.lookupTXT(ctx, name)
+	}
+	return net.DefaultResolver.LookupTXT(ctx, name)
+}
+
+func (a *Server) routeAllowed(workspaceID, host string, adminBypass bool) bool {
 	if workspaceID == "" {
 		return false
 	}
-	_, coverage := effectiveDomain(a.domains(workspaceID), host)
-	return coverage != ""
+	policy := a.platformPolicies().Domains
+	if adminBypass && policy.AdminBypass {
+		if dashboard, ok := canonicalHostname(a.currentDashboardDomain()); ok && dashboard == host {
+			return false
+		}
+		return true
+	}
+	d, coverage := effectiveDomain(a.domains(workspaceID), host)
+	if coverage != "" {
+		if policy.RequireDNSVerification && !d.Verified {
+			return false
+		}
+		return true
+	}
+	if !policy.RestrictProjectDomains && !policy.RequireDNSVerification {
+		for _, other := range a.domains("") {
+			if other.WorkspaceID != workspaceID && other.matches(host) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func parseDomain(name string, subdomains bool) (WorkspaceDomain, bool) {
@@ -96,7 +137,7 @@ func parseDomain(name string, subdomains bool) (WorkspaceDomain, bool) {
 }
 
 func (a *Server) checkDomainCoverage(tx *store.Tx, d WorkspaceDomain) error {
-	if dashboard, ok := canonicalHostname(a.dashboardDomain); ok && d.matches(dashboard) {
+	if dashboard, ok := canonicalHostname(a.currentDashboardDomain()); ok && d.matches(dashboard) {
 		return domainFailure(409, "that domain serves the Startship dashboard")
 	}
 	domains, err := readDomains(tx, "")
@@ -121,7 +162,15 @@ func (a *Server) insertDomain(tx *store.Tx, d WorkspaceDomain) error {
 	if err := a.checkDomainCoverage(tx, d); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("INSERT INTO workspace_domains(id,workspace_id,name,created,created_by) VALUES(?,?,?,?,?)", d.ID, d.WorkspaceID, d.Name, d.Created, d.CreatedBy); err != nil {
+	if d.VerificationToken == "" {
+		d.VerificationToken = "startship-verify=" + randomID()[:24]
+	}
+	verified := 0
+	if d.Verified {
+		verified = 1
+	}
+	if _, err := tx.Exec("INSERT INTO workspace_domains(id,workspace_id,name,verified,verification_token,verified_at,created,created_by) VALUES(?,?,?,?,?,?,?,?)",
+		d.ID, d.WorkspaceID, d.Name, verified, d.VerificationToken, d.VerifiedAt, d.Created, d.CreatedBy); err != nil {
 		return err
 	}
 	for coverage, policy := range d.Policies {
@@ -153,14 +202,14 @@ func domainClaims(q domainQuery, workspace string) ([]hostnameClaim, error) {
 	return claims, rows.Err()
 }
 
-func verifyDomainClaims(tx *store.Tx, ws string) ([]hostnameClaim, error) {
+func (a *Server) verifyDomainClaims(tx *store.Tx, ws string) ([]hostnameClaim, error) {
 	claims, err := domainClaims(tx, ws)
 	if err != nil {
 		return nil, err
 	}
 	var affected []hostnameClaim
 	for _, c := range claims {
-		if err := authorizeHost(tx, ws, c.kind, c.target, c.host); err != nil {
+		if err := a.authorizeHost(tx, ws, c.kind, c.target, c.host, false); err != nil {
 			var problem domainError
 			if !errors.As(err, &problem) {
 				return nil, err
@@ -239,6 +288,10 @@ func (a *Server) domainsAPI(w http.ResponseWriter, r *http.Request, p []string, 
 		forbidden(w)
 		return
 	}
+	if len(p) == 6 && p[5] == "verify" && r.Method == "POST" {
+		a.verifyDomainAPI(w, r, uid, ws, p[4], x)
+		return
+	}
 	if len(p) == 6 && p[5] == "grants" && r.Method == "GET" {
 		var id string
 		if err := a.store.DB.QueryRow("SELECT id FROM workspace_domains WHERE id=? AND workspace_id=?", p[4], ws.ID).Scan(&id); err != nil {
@@ -313,6 +366,12 @@ func (a *Server) domainsAPI(w http.ResponseWriter, r *http.Request, p []string, 
 				d.Policies[coverage] = policy
 			}
 			d.ID, d.WorkspaceID, d.Created, d.CreatedBy = randomID(), ws.ID, nowStamp(), uid
+			d.VerificationToken = "startship-verify=" + randomID()[:24]
+			d.VerificationRecord = domainChallengePrefix + d.Name
+			if x.admin && platformPoliciesFrom(tx).Domains.AdminBypass {
+				d.Verified = true
+				d.VerifiedAt = nowStamp()
+			}
 			if err := a.insertDomain(tx, d); err != nil {
 				return err
 			}
@@ -395,7 +454,7 @@ func (a *Server) domainsAPI(w http.ResponseWriter, r *http.Request, p []string, 
 		default:
 			return domainFailure(405, "method not allowed")
 		}
-		affected, err := verifyDomainClaims(tx, ws.ID)
+		affected, err := a.verifyDomainClaims(tx, ws.ID)
 		if err != nil {
 			return err
 		}
@@ -512,4 +571,70 @@ func (a *Server) domainsAPI(w http.ResponseWriter, r *http.Request, p []string, 
 	a.store.Notify(detachedApps...)
 	a.refresh()
 	reply(w, status, result)
+}
+
+func (a *Server) verifyDomainAPI(w http.ResponseWriter, r *http.Request, uid string, ws Record, domainID string, x *access) {
+	domains, err := readDomains(a.store.DB, ws.ID)
+	if err != nil {
+		fail(w, 500, "could not load workspace domains")
+		return
+	}
+	var target WorkspaceDomain
+	for _, d := range domains {
+		if d.ID == domainID {
+			target = d
+			break
+		}
+	}
+	if target.ID == "" {
+		fail(w, 404, "domain not found")
+		return
+	}
+	if target.Verified {
+		reply(w, 200, target)
+		return
+	}
+	policy := a.platformPolicies().Domains
+	verified := false
+	if x.admin && policy.AdminBypass {
+		verified = true
+	} else {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		records, err := a.lookupTXTRecords(ctx, target.VerificationRecord)
+		if err != nil {
+			fail(w, 422, fmt.Sprintf("DNS TXT lookup failed for %s; publish TXT value %q and retry", target.VerificationRecord, target.VerificationToken))
+			return
+		}
+		for _, rec := range records {
+			if strings.TrimSpace(rec) == target.VerificationToken {
+				verified = true
+				break
+			}
+		}
+		if !verified {
+			fail(w, 422, fmt.Sprintf("TXT record %s does not contain expected token %q", target.VerificationRecord, target.VerificationToken))
+			return
+		}
+	}
+	now := nowStamp()
+	scope := activityScope{kind: scopeWorkspace, id: ws.ID, workspace: ws.ID}
+	err = a.store.Tx(func(tx *store.Tx) error {
+		if _, err := tx.Exec("UPDATE workspace_domains SET verified=1, verified_at=? WHERE id=? AND workspace_id=?", now, target.ID, ws.ID); err != nil {
+			return err
+		}
+		return writeAudit(tx, requestSession(r.Context()), uid, "domain.verify", target.Name, "system", scope, map[string]string{
+			"record": target.VerificationRecord,
+		})
+	})
+	if err != nil {
+		fail(w, 500, "could not save domain verification")
+		return
+	}
+	target.Verified = true
+	target.VerifiedAt = now
+	a.publishActivity(uid, scope)
+	a.publishDomains(ws.ID)
+	a.refresh()
+	reply(w, 200, target)
 }

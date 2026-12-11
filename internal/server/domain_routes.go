@@ -67,7 +67,7 @@ func (a *Server) syncPreviewClaims(wanted []previewRouteClaim) (map[string]bool,
 			if err != nil && err != sql.ErrNoRows {
 				return err
 			}
-			acquired, err := a.claimHost(tx, c.workspace, targetEnvironment, c.environment, c.host)
+			acquired, err := a.claimHost(tx, c.workspace, targetEnvironment, c.environment, c.host, false)
 			if err != nil {
 				var problem domainError
 				if errors.As(err, &problem) {
@@ -101,14 +101,34 @@ func (a *Server) committedEnvironmentRoute(route Record) bool {
 		JOIN host_claims h ON h.host=r.host AND h.target_kind='environment' AND h.target_id=r.environment_id
 		JOIN environments e ON e.id=r.environment_id AND e.workspace_id=h.workspace_id
 		WHERE r.id=? AND r.host=? AND r.path_prefix=? AND e.project_id=?`, route.ID, route.Host, route.PathPrefix, route.ProjectID).Scan(&workspace, &environment)
-	return err == nil && authorizeHost(a.store.DB, workspace, targetEnvironment, environment, route.Host) == nil
+	if err != nil {
+		return false
+	}
+	if a.authorizeHost(a.store.DB, workspace, targetEnvironment, environment, route.Host, false) == nil {
+		return true
+	}
+	if a.platformPolicies().Domains.AdminBypass {
+		_, coverage := effectiveDomain(a.domains(workspace), route.Host)
+		return coverage == ""
+	}
+	return false
 }
 
 func (a *Server) committedRecipeRoute(app recipeApp, host string) bool {
 	var claimed bool
 	err := a.store.DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM host_claims
 		WHERE host=? AND workspace_id=? AND target_kind='recipe_app' AND target_id=?)`, host, app.WorkspaceID, app.ID).Scan(&claimed)
-	return err == nil && claimed && authorizeHost(a.store.DB, app.WorkspaceID, targetRecipeApp, app.ID, host) == nil
+	if err != nil || !claimed {
+		return false
+	}
+	if a.authorizeHost(a.store.DB, app.WorkspaceID, targetRecipeApp, app.ID, host, false) == nil {
+		return true
+	}
+	if a.platformPolicies().Domains.AdminBypass {
+		_, coverage := effectiveDomain(a.domains(app.WorkspaceID), host)
+		return coverage == ""
+	}
+	return false
 }
 
 type eligibleDomain struct {
@@ -168,7 +188,7 @@ func (a *Server) eligibleDomainsAPI(w http.ResponseWriter, project Record, envir
 	reply(w, 200, result)
 }
 
-func (a *Server) saveEnvironmentRoute(ctx context.Context, tx *store.Tx, uid string, route Record, environment string) error {
+func (a *Server) saveEnvironmentRoute(ctx context.Context, tx *store.Tx, uid string, route Record, environment string, adminBypass bool) error {
 	if environment == "" {
 		err := tx.QueryRow("SELECT environment_id FROM environment_routes WHERE id=?", route.ID).Scan(&environment)
 		if err != nil && err != sql.ErrNoRows {
@@ -199,7 +219,7 @@ func (a *Server) saveEnvironmentRoute(ctx context.Context, tx *store.Tx, uid str
 			return err
 		}
 	}
-	acquired, err := a.claimHost(tx, env.WorkspaceID, targetEnvironment, env.ID, route.Host)
+	acquired, err := a.claimHost(tx, env.WorkspaceID, targetEnvironment, env.ID, route.Host, adminBypass)
 	if err != nil {
 		return err
 	}

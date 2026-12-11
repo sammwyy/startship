@@ -45,9 +45,9 @@ func (c *cli) runDomains(args []string) error {
 		expected = 2
 	case "policy":
 		expected = 5
-	case "add", "rm", "delete", "remove":
+	case "add", "verify", "rm", "delete", "remove":
 	default:
-		return fmt.Errorf("unknown domains action %q; supported: list, add, policy, grants, rm", op)
+		return fmt.Errorf("unknown domains action %q; supported: list, add, verify, policy, grants, rm", op)
 	}
 	if len(positional) != expected {
 		return errors.New("invalid domains arguments; run startship help")
@@ -55,7 +55,7 @@ func (c *cli) runDomains(args []string) error {
 	if hasSubdomains && op != "add" {
 		return errors.New("--subdomains is only valid with domains add")
 	}
-	if detach && op == "list" {
+	if detach && (op == "list" || op == "verify") {
 		return errors.New("--detach requires a mutation")
 	}
 	workspaceID, err := c.resolve("workspaces", positional[1])
@@ -72,8 +72,11 @@ func (c *cli) runDomains(args []string) error {
 		if err != nil {
 			return err
 		}
-		method = "DELETE"
-		if op == "policy" {
+		switch op {
+		case "verify":
+			path += "/verify"
+			method = "POST"
+		case "policy":
 			coverage, policy := positional[3], positional[4]
 			if coverage != "apex" && coverage != "descendants" || policy != "all" && policy != "selected" && policy != "restricted" && policy != "off" {
 				return errors.New("use domains policy WORKSPACE DOMAIN apex|descendants all|selected|restricted|off")
@@ -82,6 +85,8 @@ func (c *cli) runDomains(args []string) error {
 				policy = ""
 			}
 			method, body = "PATCH", map[string]any{"policies": map[string]string{coverage: policy}}
+		default:
+			method = "DELETE"
 		}
 	}
 	if detach {
@@ -100,7 +105,7 @@ func (c *cli) runDomains(args []string) error {
 	}
 	m := v.(map[string]any)
 	fmt.Fprintf(c.out, "Can manage: %v\n", m["can_manage"])
-	return c.printAccess(rows, "id", "name", "apex", "subdomains", "policies", "routes")
+	return c.printAccess(rows, "id", "name", "verified", "apex", "subdomains", "policies", "routes")
 }
 
 func (c *cli) domainPath(path, target string) (string, error) {

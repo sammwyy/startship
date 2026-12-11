@@ -22,6 +22,7 @@ export function WorkspaceDomainsView() {
     client = useQueryClient();
   const path = `workspaces/${id}/domains`;
   const [editing, setEditing] = useState("");
+  const [verifying, setVerifying] = useState("");
   useLiveSubscription({ topic: "domain_grants", workspace_id: id });
   const { data } = useSuspenseQuery({
     queryKey: [path],
@@ -34,6 +35,18 @@ export function WorkspaceDomainsView() {
   });
   const current = data.domains.find((domain) => domain.id === editing);
   const refresh = () => client.invalidateQueries({ queryKey: [path] });
+  const verifyDomain = async (d: WorkspaceDomain) => {
+    setVerifying(d.id);
+    try {
+      await request(`${path}/${d.id}/verify`, undefined, "POST");
+      await refresh();
+      ui.notify(`Verified ${d.name}`);
+    } catch (err) {
+      ui.notify(err instanceof Error ? err.message : "DNS verification failed");
+    } finally {
+      setVerifying("");
+    }
+  };
   return (
     <>
       <Heading
@@ -48,6 +61,7 @@ export function WorkspaceDomainsView() {
               <thead>
                 <tr>
                   <th>Domain</th>
+                  <th>DNS</th>
                   <th>Coverage and access</th>
                   <th>Routes</th>
                   <th />
@@ -61,7 +75,16 @@ export function WorkspaceDomainsView() {
                         <Icon name="globe" />
                         {d.name}
                       </span>
+                      {!d.verified &&
+                        d.verification_record &&
+                        d.verification_token && (
+                          <div className="small muted">
+                            TXT <code>{d.verification_record}</code>{" "}
+                            <code>{d.verification_token}</code>
+                          </div>
+                        )}
                     </td>
+                    <td>{d.verified ? "Verified" : "Unverified"}</td>
                     <td>
                       <div className="chips">
                         {domainPatterns(d).map((p) => (
@@ -94,6 +117,14 @@ export function WorkspaceDomainsView() {
                     <td className="row-actions">
                       {data.can_manage && (
                         <>
+                          {!d.verified && (
+                            <button
+                              disabled={verifying === d.id}
+                              onClick={() => void verifyDomain(d)}
+                            >
+                              {verifying === d.id ? "Verifying…" : "Verify DNS"}
+                            </button>
+                          )}
                           <button
                             aria-expanded={editing === d.id}
                             onClick={() =>

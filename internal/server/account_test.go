@@ -33,6 +33,7 @@ func accountLogin(t *testing.T, h http.Handler, username, password string) *http
 }
 
 func TestAccountRefreshAndRevocation(t *testing.T) {
+	t.Setenv("STARTSHIP_TRUSTED_PROXIES", "192.0.2.1/32")
 	a := testServer(t)
 	if _, err := a.createUser("alice", "password123"); err != nil {
 		t.Fatal(err)
@@ -86,6 +87,7 @@ func TestAccountRefreshAndRevocation(t *testing.T) {
 }
 
 func TestAccountCredentialsAndSessions(t *testing.T) {
+	t.Setenv("STARTSHIP_TRUSTED_PROXIES", "192.0.2.1/32")
 	a := testServer(t)
 	uid, err := a.createUser("alice", "password123")
 	if err != nil {

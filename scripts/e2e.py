@@ -170,6 +170,9 @@ fn main() {
                 raise RuntimeError((work / "daemon.log").read_text())
             time.sleep(0.2)
     request("login", {"username": "admin", "password": "test-password"})
+    policies = request("system/policies")
+    assert policies["git_source"]["allow_local"] is False, policies
+    request("system/policies", {"git_source": {"allow_local": True}}, "PUT")
     ws = request("workspaces")[0]
     for host in ("test.local", "grouped.local", "nixpacks.local", "buildpacks.local"):
         request(f'workspaces/{ws["id"]}/domains', {"name": host, "policies": {"apex": "all"}})

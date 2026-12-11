@@ -1,12 +1,29 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ListenAddressPicker } from "../components/ListenAddressPicker";
-import { ErrorMessage, Loading } from "../components/ui";
+import { ErrorMessage, Field, Loading } from "../components/ui";
 import { useLiveSubscription } from "../providers/LiveProvider";
 import { useSession } from "../providers/SessionProvider";
 import { request } from "../services/api";
 import { queries } from "../services/queries";
 import type { DashboardConfig, DashboardSettings } from "../services/types";
+
+function httpsStatusLabel(status?: string): string {
+  switch (status) {
+    case "active":
+      return "Active";
+    case "pending":
+      return "Pending ACME issuance";
+    case "failed":
+      return "Certificate issuance failed";
+    case "acme_unconfigured":
+      return "ACME email not configured";
+    case "router_disabled":
+      return "Router disabled";
+    default:
+      return "Not configured";
+  }
+}
 
 export function DashboardListenPanel() {
   const { user } = useSession();
@@ -17,6 +34,8 @@ export function DashboardListenPanel() {
   const interfacesQuery = useQuery(queries.interfaces());
   useLiveSubscription({ topic: "system_dashboard" });
   const [draft, setDraft] = useState<string>();
+  const [domainDraft, setDomainDraft] = useState<string>();
+  const [proxiesDraft, setProxiesDraft] = useState<string>();
   const save = useMutation({
     mutationFn: (body: DashboardSettings) =>
       request<DashboardConfig>("system/dashboard", body, "PUT"),
@@ -24,6 +43,8 @@ export function DashboardListenPanel() {
       void client.cancelQueries({ queryKey: query.queryKey, exact: true });
       client.setQueryData(query.queryKey, data);
       setDraft(undefined);
+      setDomainDraft(undefined);
+      setProxiesDraft(undefined);
     },
   });
   const cfg = status.data;
@@ -33,8 +54,25 @@ export function DashboardListenPanel() {
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
-  const changed =
+  const listenChanged =
     !!cfg && addresses.join(",") !== cfg.dashboard_listen.join(",");
+
+  const savedDomain = cfg?.dashboard_domain ?? "";
+  const domainValue = (admin ? domainDraft : undefined) ?? savedDomain;
+  const nextDomain = domainValue.trim();
+  const domainChanged = !!cfg && nextDomain !== savedDomain;
+
+  const savedProxies = cfg?.trusted_proxies ?? [];
+  const proxiesValue =
+    (admin ? proxiesDraft : undefined) ?? savedProxies.join(", ");
+  const nextProxies = proxiesValue
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const proxiesChanged =
+    !!cfg && nextProxies.join(",") !== savedProxies.join(",");
+
+  const changed = listenChanged || domainChanged || proxiesChanged;
   const interfaces = interfacesQuery.data?.interfaces ?? [];
 
   return (
@@ -46,8 +84,8 @@ export function DashboardListenPanel() {
         <div>
           <h2 id="dashboard-listen-title">Dashboard</h2>
           <p className="small muted">
-            Admin panel and API listen interface. Choose Any interface or bind
-            to a specific interface such as a VPN.
+            Admin panel and API listen interface, HTTPS admin domain, and
+            trusted reverse proxies.
           </p>
         </div>
       </div>
@@ -58,7 +96,11 @@ export function DashboardListenPanel() {
           onSubmit={(event) => {
             event.preventDefault();
             if (admin && changed && !save.isPending) {
-              save.mutate({ dashboard_listen: addresses });
+              const body: DashboardSettings = {};
+              if (listenChanged) body.dashboard_listen = addresses;
+              if (domainChanged) body.dashboard_domain = nextDomain;
+              if (proxiesChanged) body.trusted_proxies = nextProxies;
+              save.mutate(body);
             }
           }}
         >
@@ -77,11 +119,65 @@ export function DashboardListenPanel() {
               }}
             />
           </div>
-          {admin && changed && (
+          {admin && listenChanged && (
             <p className="note router-warning">
               Saving closes the previous dashboard listener. Make sure the new
               interface and port are reachable from your browser.
             </p>
+          )}
+          <div className="field-grid">
+            <div>
+              <Field
+                label="HTTPS admin domain"
+                aria-label="HTTPS admin domain"
+                placeholder="panel.example.com"
+                value={domainValue}
+                readOnly={!admin}
+                disabled={save.isPending}
+                onChange={(event) => {
+                  setDomainDraft(event.target.value);
+                  if (save.isError) save.reset();
+                }}
+              />
+              <p className="small muted">
+                Optional hostname served over automatic ACME HTTPS via the
+                router (HTTP-01).
+              </p>
+            </div>
+            <div>
+              <Field
+                label="Trusted proxy CIDRs"
+                aria-label="Trusted proxy CIDRs"
+                placeholder="127.0.0.1/32, 10.0.0.0/8"
+                value={proxiesValue}
+                readOnly={!admin}
+                disabled={save.isPending}
+                onChange={(event) => {
+                  setProxiesDraft(event.target.value);
+                  if (save.isError) save.reset();
+                }}
+              />
+              <p className="small muted">
+                Comma-separated CIDRs allowed to forward X-Forwarded-Proto and
+                client IPs.
+              </p>
+            </div>
+          </div>
+          {cfg.https?.configured && (
+            <dl className="kv">
+              <dt>Admin HTTPS</dt>
+              <dd>
+                {httpsStatusLabel(cfg.https.status)}
+                {cfg.https.issuer ? ` · ${cfg.https.issuer}` : ""}
+                {cfg.https.not_after ? ` · expires ${cfg.https.not_after}` : ""}
+              </dd>
+              {cfg.https.last_error && (
+                <>
+                  <dt>Last ACME error</dt>
+                  <dd>{cfg.https.last_error}</dd>
+                </>
+              )}
+            </dl>
           )}
           <dl className="kv">
             <dt>Config path</dt>

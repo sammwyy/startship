@@ -10,6 +10,7 @@ import type {
   Release,
   SystemVersion,
   DashboardConfig,
+  PlatformPolicies,
   DeploymentEnvironment,
   RouterConfig,
   MigrationJob,
@@ -79,6 +80,7 @@ export type LiveSubscription =
   | { topic: "project_activity"; project_id: string }
   | { topic: "system_update" }
   | { topic: "system_dashboard" }
+  | { topic: "system_policies" }
   | { topic: "system_router" }
   | { topic: "system_migrations" }
   | { topic: "system_telemetry" }
@@ -469,6 +471,13 @@ export function applyLiveMessage(
     client.setQueryData<DashboardConfig>(
       queryKey,
       event.data as DashboardConfig,
+    );
+  } else if (spec.topic === "system_policies" && event.type === "snapshot") {
+    const queryKey = queries.policies().queryKey;
+    void client.cancelQueries({ queryKey, exact: true });
+    client.setQueryData<PlatformPolicies>(
+      queryKey,
+      event.data as PlatformPolicies,
     );
   } else if (spec.topic === "system_router" && event.type === "snapshot") {
     const queryKey = queries.router().queryKey;

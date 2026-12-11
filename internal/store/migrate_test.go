@@ -211,7 +211,7 @@ func TestOpenMigratesV0180DatabaseToV5WithBackupAndIdempotency(t *testing.T) {
 	}
 
 	// Verify timestamped backup was created with 0600 permissions and holds pre-migration schema.
-	backups, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v5-*.bak"))
+	backups, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v"+schemaVersion+"-*.bak"))
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("expected 1 pre-migration backup, got %v (err=%v)", backups, err)
 	}
@@ -390,7 +390,7 @@ func TestOpenMigratesV0180DatabaseToV5WithBackupAndIdempotency(t *testing.T) {
 	}
 	defer s2.DB.Close()
 
-	backupsAfter, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v5-*.bak"))
+	backupsAfter, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v"+schemaVersion+"-*.bak"))
 	if err != nil || len(backupsAfter) != 1 {
 		t.Fatalf("expected still 1 backup after idempotent restart, got %v (err=%v)", backupsAfter, err)
 	}
@@ -461,7 +461,7 @@ func TestOpenMigratesIntermediateVersions1To4(t *testing.T) {
 			if err := migrated.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM environments WHERE project_id='p-1' AND production=1)").Scan(&envExists); err != nil || !envExists {
 				t.Fatalf("production environment missing after v%s migration", fromVer)
 			}
-			backups, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v5-*.bak"))
+			backups, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v"+schemaVersion+"-*.bak"))
 			if err != nil || len(backups) != 1 {
 				t.Fatalf("expected 1 backup for v%s migration, got %v (err=%v)", fromVer, backups, err)
 			}
@@ -477,18 +477,18 @@ func TestOpenRejectsFutureSchemaVersionWithoutBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.Exec("UPDATE settings SET value='6' WHERE key='schema_version'"); err != nil {
+	if _, err := s.DB.Exec("UPDATE settings SET value='7' WHERE key='schema_version'"); err != nil {
 		t.Fatal(err)
 	}
 	s.DB.Close()
 
-	if s2, err := Open(path); err == nil || !strings.Contains(err.Error(), `found "6"`) {
+	if s2, err := Open(path); err == nil || !strings.Contains(err.Error(), `found "7"`) {
 		if s2 != nil {
 			s2.DB.Close()
 		}
 		t.Fatalf("expected future schema rejection, got %v", err)
 	}
-	backups, _ := filepath.Glob(filepath.Join(dir, "startship.db.pre-v5-*.bak"))
+	backups, _ := filepath.Glob(filepath.Join(dir, "startship.db.pre-v6-*.bak"))
 	if len(backups) != 0 {
 		t.Fatalf("should not create backup when rejecting future schema, got %v", backups)
 	}
@@ -519,4 +519,55 @@ func TestOpenAddsFaviconCacheToExistingV5(t *testing.T) {
 	if _, err := s.DB.Exec("INSERT INTO project_favicons VALUES('existing','rev','rel',0,'image/png',X'FF')"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestOpenMigratesV5WorkspaceDomainsToV6(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "startship.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v5Setup := `
+		CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+		INSERT INTO settings(key,value) VALUES('schema_version','5');
+		CREATE TABLE records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
+		INSERT INTO records(id,kind,owner,parent,body) VALUES('ws-1','workspaces','u-1','','{"id":"ws-1","name":"Prod"}');
+		CREATE TABLE workspace_domains(
+			id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+			name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(id,workspace_id)
+		);
+		INSERT INTO workspace_domains(id,workspace_id,name,created,created_by)
+			VALUES('dom-1','ws-1','example.com','2026-01-01T00:00:00Z','u-1');
+	`
+	if _, err := db.Exec(v5Setup); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open v5 db failed: %v", err)
+	}
+	defer s.DB.Close()
+
+	var version string
+	if err := s.DB.QueryRow("SELECT value FROM settings WHERE key='schema_version'").Scan(&version); err != nil || version != schemaVersion {
+		t.Fatalf("schema_version = %q, want %q (err=%v)", version, schemaVersion, err)
+	}
+	var verified int
+	var token, verifiedAt string
+	if err := s.DB.QueryRow("SELECT verified, verification_token, verified_at FROM workspace_domains WHERE id='dom-1'").Scan(&verified, &token, &verifiedAt); err != nil {
+		t.Fatalf("read migrated domain: %v", err)
+	}
+	if verified != 0 || len(token) < 16 || verifiedAt != "" {
+		t.Fatalf("unexpected migrated domain verification columns: verified=%d token=%q verifiedAt=%q", verified, token, verifiedAt)
+	}
+	backups, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v"+schemaVersion+"-*.bak"))
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("expected 1 pre-v%s backup, got %v (err=%v)", schemaVersion, backups, err)
+	}
+	assertForeignKeysValid(t, s.DB)
 }
