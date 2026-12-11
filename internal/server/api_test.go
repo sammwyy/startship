@@ -173,6 +173,8 @@ func TestRecordCreationTimes(t *testing.T) {
 			case "projects":
 				body["workspace_id"] = ids["workspaces"]
 				body["git_url"] = "file:///local/repo"
+				request("POST", kind, body, 400)
+				delete(body, "created")
 			case "apps":
 				body["project_id"] = ids["projects"]
 			case "routes":
@@ -190,6 +192,10 @@ func TestRecordCreationTimes(t *testing.T) {
 			path := kind + "/" + created.ID
 			for _, method := range []string{"PATCH", "PUT"} {
 				for _, update := range []map[string]any{{"name": "renamed"}, {"created": "2000-01-01T00:00:00Z"}, {"created": nil}} {
+					if _, hasCreated := update["created"]; kind == "projects" && hasCreated {
+						request(method, path, update, 400)
+						continue
+					}
 					updated := request(method, path, update, 200)
 					if !updated.Created.Equal(created.Created) {
 						t.Fatalf("%s changed creation time: %v != %v", method, updated.Created, created.Created)
