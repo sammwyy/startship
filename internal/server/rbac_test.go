@@ -226,6 +226,34 @@ func TestOverridesDenyAndAllow(t *testing.T) {
 	}
 }
 
+func TestProjectMutationRequiresCanonicalWritableFields(t *testing.T) {
+	f := newRBACFixture(t)
+	f.assign(t, f.alice, f.bobID, "contributor", scopeWorkspace, f.workspace.ID, 201)
+	o := override{Scope: scopeProject, ScopeID: f.project.ID, SubjectType: "user", SubjectID: f.bobID,
+		Deny: []string{"project.environment", "project.source", "environments.manage"}}
+	body, err := json.Marshal(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountRequest(t, f.h, "PUT", "overrides", string(body), f.alice, 200)
+	path := "projects/" + f.project.ID
+	accountRequest(t, f.h, "PATCH", path, `{"name":"permitted"}`, f.bob, 200)
+	for _, input := range []string{`{"env":{}}`, `{"git_url":"https://example.com/test.git"}`, `{"auto_deploy":true}`} {
+		accountRequest(t, f.h, "PATCH", path, input, f.bob, 403)
+	}
+	for _, input := range []string{
+		`{"Env":{}}`, `{"Git_URL":"https://example.com/test.git"}`, `{"Auto_Deploy":true}`,
+		`{"name":"one","n\u0061me":"two"}`, `{"name":"one","Name":"two"}`,
+		`{"status":"running"}`, `{"unknown":null}`, `null`, `{} {}`,
+	} {
+		accountRequest(t, f.h, "PATCH", path, input, f.bob, 400)
+	}
+	project, err := f.a.store.Get(f.project.ID)
+	if err != nil || project.Name != "permitted" || project.Env["KEY"] != "secret" || project.GitURL != "" || project.AutoDeploy || project.Status != "" {
+		t.Fatalf("unexpected project state: %+v (%v)", project, err)
+	}
+}
+
 func TestCustomRolesCloneAndAudit(t *testing.T) {
 	f := newRBACFixture(t)
 	accountRequest(t, f.h, "POST", "roles", `{"name":"Bad","icon":"skull"}`, f.root, 400)

@@ -898,7 +898,14 @@ func (a *Server) api() http.Handler {
 		v := old
 		body, archive, e := projectSourceBody(w, r, kind)
 		fields := map[string]json.RawMessage{}
-		if e != nil || json.Unmarshal(body, &fields) != nil {
+		if e == nil {
+			if kind == "projects" {
+				fields, e = projectMutationFields(body)
+			} else {
+				e = json.Unmarshal(body, &fields)
+			}
+		}
+		if e != nil {
 			fail(w, 400, "invalid JSON")
 			return
 		}
@@ -918,6 +925,10 @@ func (a *Server) api() http.Handler {
 			if (field != "github" && strings.EqualFold(field, "github")) ||
 				(field != "webhook_filters" && strings.EqualFold(field, "webhook_filters")) {
 				fail(w, 400, "use lower-case project field names")
+				return
+			}
+			if kind == "projects" && projectFieldPermissions[field] == "" {
+				fail(w, 400, "unknown or non-writable project field")
 				return
 			}
 		}

@@ -1,13 +1,46 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 
 	"github.com/sammwyy/startship/internal/store"
 )
 
 var errProjectDeploying = errors.New("wait for deployments to finish")
+
+func projectMutationFields(body []byte) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return nil, errors.New("expected a JSON object")
+	}
+	fields := map[string]json.RawMessage{}
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		field := token.(string)
+		if _, exists := fields[field]; exists {
+			return nil, errors.New("duplicate project field")
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, err
+		}
+		fields[field] = value
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("expected one JSON object")
+	}
+	return fields, nil
+}
 
 func (a *Server) saveProject(ctx context.Context, uid string, p Record, create, updateUptime bool) error {
 	scope := activityScope{kind: scopeProject, id: p.ID, workspace: p.Parent}
