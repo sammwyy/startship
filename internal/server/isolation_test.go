@@ -112,7 +112,8 @@ func TestPersistentBuildConfig(t *testing.T) {
 	if other == memoryChanged {
 		t.Fatal("projects share builder")
 	}
-	if projectBuildLock("project") != projectBuildLock("project") || projectBuildLock("project") == projectBuildLock("other") {
+	projectLock := projectBuildLock("project")
+	if projectLock != projectBuildLock("project") || projectLock == projectBuildLock("other") {
 		t.Fatal("incorrect build serialization")
 	}
 }

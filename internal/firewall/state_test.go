@@ -76,7 +76,9 @@ func TestSlidingWindowAndIPScope(t *testing.T) {
 	p.Mode = "monitor"
 	p.Limits.ConcurrentPerIP = 1
 	e = compile(t, p, nil, nil)
-	if !e.Acquire("ip") || !e.Acquire("ip") {
+	first := e.Acquire("ip")
+	second := e.Acquire("ip")
+	if !first || !second {
 		t.Fatal("monitor enforced concurrency")
 	}
 	e.Release("ip")
