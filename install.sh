@@ -24,8 +24,12 @@ Install options:
   --network-firewall        enable the platform network firewall (STARTSHIP_NETWORK_FIREWALL=1)
   --no-nixpacks             do not install Nixpacks
   --no-start                install the services without enabling or starting them
+  --setup-mode solo|team    first install: run startship setup unattended with this mode
+  --no-setup                do not start the interactive setup wizard
   -h, --help                show this help
 
+On a first install from a terminal, the startship setup wizard asks how to
+expose the dashboard and which Git source and domain policies to apply.
 Values accept --option VALUE or --option=VALUE. Settings are written to
 /etc/startship/config/startship.toml; on a reinstall, omitted options keep the
 current settings.
@@ -33,7 +37,7 @@ EOF
 }
 version=${STARTSHIP_VERSION:-} base=${STARTSHIP_DOWNLOAD_URL:-} data=${STARTSHIP_DATA:-}
 firewall=${STARTSHIP_NETWORK_FIREWALL:-0}
-uninstall=0 nixpacks=1 start=1 no_router=0 options=0
+uninstall=0 nixpacks=1 start=1 no_router=0 options=0 setup=auto setup_mode=''
 dashboard_listen='' http_listen='' https_listen='' dashboard_domain='' acme_email=''
 while [ "$#" -gt 0 ]; do
     opt=$1 val='' inline=0
@@ -41,7 +45,7 @@ while [ "$#" -gt 0 ]; do
     shift
     options=$((options + 1))
     case "$opt" in
-        --version|--download-url|--data-dir|--dashboard-listen|--http-listen|--https-listen|--dashboard-domain|--acme-email)
+        --version|--download-url|--data-dir|--dashboard-listen|--http-listen|--https-listen|--dashboard-domain|--acme-email|--setup-mode)
             if [ "$inline" = 0 ]; then
                 [ "$#" -gt 0 ] || die "$opt requires a value"
                 val=$1
@@ -65,6 +69,8 @@ while [ "$#" -gt 0 ]; do
         --network-firewall) firewall=1 ;;
         --no-nixpacks) nixpacks=0 ;;
         --no-start) start=0 ;;
+        --setup-mode) case "$val" in solo|team) setup_mode=$val ;; *) die '--setup-mode must be solo or team' ;; esac ;;
+        --no-setup) setup=0 ;;
         *) die "unknown option $opt (see sh install.sh --help)" ;;
     esac
 done
@@ -182,9 +188,25 @@ if [ ! -f "$env_file" ]; then
     printf 'STARTSHIP_DATA=%s\n' "$data" > "$env_file"
     chmod 0600 "$env_file"
 fi
+first_install=0
 if [ ! -f "$config" ]; then
+    first_install=1
     printf '%s\n' '# Listener precedence: this file > flags > environment > defaults.' '# Other daemon settings: flags > environment > this file > defaults.' '# dashboard_listen = ["127.0.0.1:9000"]' '# dashboard_listen = ["tailscale0:9000", "127.0.0.1:9000"]' '# http_listen = [":80"]' '# https_listen = [":443"]' '# router_disabled = false' "# data_dir = \"$data\"" '# dashboard_domain = "deploy.example.com" # exposes the panel via the proxy too' '# acme_email = "admin@example.com"' '# acme_directory = "https://acme-v02.api.letsencrypt.org/directory"' '# socket_path = "/run/startship/startship.sock"' |
         runuser -u startship -- sh -c 'umask 027; cat > "$1"' sh "$config"
+fi
+# Explicit options are written after the wizard, so they take precedence over its answers.
+run_setup() { runuser -u startship -- env HOME="$data" XDG_CONFIG_HOME="$data/.config" STARTSHIP_SERVER= /usr/local/bin/startship setup --target config --config "$config" "$@"; }
+if [ "$first_install" = 1 ] && [ -n "$setup_mode" ]; then
+    section 'Setting up Startship'
+    run_setup --non-interactive --mode "$setup_mode" || die 'startship setup failed'
+    dashboard_summary='Dashboard: configured by startship setup (see configuration below)'
+elif [ "$first_install" = 1 ] && [ "$setup" = auto ] && [ -z "$dashboard_listen$dashboard_domain" ] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
+    section 'Setting up Startship'
+    if run_setup --interactive </dev/tty; then
+        dashboard_summary='Dashboard: configured by startship setup (see configuration below)'
+    else
+        detail 'Setup was skipped; the defaults are kept. Run sudo startship setup at any time.'
+    fi
 fi
 configure "$config" 1 runuser -u startship -- || die "could not write settings to $config"
 install -d -m 0755 /etc/systemd/system
@@ -217,6 +239,8 @@ section 'First sign-in'
 detail 'After the daemon starts, retrieve the temporary admin credentials:' \
     '  sudo journalctl -u startshipd' \
     'Keep the logs private and change the password when you sign in.'
+section 'Change settings later'
+detail 'Re-run the setup wizard against the running daemon:' '  sudo startship setup'
 section 'CLI access'
 detail 'Local: root and members of the startship group do not need to log in.' \
     '  sudo usermod -aG startship USER  (then sign out and back in)' \

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	daemonconfig "github.com/sammwyy/startship/internal/config"
+	"github.com/sammwyy/startship/internal/setup"
 	"github.com/sammwyy/startship/internal/update"
 	"github.com/sammwyy/startship/internal/version"
 	"io"
@@ -43,6 +44,8 @@ type cli struct {
 	binDir                 string
 	restart                func() (bool, error)
 	poll                   time.Duration
+	probes                 *setup.Probes
+	terminal               func() bool
 }
 
 func (c *cli) transport() (string, *http.Client, error) {
@@ -307,6 +310,8 @@ func field(m map[string]any, k string) string { s, _ := m[k].(string); return s 
 const usage = `startship [--json] COMMAND
   config [--config PATH] path|show|get KEY|set KEY VALUE...|unset KEY
                                  edit daemon TOML, not saved login settings
+  setup|init [--non-interactive] [--mode solo|team] [--exposure loopback|tunnel|vpn|proxy|domain]
+                                 onboarding wizard: panel access, Git and domain policies (setup --help)
   users list|create USER|rename USER NAME|reset-password USER|delete USER
   roles list|get ROLE|create NAME|edit ROLE|delete ROLE
     --clone-of ROLE (create only) --name NAME (edit) --color HEX --icon ICON
@@ -610,6 +615,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "network" {
 		return c.runNetwork(a)
+	}
+	if cmd == "setup" || cmd == "init" {
+		return c.runSetup(a)
 	}
 	if cmd == "interfaces" {
 		return c.runInterfaces(a)

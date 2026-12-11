@@ -31,8 +31,10 @@ Startship is a self-hosted deployment platform for web apps, APIs, and static si
 Use the systemd installer on a Linux amd64 or arm64 server with Git, curl, and a running Docker Engine with Buildx. The daemon has Docker access and runs code from repositories you deploy, so use a server you control and give access only to trusted users. [Review the installer](install.sh) before running it as root.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sammwyy/startship/main/install.sh -o install.sh && sudo sh install.sh --dashboard-listen 127.0.0.1:9000
+curl -fsSL https://raw.githubusercontent.com/sammwyy/startship/main/install.sh -o install.sh && sudo sh install.sh
 ```
+
+Run from a terminal, the installer starts the `startship setup` wizard: it detects Tailscale, Cloudflare Tunnel, WireGuard and public interfaces, recommends how to expose the dashboard, and sets the Git source and domain policies. Use `--setup-mode solo|team` for an unattended install, and `sudo startship setup` to change the answers later.
 
 1. Find the temporary administrator credentials with `sudo journalctl -u startshipd`. Open `http://localhost:9000` on the host or through a private tunnel, sign in, and change the temporary password. Keep the dashboard listener private.
 2. In a workspace, open **Projects → New project**. Enter a **Git** URL and branch or upload a **ZIP file**. If you've [connected GitHub](docs/getting-started.md#connect-a-github-account) using a dashboard URL reachable by GitHub over HTTPS, you can also pick a repository from your GitHub App installation. Review the stages under **Pipeline**.

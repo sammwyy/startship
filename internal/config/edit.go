@@ -149,10 +149,26 @@ func replaceSetting(content, key, replacement string) string {
 }
 
 func writeSettings(path, content string) error {
-	mode := os.FileMode(0644)
+	return writeLike(path, path, []byte(content), 0644)
+}
+
+// WriteSetupPolicies saves the platform policies `startship setup` leaves for
+// the daemon's first start, owned like the daemon's TOML so it can read them.
+func WriteSetupPolicies(configPath string, content []byte) error {
+	configPath = Path(configPath)
+	return writeLike(SetupPoliciesPath(configPath), configPath, content, 0640)
+}
+
+// writeLike atomically replaces path, keeping the mode and owner of ref when
+// it exists.
+func writeLike(path, ref string, b []byte, defaultMode os.FileMode) error {
+	content := string(b)
+	mode := defaultMode
 	var owner *syscall.Stat_t
-	if stat, err := os.Stat(path); err == nil {
-		mode = stat.Mode().Perm()
+	if stat, err := os.Stat(ref); err == nil {
+		if ref == path {
+			mode = stat.Mode().Perm()
+		}
 		owner, _ = stat.Sys().(*syscall.Stat_t)
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".startship-*.toml")
