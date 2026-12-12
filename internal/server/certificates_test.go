@@ -14,8 +14,10 @@ import (
 	"golang.org/x/crypto/acme"
 	"math/big"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -45,6 +47,101 @@ func TestFinalizeWithoutLocation(t *testing.T) {
 		if (err == nil) != want || !f.submitted || want && string(chain[0]) != "chain" {
 			t.Fatal(status, err)
 		}
+	}
+}
+
+func TestDashboardIssuanceSuperseded(t *testing.T) {
+	const initialHost = "admin.example.com"
+	for _, tc := range []struct {
+		name          string
+		clear         bool
+		newHost       string
+		staleSucceeds bool
+	}{
+		{name: "hostname change", newHost: "new.example.com", staleSucceeds: true},
+		{name: "clear and recreate", clear: true, newHost: initialHost},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("STARTSHIP_ACME_EMAIL", "admin@example.com")
+			synctest.Test(t, func(t *testing.T) {
+				a := testServer(t)
+				type attempt struct {
+					ctx     context.Context
+					release chan struct{}
+				}
+				started := make(chan attempt, 2)
+				stop := make(chan struct{})
+				defer close(stop)
+				a.acmeIssuer = func(ctx context.Context, c Certificate) (Certificate, error) {
+					release := make(chan struct{})
+					started <- attempt{ctx: ctx, release: release}
+					select {
+					case <-release:
+					case <-stop:
+					}
+					c.Status, c.Issuer = "active", "replacement issuer"
+					if ctx.Err() != nil {
+						if !tc.staleSucceeds {
+							return c, ctx.Err()
+						}
+						c.Issuer = "superseded issuer"
+					}
+					return c, nil
+				}
+				nextAttempt := func() attempt {
+					t.Helper()
+					synctest.Wait()
+					select {
+					case entry := <-started:
+						return entry
+					default:
+						t.Fatal("issuance did not start")
+						return attempt{}
+					}
+				}
+
+				a.setDashboardDomain(initialHost)
+				a.ensureDashboardCertificate()
+				old := nextAttempt()
+
+				if tc.clear {
+					a.setDashboardDomain("")
+					a.ensureDashboardCertificate()
+					if _, ok := a.dashboardCertificate(); ok {
+						t.Fatal("dashboard certificate was not cleared")
+					}
+				}
+				a.setDashboardDomain(tc.newHost)
+				a.ensureDashboardCertificate()
+				replacement := nextAttempt()
+				if old.ctx.Err() != context.Canceled {
+					t.Fatal("superseded issuance was not canceled")
+				}
+				wantJob, busy := a.issuing.Load(dashboardCertificateID)
+				before, ok := a.dashboardCertificate()
+				if !busy || !ok || before.Status != "issuing" || !reflect.DeepEqual(before.Domains, []string{tc.newHost}) {
+					t.Fatalf("replacement was not registered: %+v, busy=%v", before, busy)
+				}
+
+				close(old.release)
+				synctest.Wait()
+				if after, ok := a.dashboardCertificate(); !ok || !reflect.DeepEqual(after, before) {
+					t.Fatalf("superseded issuance changed replacement: before=%+v after=%+v", before, after)
+				}
+				if job, busy := a.issuing.Load(dashboardCertificateID); !busy || job != wantJob {
+					t.Fatal("superseded issuance removed replacement tracking")
+				}
+
+				close(replacement.release)
+				synctest.Wait()
+				if c, ok := a.dashboardCertificate(); !ok || c.Status != "active" || c.Issuer != "replacement issuer" || !reflect.DeepEqual(c.Domains, []string{tc.newHost}) {
+					t.Fatalf("replacement issuance did not persist: %+v", c)
+				}
+				if _, busy := a.issuing.Load(dashboardCertificateID); busy {
+					t.Fatal("replacement issuance did not clear its tracking")
+				}
+			})
+		})
 	}
 }
 

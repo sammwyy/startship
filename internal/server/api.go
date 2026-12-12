@@ -93,6 +93,7 @@ type Server struct {
 	certMu              sync.Mutex
 	challenges          sync.Map
 	issuing             sync.Map
+	acmeIssuer          func(context.Context, Certificate) (Certificate, error)
 	legacyCertificate   func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	migrateHost         migrate.Host
 	migrationsMu        sync.Mutex
