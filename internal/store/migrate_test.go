@@ -470,6 +470,35 @@ func TestOpenMigratesIntermediateVersions1To4(t *testing.T) {
 	}
 }
 
+func TestOpenMigratesV6HostClaimWithoutAdminBypass(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "startship.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.DB.Exec(`
+		ALTER TABLE host_claims DROP COLUMN admin_bypass;
+		UPDATE settings SET value='6' WHERE key='schema_version';
+		INSERT INTO records(id,kind,owner,parent,body) VALUES('ws','workspaces','','','{}');
+		INSERT INTO host_claims(host,workspace_id,target_kind,target_id,created_at)
+			VALUES('app.example','ws','recipe_app','app',1);
+	`)
+	s.DB.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.DB.Close()
+	var bypass bool
+	if err := s.DB.QueryRow("SELECT admin_bypass FROM host_claims WHERE host='app.example'").Scan(&bypass); err != nil || bypass {
+		t.Fatalf("legacy claim admin_bypass = %t (err=%v)", bypass, err)
+	}
+}
+
 func TestOpenRejectsFutureSchemaVersionWithoutBackup(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "startship.db")
@@ -477,18 +506,18 @@ func TestOpenRejectsFutureSchemaVersionWithoutBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.Exec("UPDATE settings SET value='7' WHERE key='schema_version'"); err != nil {
+	if _, err := s.DB.Exec("UPDATE settings SET value='999' WHERE key='schema_version'"); err != nil {
 		t.Fatal(err)
 	}
 	s.DB.Close()
 
-	if s2, err := Open(path); err == nil || !strings.Contains(err.Error(), `found "7"`) {
+	if s2, err := Open(path); err == nil || !strings.Contains(err.Error(), `found "999"`) {
 		if s2 != nil {
 			s2.DB.Close()
 		}
 		t.Fatalf("expected future schema rejection, got %v", err)
 	}
-	backups, _ := filepath.Glob(filepath.Join(dir, "startship.db.pre-v6-*.bak"))
+	backups, _ := filepath.Glob(filepath.Join(dir, "startship.db.pre-v"+schemaVersion+"-*.bak"))
 	if len(backups) != 0 {
 		t.Fatalf("should not create backup when rejecting future schema, got %v", backups)
 	}

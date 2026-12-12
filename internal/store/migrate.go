@@ -13,7 +13,7 @@ import (
 
 func isMigratableSchemaVersion(version string) bool {
 	switch version {
-	case "", "1", "2", "3", "4", "5":
+	case "", "1", "2", "3", "4", "5", "6":
 		return true
 	default:
 		return false
@@ -283,6 +283,25 @@ func migrateToV6(tx *sql.Tx) error {
 		if _, err := tx.Exec("UPDATE workspace_domains SET verification_token=? WHERE id=?", RandomID()[:32], id); err != nil {
 			return fmt.Errorf("backfill verification_token for %s: %w", id, err)
 		}
+	}
+	return nil
+}
+
+func migrateToV7(tx *sql.Tx) error {
+	if _, err := tx.Exec(schema); err != nil {
+		return fmt.Errorf("apply v7 schema: %w", err)
+	}
+	ok, err := hasColumn(tx, "host_claims", "admin_bypass")
+	if err != nil {
+		return fmt.Errorf("inspect host_claims.admin_bypass: %w", err)
+	}
+	if !ok {
+		if _, err := tx.Exec("ALTER TABLE host_claims ADD COLUMN admin_bypass INTEGER NOT NULL DEFAULT 0 CHECK(admin_bypass IN (0,1))"); err != nil {
+			return fmt.Errorf("add host_claims.admin_bypass: %w", err)
+		}
+	}
+	if err := repairRouteState(tx); err != nil {
+		return fmt.Errorf("repair routes: %w", err)
 	}
 	if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaVersion); err != nil {
 		return fmt.Errorf("record schema_version: %w", err)

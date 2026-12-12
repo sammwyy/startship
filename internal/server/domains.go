@@ -183,10 +183,11 @@ func (a *Server) insertDomain(tx *store.Tx, d WorkspaceDomain) error {
 
 type hostnameClaim struct {
 	host, workspace, kind, target string
+	adminBypass                   bool
 }
 
 func domainClaims(q domainQuery, workspace string) ([]hostnameClaim, error) {
-	rows, err := q.Query("SELECT host,workspace_id,target_kind,target_id FROM host_claims WHERE (?='' OR workspace_id=?) ORDER BY host", workspace, workspace)
+	rows, err := q.Query("SELECT host,workspace_id,target_kind,target_id,admin_bypass FROM host_claims WHERE (?='' OR workspace_id=?) ORDER BY host", workspace, workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +195,7 @@ func domainClaims(q domainQuery, workspace string) ([]hostnameClaim, error) {
 	var claims []hostnameClaim
 	for rows.Next() {
 		var c hostnameClaim
-		if err := rows.Scan(&c.host, &c.workspace, &c.kind, &c.target); err != nil {
+		if err := rows.Scan(&c.host, &c.workspace, &c.kind, &c.target, &c.adminBypass); err != nil {
 			return nil, err
 		}
 		claims = append(claims, c)
@@ -209,7 +210,7 @@ func (a *Server) verifyDomainClaims(tx *store.Tx, ws string) ([]hostnameClaim, e
 	}
 	var affected []hostnameClaim
 	for _, c := range claims {
-		if err := a.authorizeHost(tx, ws, c.kind, c.target, c.host, false); err != nil {
+		if _, err := a.authorizeHost(tx, ws, c.kind, c.target, c.host, c.adminBypass); err != nil {
 			var problem domainError
 			if !errors.As(err, &problem) {
 				return nil, err
