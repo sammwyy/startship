@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"crypto/sha256"
 	"fmt"
 	"strings"
@@ -126,9 +125,9 @@ func (a *Server) removePreview(p Record) error {
 	a.certMu.Lock()
 	for _, c := range a.certificates("") {
 		if c.PreviewID == p.ID {
-			if cancel, ok := a.issuing.Load(c.ID); ok {
-				if cancel, ok := cancel.(context.CancelFunc); ok {
-					cancel()
+			if entry, ok := a.issuing.Load(c.ID); ok {
+				if job, ok := entry.(*issuanceJob); ok {
+					job.cancel()
 				}
 			}
 			if _, err := a.store.DB.Exec("DELETE FROM certificates WHERE id=?", c.ID); err != nil {

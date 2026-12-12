@@ -180,45 +180,56 @@ func finalizeCertificate(ctx context.Context, client orderClient, orderURL, fina
 	}
 	return client.FetchCert(ctx, order.CertURL, true)
 }
+
+type issuanceJob struct {
+	cancel context.CancelFunc
+}
+
 func (a *Server) startIssuance(id string) bool {
 	a.certMu.Lock()
 	defer a.certMu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	if _, loaded := a.issuing.LoadOrStore(id, cancel); loaded {
-		cancel()
+	if _, busy := a.issuing.Load(id); busy {
 		return false
 	}
 	c, err := a.certificate(id)
 	if err != nil {
-		cancel()
-		a.issuing.Delete(id)
 		return false
 	}
 	c.Status = "issuing"
 	c.LastError = ""
 	if a.saveCertificate(c) != nil {
-		cancel()
-		a.issuing.Delete(id)
 		return false
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	job := &issuanceJob{cancel: cancel}
+	a.issuing.Store(id, job)
+	issue := a.issue
+	if a.acmeIssuer != nil {
+		issue = a.acmeIssuer
+	}
 	go func() {
-		defer a.issuing.Delete(id)
 		defer cancel()
-		updated, err := a.issue(ctx, c)
+		updated, err := issue(ctx, c)
 		a.certMu.Lock()
-		if _, lookupErr := a.certificate(c.ID); lookupErr != nil {
+		if current, _ := a.issuing.Load(id); current != job {
 			a.certMu.Unlock()
 			return
 		}
-		if err != nil {
-			c.Status = "failed"
-			c.LastError = err.Error()
-			a.saveCertificate(c)
-		} else {
-			a.saveCertificate(updated)
+		_, lookupErr := a.certificate(id)
+		if lookupErr == nil {
+			if err != nil {
+				c.Status = "failed"
+				c.LastError = err.Error()
+				a.saveCertificate(c)
+			} else {
+				a.saveCertificate(updated)
+			}
 		}
+		a.issuing.Delete(id)
 		a.certMu.Unlock()
-		a.refresh()
+		if lookupErr == nil {
+			a.refresh()
+		}
 	}()
 	return true
 }
@@ -295,12 +306,16 @@ func (a *Server) clearDashboardCertificate() {
 	if a.store == nil || a.store.DB == nil {
 		return
 	}
-	if cancel, ok := a.issuing.LoadAndDelete(dashboardCertificateID); ok {
-		cancel.(context.CancelFunc)()
-	}
 	a.certMu.Lock()
+	a.cancelDashboardIssuanceLocked()
 	_, _ = a.store.DB.Exec("DELETE FROM certificates WHERE id=?", dashboardCertificateID)
 	a.certMu.Unlock()
+}
+
+func (a *Server) cancelDashboardIssuanceLocked() {
+	if job, ok := a.issuing.LoadAndDelete(dashboardCertificateID); ok {
+		job.(*issuanceJob).cancel()
+	}
 }
 
 func (a *Server) ensureDashboardCertificate() {
@@ -319,9 +334,7 @@ func (a *Server) ensureDashboardCertificate() {
 	existing, err := a.certificate(dashboardCertificateID)
 	needsCreate := err != nil || len(existing.Domains) != 1 || existing.Domains[0] != host
 	if needsCreate {
-		if cancel, ok := a.issuing.LoadAndDelete(dashboardCertificateID); ok {
-			cancel.(context.CancelFunc)()
-		}
+		a.cancelDashboardIssuanceLocked()
 		now := time.Now().UTC()
 		c := Certificate{
 			ID:        dashboardCertificateID,
