@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,10 +55,11 @@ func TestLoginFailuresAndAccountLimit(t *testing.T) {
 }
 
 func TestLoginPeerLimit(t *testing.T) {
-	if got := loginPeer("[::ffff:192.0.2.1]:12345"); got != loginPeer("192.0.2.1:54321") || got != "192.0.2.1" {
+	a := testServer(t)
+	a.setTrustedProxies([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")})
+	if got := a.loginPeer(&http.Request{RemoteAddr: "[::ffff:192.0.2.1]:12345"}); got != a.loginPeer(&http.Request{RemoteAddr: "192.0.2.1:54321"}) || got != "192.0.2.1" {
 		t.Fatalf("peer not normalized: %q", got)
 	}
-	a := testServer(t)
 	now := time.Unix(100, 0)
 	a.loginLimits.now = func() time.Time { return now }
 	h := a.api()
@@ -74,6 +76,8 @@ func TestLoginPeerLimit(t *testing.T) {
 		r.RemoteAddr = "192.0.2.1:" + strconv.Itoa(12345+i)
 		r.Header.Set("X-Forwarded-For", "198.51.100."+strconv.Itoa(i+1))
 		r.Header.Set("X-Real-IP", r.Header.Get("X-Forwarded-For"))
+		r.Header.Set("CF-Connecting-IP", r.Header.Get("X-Forwarded-For"))
+		r.Header.Set("Forwarded", "for="+r.Header.Get("X-Forwarded-For"))
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		want := http.StatusUnauthorized
@@ -84,6 +88,44 @@ func TestLoginPeerLimit(t *testing.T) {
 			t.Fatalf("attempt %d: got %d, want %d", i, w.Code, want)
 		}
 		now = now.Add(time.Second)
+	}
+}
+
+func TestLoginPeerLimitBehindTrustedProxy(t *testing.T) {
+	a := testServer(t)
+	a.setTrustedProxies([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")})
+	for _, name := range []string{"alice", "bob"} {
+		if _, err := a.createUser(name, "password123"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Unix(100, 0)
+	a.loginLimits.now = func() time.Time { return now }
+	h := a.api()
+	const firstClient = "198.51.100.1"
+	for i := 1; i < loginPeerAttempts; i++ {
+		if wait := a.loginLimits.begin(strconv.Itoa(i), firstClient); wait != 0 {
+			t.Fatalf("peer attempt %d rejected: %s", i, wait)
+		}
+		a.loginLimits.done()
+		now = now.Add(time.Second)
+	}
+	for _, tc := range []struct {
+		name, ip string
+		want     int
+	}{
+		{"alice", firstClient, http.StatusOK},
+		{"alice", firstClient, http.StatusTooManyRequests},
+		{"bob", "198.51.100.2", http.StatusOK},
+	} {
+		r := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"username":"`+tc.name+`","password":"password123"}`))
+		r.RemoteAddr = "10.0.0.1:12345"
+		r.Header.Set("X-Forwarded-For", tc.ip)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatalf("%s (%s): got %d, want %d: %s", tc.name, tc.ip, w.Code, tc.want, w.Body)
+		}
 	}
 }
 
@@ -200,7 +242,7 @@ func TestPasswordChangesClearLoginAccountLimit(t *testing.T) {
 	accountRequest(t, h, "POST", "login", `{"username":"bob","password":"password123"}`, nil, 429)
 	accountRequest(t, h, "PATCH", "users/"+uid, `{"password":"short"}`, admin, 400)
 	accountRequest(t, h, "POST", "login", `{"username":"bob","password":"password123"}`, nil, 429)
-	peer := loginPeer(httptest.DefaultRemoteAddr)
+	peer := a.loginPeer(&http.Request{RemoteAddr: httptest.DefaultRemoteAddr})
 	peerCount := a.loginLimits.peers.counts[peer]
 	accountRequest(t, h, "PATCH", "users/"+uid, `{"password":"temporary-password"}`, admin, 200)
 	accountRequest(t, h, "POST", "login", `{"username":"alice","password":"password123"}`, nil, 429)

@@ -1,9 +1,12 @@
 package server
 
 import (
-	"net/netip"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/sammwyy/startship/internal/firewall"
 )
 
 const (
@@ -95,11 +98,8 @@ func (l *loginLimiter) clearAccount(username string) {
 	delete(l.accounts.counts, username)
 }
 
-func loginPeer(remoteAddr string) string {
-	// Only the socket peer is trusted; forwarding headers are not used.
-	peer, err := netip.ParseAddrPort(remoteAddr)
-	if err != nil {
-		return ""
-	}
-	return peer.Addr().Unmap().WithZone("").String()
+func (a *Server) loginPeer(r *http.Request) string {
+	ip, _ := firewall.ResolveClient(r.RemoteAddr, r.Header, a.trustedProxies(), nil)
+	peer, _, _ := strings.Cut(ip, "%")
+	return peer
 }
