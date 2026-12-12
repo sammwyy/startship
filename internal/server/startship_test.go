@@ -436,6 +436,7 @@ func TestDashboardDomainHTTPS(t *testing.T) {
 	seedProduction(t, a, "project")
 	seedCoverage(t, a, "ws", "app.example.com", false)
 	seedClaimedRoute(t, a, Record{ID: "r1", Kind: "routes", Parent: "project", ProjectID: "project", Host: "app.example.com", PathPrefix: "/"})
+	a.refreshTLSCertificates()
 	for host, want := range map[string]bool{"dash.example.com": true, "app.example.com": true, "other.example.com": false, "": false} {
 		if a.certAllowed(host) != want {
 			t.Fatal(host, want)

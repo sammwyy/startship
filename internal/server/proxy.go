@@ -118,6 +118,7 @@ func (a *Server) publicRouter() *router.Router {
 func (a *Server) refresh() {
 	a.routerRefresh.Lock()
 	defer a.routerRefresh.Unlock()
+	a.refreshTLSCertificates()
 	if err := a.refreshLocked(); err != nil {
 		log.Printf("firewall: refresh: %v", err)
 	}
@@ -324,20 +325,5 @@ func (a *Server) refreshLocked() error {
 	}
 	a.firewall.mu.Unlock()
 	return nil
-}
-func (a *Server) certAllowed(host string) bool {
-	host = routing.NormalizeHost(host)
-	if host == "" {
-		return false
-	}
-	if dashboard := a.currentDashboardDomain(); dashboard != "" && host == routing.NormalizeHost(dashboard) {
-		return true
-	}
-	for _, r := range a.publicRouteRecords() {
-		if routing.NormalizeHost(r.Host) == host {
-			return true
-		}
-	}
-	return false
 }
 func (a *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { a.publicRouter().ServeHTTP(w, r) }

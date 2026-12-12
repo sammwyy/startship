@@ -175,6 +175,9 @@ func (a *Server) mutateEnvironmentAPI(w http.ResponseWriter, r *http.Request, x 
 	if !environmentWriteResult(w, err, bad) {
 		return
 	}
+	if archive || edit && patch.State != nil {
+		a.refreshTLSCertificates()
+	}
 	a.publishActivity(x.uid, activityScope{kind: scopeProject, id: project.ID, workspace: project.Parent})
 	a.live.publish(liveEvent{changeKey: "environments:" + project.ID})
 	reply(w, 200, readEnvironment(env,
