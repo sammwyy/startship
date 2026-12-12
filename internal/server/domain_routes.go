@@ -97,38 +97,27 @@ func (a *Server) syncPreviewClaims(wanted []previewRouteClaim) (map[string]bool,
 
 func (a *Server) committedEnvironmentRoute(route Record) bool {
 	var workspace, environment string
-	err := a.store.DB.QueryRow(`SELECT h.workspace_id,e.id FROM environment_routes r
+	var adminBypass bool
+	err := a.store.DB.QueryRow(`SELECT h.workspace_id,e.id,h.admin_bypass FROM environment_routes r
 		JOIN host_claims h ON h.host=r.host AND h.target_kind='environment' AND h.target_id=r.environment_id
 		JOIN environments e ON e.id=r.environment_id AND e.workspace_id=h.workspace_id
-		WHERE r.id=? AND r.host=? AND r.path_prefix=? AND e.project_id=?`, route.ID, route.Host, route.PathPrefix, route.ProjectID).Scan(&workspace, &environment)
+		WHERE r.id=? AND r.host=? AND r.path_prefix=? AND e.project_id=?`, route.ID, route.Host, route.PathPrefix, route.ProjectID).Scan(&workspace, &environment, &adminBypass)
 	if err != nil {
 		return false
 	}
-	if a.authorizeHost(a.store.DB, workspace, targetEnvironment, environment, route.Host, false) == nil {
-		return true
-	}
-	if a.platformPolicies().Domains.AdminBypass {
-		_, coverage := effectiveDomain(a.domains(workspace), route.Host)
-		return coverage == ""
-	}
-	return false
+	_, err = a.authorizeHost(a.store.DB, workspace, targetEnvironment, environment, route.Host, adminBypass)
+	return err == nil
 }
 
 func (a *Server) committedRecipeRoute(app recipeApp, host string) bool {
-	var claimed bool
-	err := a.store.DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM host_claims
-		WHERE host=? AND workspace_id=? AND target_kind='recipe_app' AND target_id=?)`, host, app.WorkspaceID, app.ID).Scan(&claimed)
-	if err != nil || !claimed {
+	var adminBypass bool
+	err := a.store.DB.QueryRow(`SELECT admin_bypass FROM host_claims
+		WHERE host=? AND workspace_id=? AND target_kind='recipe_app' AND target_id=?`, host, app.WorkspaceID, app.ID).Scan(&adminBypass)
+	if err != nil {
 		return false
 	}
-	if a.authorizeHost(a.store.DB, app.WorkspaceID, targetRecipeApp, app.ID, host, false) == nil {
-		return true
-	}
-	if a.platformPolicies().Domains.AdminBypass {
-		_, coverage := effectiveDomain(a.domains(app.WorkspaceID), host)
-		return coverage == ""
-	}
-	return false
+	_, err = a.authorizeHost(a.store.DB, app.WorkspaceID, targetRecipeApp, app.ID, host, adminBypass)
+	return err == nil
 }
 
 type eligibleDomain struct {

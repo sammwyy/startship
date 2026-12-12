@@ -1,10 +1,10 @@
 package store
 
 // Bump when the schema changes incompatibly.
-const schemaVersion = "6"
+const schemaVersion = "7"
 
 // schema is the complete database layout for schemaVersion. Legacy databases
-// (pre-v0.19.0 and schema versions 1..5) are automatically migrated on startup.
+// (pre-v0.19.0 and schema versions 1..6) are automatically migrated on startup.
 const schema = `
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS record_parent_key ON records(id,parent);
@@ -169,7 +169,9 @@ CREATE INDEX IF NOT EXISTS domain_grant_project ON domain_grants(project_id,work
 CREATE TABLE IF NOT EXISTS host_claims(
   host TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id),
   target_kind TEXT NOT NULL CHECK(target_kind IN ('environment','recipe_app')),
-  target_id TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(host,target_id)
+  target_id TEXT NOT NULL, created_at INTEGER NOT NULL,
+  admin_bypass INTEGER NOT NULL DEFAULT 0 CHECK(admin_bypass IN (0,1)),
+  UNIQUE(host,target_id)
 );
 CREATE INDEX IF NOT EXISTS host_claim_target ON host_claims(target_id);
 CREATE TABLE IF NOT EXISTS environment_routes(

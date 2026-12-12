@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -151,33 +152,38 @@ func effectiveDomain(domains []WorkspaceDomain, host string) (WorkspaceDomain, s
 	return best, coverage
 }
 
-func (a *Server) authorizeHost(q domainQuery, ws, kind, target, host string, adminBypass bool) error {
+func (a *Server) authorizeHost(q domainQuery, ws, kind, target, host string, allowBypass bool) (bool, error) {
 	var projectID string
 	switch kind {
 	case targetRecipeApp:
 		var id string
 		if err := q.QueryRow("SELECT id FROM recipe_apps WHERE id=? AND workspace_id=?", target, ws).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
-				return domainFailure(403, "invalid workspace application")
+				return false, domainFailure(403, "invalid workspace application")
 			}
-			return err
+			return false, err
 		}
 	case targetEnvironment:
 		if err := q.QueryRow("SELECT project_id FROM environments WHERE id=? AND workspace_id=? AND state='enabled'", target, ws).Scan(&projectID); err != nil {
 			if err == sql.ErrNoRows {
-				return domainFailure(403, "invalid route environment")
+				return false, domainFailure(403, "invalid route environment")
 			}
-			return err
+			return false, err
 		}
 	default:
-		return fmt.Errorf("invalid hostname target kind %q", kind)
+		return false, fmt.Errorf("invalid hostname target kind %q", kind)
 	}
 
 	policy := platformPoliciesFrom(q).Domains
-	if adminBypass && policy.AdminBypass {
-		return nil
+	err := authorizeDomainPolicy(q, ws, kind, target, host, projectID, policy)
+	var denial domainError
+	if allowBypass && policy.AdminBypass && errors.As(err, &denial) {
+		return true, nil
 	}
+	return false, err
+}
 
+func authorizeDomainPolicy(q domainQuery, ws, kind, target, host, projectID string, policy DomainPlatformPolicy) error {
 	domains, err := readDomains(q, ws)
 	if err != nil {
 		return err
@@ -225,23 +231,27 @@ func (a *Server) authorizeHost(q domainQuery, ws, kind, target, host string, adm
 	return domainFailure(403, host+" is not delegated to this project environment")
 }
 
-func (a *Server) claimHost(tx *store.Tx, ws, kind, target, host string, adminBypass bool) (bool, error) {
+func (a *Server) claimHost(tx *store.Tx, ws, kind, target, host string, platformAdmin bool) (bool, error) {
 	if dashboard, ok := canonicalHostname(a.currentDashboardDomain()); ok && dashboard == host {
 		return false, domainFailure(409, "that hostname serves the Startship dashboard")
 	}
-	if err := a.authorizeHost(tx, ws, kind, target, host, adminBypass); err != nil {
+	bypassUsed, err := a.authorizeHost(tx, ws, kind, target, host, platformAdmin)
+	if err != nil {
 		return false, err
 	}
 	var claimedWorkspace, claimedKind, claimedTarget string
-	err := tx.QueryRow("SELECT workspace_id,target_kind,target_id FROM host_claims WHERE host=?", host).Scan(&claimedWorkspace, &claimedKind, &claimedTarget)
+	err = tx.QueryRow("SELECT workspace_id,target_kind,target_id FROM host_claims WHERE host=?", host).Scan(&claimedWorkspace, &claimedKind, &claimedTarget)
 	switch {
 	case err == sql.ErrNoRows:
-		_, err = tx.Exec("INSERT INTO host_claims(host,workspace_id,target_kind,target_id,created_at) VALUES(?,?,?,?,?)", host, ws, kind, target, time.Now().Unix())
+		_, err = tx.Exec("INSERT INTO host_claims(host,workspace_id,target_kind,target_id,created_at,admin_bypass) VALUES(?,?,?,?,?,?)", host, ws, kind, target, time.Now().Unix(), bypassUsed)
 		return err == nil, err
 	case err != nil:
 		return false, err
 	case claimedWorkspace != ws || claimedKind != kind || claimedTarget != target:
 		return false, domainFailure(409, host+" is already claimed by another route target")
+	case bypassUsed:
+		_, err = tx.Exec("UPDATE host_claims SET admin_bypass=1 WHERE host=?", host)
+		return false, err
 	default:
 		return false, nil
 	}

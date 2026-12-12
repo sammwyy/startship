@@ -217,7 +217,7 @@ func TestServerStartupAndAPIWithMigratedV0180Database(t *testing.T) {
 		}
 
 		// Verify backup count.
-		backups, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v6-*.bak"))
+		backups, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v7-*.bak"))
 		if err != nil || len(backups) != expectBackups {
 			t.Fatalf("backups = %v, want %d (err=%v)", backups, expectBackups, err)
 		}

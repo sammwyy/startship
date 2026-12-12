@@ -110,7 +110,10 @@ func (a *Server) policiesAPI(w http.ResponseWriter, r *http.Request, uid string,
 			fail(w, http.StatusBadRequest, "git_source or domains policy is required")
 			return
 		}
+		a.certMu.Lock()
+		defer a.certMu.Unlock()
 		next := a.platformPolicies()
+		previousDomains := next.Domains
 		if input.GitSource != nil {
 			if input.GitSource.AllowLocal != nil {
 				next.GitSource.AllowLocal = *input.GitSource.AllowLocal
@@ -133,6 +136,9 @@ func (a *Server) policiesAPI(w http.ResponseWriter, r *http.Request, uid string,
 		if err := a.savePlatformPolicies(next); err != nil {
 			fail(w, http.StatusInternalServerError, "cannot save platform policies")
 			return
+		}
+		if next.Domains != previousDomains {
+			a.refresh()
 		}
 		a.audit(r.Context(), uid, "system.policies", "platform policies", scopePlatform, "", map[string]string{
 			"git_allow_local":          strconv.FormatBool(next.GitSource.AllowLocal),

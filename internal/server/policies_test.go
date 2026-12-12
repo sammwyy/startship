@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
@@ -218,4 +220,91 @@ func TestDomainPlatformPoliciesAndDNSVerification(t *testing.T) {
 	// Admin can attach any unused domain without DNS verification or workspace registration.
 	bypassRoute, _ := json.Marshal(map[string]any{"project_id": project.ID, "app_id": app.ID, "host": "admin-bypass.example.net", "port": 8080})
 	accountRequest(t, f.h, "POST", "routes", string(bypassRoute), f.root, 200)
+}
+
+func TestDomainPolicyPUTRefreshesRoutesWithClaimProvenance(t *testing.T) {
+	for _, kind := range []string{targetEnvironment, targetRecipeApp} {
+		t.Run(kind, func(t *testing.T) {
+			f := newRBACFixture(t)
+			path, success := "routes", http.StatusOK
+			routeBody := func(host string) string {
+				return fmt.Sprintf(`{"project_id":%q,"app_id":"policy-web","host":%q,"force_https":true}`, f.project.ID, host)
+			}
+			if kind == targetEnvironment {
+				app := Record{ID: "policy-web", Kind: "apps", ProjectID: f.project.ID, Port: 8080}
+				if err := f.a.store.Save(app); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				app := recipeApp{ID: "policy-web", WorkspaceID: f.workspace.ID, Name: "web", Recipe: builtinRecipes["gitea"]}
+				if err := f.a.saveRecipeApp(app); err != nil {
+					t.Fatal(err)
+				}
+				path, success = "workspaces/"+f.workspace.ID+"/apps/"+app.ID+"/domains", http.StatusCreated
+				routeBody = func(host string) string {
+					return fmt.Sprintf(`{"endpoint":"web","host":%q,"force_https":true}`, host)
+				}
+			}
+			seedCoverage(t, f.a, f.workspace.ID, "covered.example", true)
+			put := func(domains string) {
+				t.Helper()
+				accountRequest(t, f.h, "PUT", "system/policies", `{"domains":`+domains+`}`, f.root, http.StatusOK)
+			}
+			assertRoutes := func(want int, hosts ...string) {
+				t.Helper()
+				for _, host := range hosts {
+					res := httptest.NewRecorder()
+					f.a.publicRouter().ServeHTTP(res, httptest.NewRequest("GET", "http://"+host+"/", nil))
+					if res.Code != want {
+						t.Errorf("route for %s: got %d, want %d", host, res.Code, want)
+					}
+				}
+			}
+			claim := func(actor *http.Cookie, host string, status int, bypass bool) *httptest.ResponseRecorder {
+				t.Helper()
+				resp := accountRequest(t, f.h, "POST", path, routeBody(host), actor, status)
+				if status == success {
+					var got bool
+					if err := f.a.store.DB.QueryRow("SELECT admin_bypass FROM host_claims WHERE host=?", host).Scan(&got); err != nil || got != bypass {
+						t.Fatalf("admin_bypass for %s: got %t, want %t (err=%v)", host, got, bypass, err)
+					}
+				}
+				return resp
+			}
+
+			put(`{"restrict_project_domains":false,"admin_bypass":true}`)
+			claim(f.alice, "user.uncovered.example", success, false)
+			claim(f.alice, "user.covered.example", success, false)
+			claim(f.root, "admin-normal.uncovered.example", success, false)
+			adminNormal := claim(f.root, "admin-normal.covered.example", success, false)
+			normal := []string{"user.uncovered.example", "user.covered.example", "admin-normal.uncovered.example", "admin-normal.covered.example"}
+			assertRoutes(http.StatusMovedPermanently, normal...)
+
+			put(`{"restrict_project_domains":true,"require_dns_verification":true}`)
+			assertRoutes(http.StatusNotFound, normal...)
+			claim(f.alice, "denied.uncovered.example", http.StatusForbidden, false)
+			claim(f.alice, "denied.covered.example", http.StatusForbidden, false)
+			claim(f.root, "admin.uncovered.example", success, true)
+			claim(f.root, "admin.covered.example", success, true)
+			bypassed := []string{"admin.uncovered.example", "admin.covered.example"}
+			assertRoutes(http.StatusMovedPermanently, bypassed...)
+
+			put(`{"admin_bypass":false}`)
+			assertRoutes(http.StatusNotFound, bypassed...)
+			put(`{"admin_bypass":true}`)
+			assertRoutes(http.StatusMovedPermanently, bypassed...)
+			assertRoutes(http.StatusNotFound, normal...)
+
+			if kind == targetEnvironment {
+				route := decodeBody[Record](t, adminNormal.Body.Bytes())
+				accountRequest(t, f.h, "PATCH", "routes/"+route.ID, `{"path_prefix":"/"}`, f.alice, http.StatusForbidden)
+				accountRequest(t, f.h, "PATCH", "routes/"+route.ID, `{"path_prefix":"/"}`, f.root, success)
+				assertRoutes(http.StatusMovedPermanently, route.Host)
+			}
+
+			put(`{"restrict_project_domains":false,"require_dns_verification":false,"admin_bypass":false}`)
+			assertRoutes(http.StatusMovedPermanently, normal...)
+			assertRoutes(http.StatusMovedPermanently, bypassed...)
+		})
+	}
 }
