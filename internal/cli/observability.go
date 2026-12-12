@@ -306,27 +306,37 @@ func (c *cli) followEnvironmentLogs(project, env, deployment string, filter logF
 	}
 }
 
+const maxPendingContainerLogBytes = 64 << 10
+
 // followContainerLogs streams a runtime container's output over the container_log topic.
 func (c *cli) followContainerLogs(id string, filter logFilter) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var pending string
 	seen := false
-	emit := func(text string, flush bool) error {
-		text = pending + text
+	flush := func() error {
+		text := pending
 		pending = ""
-		if !flush {
-			if i := strings.LastIndexByte(text, '\n'); i < len(text)-1 {
-				pending, text = text[i+1:], text[:i+1]
-			}
-		}
+		return filter.write(c.out, text, "")
+	}
+	emit := func(text string) error {
 		if !filter.active {
 			_, err := io.WriteString(c.out, text)
 			return err
 		}
-		return filter.write(c.out, text, "")
+		text = pending + text
+		pending = ""
+		end := strings.LastIndexByte(text, '\n') + 1
+		if len(text)-end > maxPendingContainerLogBytes {
+			return filter.write(c.out, text, "")
+		}
+		if err := filter.write(c.out, text[:end], ""); err != nil {
+			return err
+		}
+		pending = strings.Clone(text[end:])
+		return nil
 	}
-	return c.followLiveMessages(ctx, map[string]string{"topic": "container_log", "container_id": id}, func(kind string, data json.RawMessage) error {
+	err := c.followLiveMessages(ctx, map[string]string{"topic": "container_log", "container_id": id}, func(kind string, data json.RawMessage) error {
 		switch kind {
 		case "snapshot":
 			if seen {
@@ -339,19 +349,24 @@ func (c *cli) followContainerLogs(id string, filter logFilter) error {
 			if err := json.Unmarshal(data, &snap); err != nil {
 				return err
 			}
-			return emit(snap.Log, false)
+			return emit(snap.Log)
 		case "log", "reset":
 			var text string
 			if err := json.Unmarshal(data, &text); err != nil {
 				return err
 			}
 			if kind == "reset" {
-				if err := emit("", true); err != nil {
+				if err := flush(); err != nil {
 					return err
 				}
 			}
-			return emit(text, false)
+			return emit(text)
 		}
 		return nil
 	})
+	flushErr := flush()
+	if err != nil {
+		return err
+	}
+	return flushErr
 }

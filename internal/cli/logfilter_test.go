@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -159,7 +160,10 @@ func TestLogsContainerFollowFilters(t *testing.T) {
 		wsjson.Write(ctx, conn, map[string]any{"type": "snapshot", "id": sub["id"], "data": map[string]string{"log": "INFO boot\nERROR: old failure\n"}})
 		wsjson.Write(ctx, conn, map[string]any{"type": "log", "id": sub["id"], "data": `{"level":"error","msg":"split`})
 		wsjson.Write(ctx, conn, map[string]any{"type": "log", "id": sub["id"], "data": " line\"}\nINFO ok\n"})
+		wsjson.Write(ctx, conn, map[string]any{"type": "log", "id": sub["id"], "data": "ERROR: before redeploy"})
 		wsjson.Write(ctx, conn, map[string]any{"type": "log", "id": sub["id"], "reset": true, "data": "ERROR: after redeploy\n"})
+		wsjson.Write(ctx, conn, map[string]any{"type": "log", "id": sub["id"], "data": "ER"})
+		wsjson.Write(ctx, conn, map[string]any{"type": "log", "id": sub["id"], "data": "ROR: final line"})
 		conn.Close(websocket.StatusNormalClosure, "")
 	}))
 	defer s.Close()
@@ -168,9 +172,99 @@ func TestLogsContainerFollowFilters(t *testing.T) {
 	if err := c.run([]string{"logs", "--container", "web", "--follow", "--level", "error"}); err != nil {
 		t.Fatal(err)
 	}
-	want := "ERROR: old failure\n{\"level\":\"error\",\"msg\":\"split line\"}\nERROR: after redeploy\n"
+	want := "ERROR: old failure\n{\"level\":\"error\",\"msg\":\"split line\"}\nERROR: before redeploy\nERROR: after redeploy\nERROR: final line\n"
 	if out.String() != want {
 		t.Fatalf("follow output = %q, want %q", out.String(), want)
+	}
+}
+
+type logFollowWrites chan string
+
+func (w logFollowWrites) Write(p []byte) (int, error) {
+	w <- string(p)
+	return len(p), nil
+}
+
+func TestLogsContainerFollowStreamsChunks(t *testing.T) {
+	large := "ERROR: " + strings.Repeat("x", maxPendingContainerLogBytes-len("ERROR: "))
+	for _, tc := range []struct {
+		name         string
+		filter       []string
+		snapshot     string
+		wantSnapshot string
+		delta        string
+		wantDelta    string
+		final        string
+		wantFinal    string
+	}{
+		{
+			name: "unfiltered", snapshot: "boot\npart", wantSnapshot: "boot\npart",
+			delta: "ial\r", wantDelta: "ial\r", final: "last", wantFinal: "last",
+		},
+		{
+			name: "filtered overflow", filter: []string{"--level", "error"}, snapshot: large,
+			delta: "!", wantDelta: large + "!\n", final: "INFO: not selected",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writes := make(logFollowWrites, 8)
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/containers" {
+					w.Write([]byte(`[{"id":"c1","name":"web"}]`))
+					return
+				}
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer conn.CloseNow()
+				ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+				defer cancel()
+				var sub map[string]string
+				if err := wsjson.Read(ctx, conn, &sub); err != nil {
+					t.Error(err)
+					return
+				}
+				for _, msg := range []struct {
+					kind string
+					data any
+					want string
+				}{
+					{"snapshot", map[string]string{"log": tc.snapshot}, tc.wantSnapshot},
+					{"log", tc.delta, tc.wantDelta},
+					{"log", tc.final, tc.wantFinal},
+				} {
+					if err := wsjson.Write(ctx, conn, map[string]any{"type": msg.kind, "id": sub["id"], "data": msg.data}); err != nil {
+						t.Error(err)
+						return
+					}
+					if msg.want == "" {
+						continue
+					}
+					select {
+					case got := <-writes:
+						if got != msg.want {
+							t.Errorf("unexpected %s output: got %d bytes, want %d", msg.kind, len(got), len(msg.want))
+						}
+					case <-ctx.Done():
+						t.Errorf("no %s output before the stream closed", msg.kind)
+						return
+					}
+				}
+				conn.Close(websocket.StatusNormalClosure, "")
+			}))
+			defer s.Close()
+			c := &cli{config: config{Server: s.URL}, out: writes, client: s.Client()}
+			if err := c.run(append([]string{"logs", "--container", "web", "--follow"}, tc.filter...)); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case got := <-writes:
+				t.Errorf("unexpected extra output (%d bytes)", len(got))
+			default:
+			}
+		})
 	}
 }
 
