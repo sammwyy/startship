@@ -980,6 +980,10 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 		}) {
 			a.publishDomains(ws.ID)
 			a.refresh()
+		} else if slices.ContainsFunc(plan.projects, func(project blueprintPlannedProject) bool {
+			return slices.ContainsFunc(project.envs, func(e blueprintPlannedEnvironment) bool { return e.changed })
+		}) {
+			a.refreshTLSCertificates()
 		}
 		if slices.ContainsFunc(plan.preview.Changes, func(c blueprintChange) bool {
 			return strings.HasPrefix(c.Kind, "backup ") && (c.Action == "create" || c.Action == "update" || c.Action == "delete")
