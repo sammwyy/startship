@@ -217,13 +217,13 @@ func TestServerStartupAndAPIWithMigratedV0180Database(t *testing.T) {
 		}
 
 		// Verify backup count.
-		backups, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v7-*.bak"))
+		backups, err := filepath.Glob(filepath.Join(dir, "startship.db.pre-v8-*.bak"))
 		if err != nil || len(backups) != expectBackups {
 			t.Fatalf("backups = %v, want %d (err=%v)", backups, expectBackups, err)
 		}
 	}
 
-	// First startup: migrates v0.18.0 -> v5 and creates 1 backup.
+	// First startup migrates the legacy database and creates one backup.
 	openAndVerify(1)
 
 	// Test API writes on the migrated DB (project update, new environment, new route).

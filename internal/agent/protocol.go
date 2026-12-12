@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	Protocol        = 2
-	OldestProtocol  = 1
-	MaxMessage      = 1 << 20
-	MaxBuildContext = 32 << 20
+	Protocol          = 3
+	BuildArgsProtocol = 3
+	OldestProtocol    = 1
+	MaxMessage        = 1 << 20
+	MaxBuildContext   = 32 << 20
 )
 
 type Enrollment struct {
@@ -78,6 +79,7 @@ type Command struct {
 	SourceDigest string            `json:"source_digest,omitempty"`
 	Context      []byte            `json:"context,omitempty"`
 	Variables    map[string]string `json:"variables,omitempty"`
+	BuildArgs    map[string]string `json:"build_args,omitempty"`
 	Upgrade      *UpgradeEnvelope  `json:"upgrade,omitempty"`
 	Service      *ServiceCommand   `json:"service,omitempty"`
 	Archive      *ArchiveCommand   `json:"archive,omitempty"`

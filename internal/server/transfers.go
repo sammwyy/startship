@@ -733,6 +733,15 @@ func (a *Server) writeTransfer(ctx context.Context, uid string, records []transf
 		}
 		r := row.record
 		if move && row.table == "records" && r.Kind == "projects" {
+			var groupDeployment bool
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM deployment_env_group_values v
+				JOIN environment_deployments d ON d.id=v.deployment_id WHERE d.project_id=?
+				AND d.state NOT IN ('failed','cancelled','superseded'))`, r.ID).Scan(&groupDeployment); err != nil {
+				return err
+			}
+			if groupDeployment {
+				return transferConflict("deploy without workspace env group values before moving this project")
+			}
 			if _, err := tx.Exec("DELETE FROM domain_grants WHERE project_id=? AND workspace_id=?", r.ID, source); err != nil {
 				return err
 			}

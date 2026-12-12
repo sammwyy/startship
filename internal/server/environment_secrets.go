@@ -80,6 +80,21 @@ func snapshotEnvironmentSecrets(tx *store.Tx, id string) (map[string]string, err
 func environmentSecretAAD(env, name, id string) []byte { return []byte(env + ":" + name + ":" + id) }
 
 func (a *Server) runtimeEnvironmentSecrets(job Record) (map[string]string, error) {
+	values, err := a.ownEnvironmentSecrets(job)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := a.deploymentGroupValues(job)
+	if err != nil {
+		return nil, err
+	}
+	for key, value := range groups.redactions() {
+		values[key] = value
+	}
+	return values, nil
+}
+
+func (a *Server) ownEnvironmentSecrets(job Record) (map[string]string, error) {
 	values := map[string]string{}
 	if len(job.EnvironmentSecrets) == 0 {
 		return values, nil
@@ -89,6 +104,9 @@ func (a *Server) runtimeEnvironmentSecrets(job Record) (map[string]string, error
 		return nil, fmt.Errorf("environment secret key is unavailable")
 	}
 	for name, id := range job.EnvironmentSecrets {
+		if name == envGroupSnapshotMarker {
+			continue
+		}
 		var sealed []byte
 		err := a.store.DB.QueryRow(`SELECT ciphertext FROM environment_secret_versions
 			WHERE environment_id=? AND id=? AND name=? AND revoked=0`, job.EnvironmentTarget, id, name).Scan(&sealed)

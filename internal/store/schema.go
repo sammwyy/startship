@@ -1,10 +1,10 @@
 package store
 
 // Bump when the schema changes incompatibly.
-const schemaVersion = "7"
+const schemaVersion = "8"
 
 // schema is the complete database layout for schemaVersion. Legacy databases
-// (pre-v0.19.0 and schema versions 1..6) are automatically migrated on startup.
+// (pre-v0.19.0 and schema versions 1..7) are automatically migrated on startup.
 const schema = `
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS record_parent_key ON records(id,parent);
@@ -313,6 +313,31 @@ CREATE TABLE IF NOT EXISTS environments (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS environment_name ON environments(project_id,name) WHERE state!='archived';
 CREATE UNIQUE INDEX IF NOT EXISTS environment_production ON environments(project_id) WHERE production=1 AND state!='archived';
+CREATE TABLE IF NOT EXISTS workspace_env_groups (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  name TEXT COLLATE NOCASE NOT NULL, UNIQUE(workspace_id,name), UNIQUE(id,workspace_id)
+);
+CREATE TABLE IF NOT EXISTS workspace_env_group_values (
+  group_id TEXT NOT NULL REFERENCES workspace_env_groups(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, ciphertext BLOB NOT NULL, PRIMARY KEY(group_id,name)
+);
+CREATE TABLE IF NOT EXISTS environment_copied_env_values (
+  environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL CHECK(scope IN ('build','runtime')), name TEXT NOT NULL,
+  ciphertext BLOB NOT NULL, PRIMARY KEY(environment_id,scope,name)
+);
+CREATE TABLE IF NOT EXISTS environment_env_groups (
+  environment_id TEXT NOT NULL, group_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+  position INTEGER NOT NULL, PRIMARY KEY(environment_id,group_id), UNIQUE(environment_id,position),
+  FOREIGN KEY(environment_id,workspace_id) REFERENCES environments(id,workspace_id) ON DELETE CASCADE,
+  FOREIGN KEY(group_id,workspace_id) REFERENCES workspace_env_groups(id,workspace_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS environment_env_group_affects ON environment_env_groups(group_id);
+CREATE TRIGGER IF NOT EXISTS environment_group_unlink_on_move BEFORE UPDATE OF workspace_id ON environments
+WHEN OLD.workspace_id != NEW.workspace_id BEGIN
+  DELETE FROM environment_env_groups WHERE environment_id=OLD.id;
+  DELETE FROM environment_copied_env_values WHERE environment_id=OLD.id;
+END;
 CREATE TABLE IF NOT EXISTS deployment_protection (
   project_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
   environment_id TEXT REFERENCES environments(id) ON DELETE CASCADE,
@@ -362,6 +387,10 @@ CREATE TABLE IF NOT EXISTS environment_deployments (
 CREATE INDEX IF NOT EXISTS deployment_target_history ON environment_deployments(environment_id,created_at DESC,id);
 CREATE UNIQUE INDEX IF NOT EXISTS deployment_target_busy ON environment_deployments(environment_id)
   WHERE state IN ('building','testing','pre_deploy','release','starting','activating','unknown');
+CREATE TABLE IF NOT EXISTS deployment_env_group_values (
+  deployment_id TEXT PRIMARY KEY REFERENCES environment_deployments(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL, ciphertext BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS active_environment_deployments (
   environment_id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL,
   FOREIGN KEY(deployment_id,environment_id) REFERENCES environment_deployments(id,environment_id)

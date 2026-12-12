@@ -1,0 +1,132 @@
+.env-groups-intro {
+  margin: 0 0 1.25rem;
+}
+
+.env-groups-layout {
+  display: grid;
+  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.25rem;
+}
+
+.env-group-list {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.5rem;
+}
+
+.env-group-list button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.env-group-list button:not([aria-current="true"]) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.env-group-panel {
+  min-width: 0;
+}
+
+.env-group-panel .section-head {
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.env-group-panel h2,
+.env-group-panel h3 {
+  margin: 0;
+}
+
+.env-group-panel .env-group-subhead {
+  margin-top: 1.4rem;
+  margin-bottom: 0.6rem;
+}
+
+.env-group-actions,
+.env-diff-controls {
+  flex-wrap: wrap;
+}
+
+.env-group-table-wrap {
+  overflow-x: auto;
+}
+
+.env-group-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.env-group-table th,
+.env-group-table td {
+  padding: 0.6rem 0.55rem;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.env-group-table code {
+  display: inline-block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 24rem;
+}
+
+.env-group-table thead th {
+  opacity: 0.75;
+  font-weight: 500;
+}
+
+.env-group-table tbody tr,
+.env-group-use {
+  border-top: 1px solid var(--line);
+}
+
+.env-group-use {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+}
+
+.env-group-panel > h2 + .env-group-use {
+  margin-top: 0.75rem;
+}
+
+.env-group-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.settings-stack[hidden] {
+  display: none;
+}
+
+.env-diff-controls {
+  display: flex;
+  gap: 1rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+.env-diff-source {
+  display: grid;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 8rem;
+}
+
+.env-diff-source > strong {
+  padding: 0.45rem 0;
+}
+
+@media (max-width: 680px) {
+  .env-groups-layout {
+    grid-template-columns: 1fr;
+  }
+}

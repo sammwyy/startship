@@ -379,6 +379,15 @@ const usage = `startship [--json] COMMAND
   redeploy PROJECT [RELEASE] [--wait]
   deployments list [PROJECT] | deployments get RELEASE
   environments PROJECT
+  env-groups list WORKSPACE
+  env-groups create WORKSPACE NAME
+  env-groups get|delete WORKSPACE GROUP
+  env-groups rename WORKSPACE GROUP NAME
+  env-groups set WORKSPACE GROUP KEY VALUE
+  env-groups unset WORKSPACE GROUP KEY
+  env-groups import WORKSPACE GROUP FILE|-
+  env-groups link|unlink WORKSPACE GROUP PROJECT ENVIRONMENT
+  env diff PROJECT SOURCE TARGET [--sync-missing]
   canary status|start|configure|set-weight|promote|abort PROJECT [--environment ENV]
     --weight 0..100 --sticky[=false] --header-override[=false] --source RELEASE
     --max-5xx PERCENT --min-requests COUNT | --no-guardrail
@@ -579,6 +588,12 @@ func (c *cli) run(args []string) error {
 	}
 	cmd := a[0]
 	a = a[1:]
+	if cmd == "env-groups" {
+		return c.runEnvGroups(a)
+	}
+	if cmd == "env" {
+		return c.runEnvDiff(a)
+	}
 	if cmd == "environment" {
 		return c.runEnvironmentWrite(a)
 	}

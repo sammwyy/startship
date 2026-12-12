@@ -81,6 +81,18 @@ export function contextualCommands(
         keywords: "project configuration general health resources limits",
       });
     }
+    if (can("project.environment", project)) {
+      commands.push({
+        ...page(
+          `${base}/environment?tab=variables&compare=1`,
+          "Compare environments",
+          project.name,
+          "settings",
+        ),
+        group,
+        keywords: "environment diff compare variables",
+      });
+    }
   }
   if (workspace) {
     const base = `/workspace/${workspace.id}`;
@@ -98,6 +110,8 @@ export function contextualCommands(
     ];
     if (can("firewall.view", workspace))
       sections.push(["firewall", "Firewall", "shield"]);
+    if (can("workspace.manage", workspace))
+      sections.push(["env-groups", "Env Groups", "key"]);
     commands.push(
       ...sections.map(([section, label, icon]) => ({
         ...page(`${base}/${section}`, label, workspace.name, icon),
