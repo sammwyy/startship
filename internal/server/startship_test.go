@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/sammwyy/startship/internal/config"
 	"github.com/sammwyy/startship/internal/router"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestDeploymentResultLog(t *testing.T) {
@@ -425,6 +428,9 @@ func TestSecureCookiesBehindTLSProxy(t *testing.T) {
 func TestDashboardDomainHTTPS(t *testing.T) {
 	a := testServer(t)
 	a.dashboardDomain = "Dash.Example.com"
+	if _, err := a.createUser("admin", "password123"); err != nil {
+		t.Fatal(err)
+	}
 	a.store.Save(Record{ID: "ws", Kind: "workspaces"})
 	a.store.Save(Record{ID: "project", Kind: "projects", Parent: "ws", WorkspaceID: "ws"})
 	seedProduction(t, a, "project")
@@ -435,11 +441,99 @@ func TestDashboardDomainHTTPS(t *testing.T) {
 			t.Fatal(host, want)
 		}
 	}
-	w := httptest.NewRecorder()
-	a.ServeHTTP(w, httptest.NewRequest("GET", "http://dash.example.com/api/setup", nil))
-	if w.Code != 200 {
-		t.Fatal("plain HTTP dashboard without ACME", w.Code)
+	if got := a.protectionDashboard(); got != "https://dash.example.com" {
+		t.Fatalf("protectionDashboard() = %q, want https://dash.example.com", got)
 	}
+
+	// HTTP-01 challenges must stay reachable over plaintext while TLS is not ready.
+	a.challenges.Store("/.well-known/acme-challenge/dash-token", httpChallenge{Host: "dash.example.com", Response: "dash-proof"})
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest("GET", "http://dash.example.com/.well-known/acme-challenge/dash-token", nil))
+	if w.Code != http.StatusOK || w.Body.String() != "dash-proof" {
+		t.Fatalf("HTTP-01 challenge failed: status=%d body=%q", w.Code, w.Body.String())
+	}
+
+	assertPlaintextBlocked := func(label string) {
+		t.Helper()
+		for _, tc := range []struct {
+			method, url, body string
+		}{
+			{"GET", "http://dash.example.com/", ""},
+			{"GET", "http://DASH.EXAMPLE.COM:80/api/setup", ""},
+			{"GET", "http://dash.example.com./api/system/version", ""},
+			{"POST", "http://dash.example.com/api/login", `{"username":"admin","password":"password123"}`},
+		} {
+			req := httptest.NewRequest(tc.method, tc.url, strings.NewReader(tc.body))
+			rec := httptest.NewRecorder()
+			a.ServeHTTP(rec, req)
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("%s: %s %s status = %d, want 503 (body=%q)", label, tc.method, tc.url, rec.Code, rec.Body.String())
+			}
+			if rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s: %s %s Cache-Control = %q, want no-store", label, tc.method, tc.url, rec.Header().Get("Cache-Control"))
+			}
+			if len(rec.Result().Cookies()) != 0 {
+				t.Fatalf("%s: %s %s unexpectedly issued cookies: %v", label, tc.method, tc.url, rec.Result().Cookies())
+			}
+			bodyLower := strings.ToLower(rec.Body.String())
+			if strings.Contains(bodyLower, "<html") || strings.Contains(bodyLower, `"required"`) {
+				t.Fatalf("%s: %s %s exposed dashboard/API content: %q", label, tc.method, tc.url, rec.Body.String())
+			}
+		}
+	}
+
+	// No certificate configured yet.
+	assertPlaintextBlocked("no-cert")
+
+	// Live ACME certificate still pending/issuing (no PEM yet).
+	if err := a.saveCertificate(Certificate{
+		ID:        dashboardCertificateID,
+		Domains:   []string{"dash.example.com"},
+		Source:    "acme",
+		Status:    "issuing",
+		AutoRenew: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertPlaintextBlocked("issuing-cert")
+
+	// Usable managed dashboard certificate enables HTTPS redirect without legacy a.https.
+	now := time.Now()
+	certPEM, keyPEM := testPEM(t, []string{"dash.example.com"}, now.Add(-time.Hour), now.Add(time.Hour))
+	parsed, err := parseCertificate(certPEM, keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed.ID = dashboardCertificateID
+	parsed.Source = "acme"
+	parsed.AutoRenew = true
+	if err := a.saveCertificate(parsed); err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest("GET", "http://dash.example.com/api/setup?x=1", nil))
+	if w.Code != http.StatusPermanentRedirect || w.Header().Get("Location") != "https://dash.example.com/api/setup?x=1" {
+		t.Fatalf("managed cert HTTP redirect: status=%d location=%q", w.Code, w.Header().Get("Location"))
+	}
+	w = httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest("POST", "http://dash.example.com/api/login", strings.NewReader(`{"username":"admin","password":"password123"}`)))
+	if w.Code != http.StatusPermanentRedirect || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("managed cert HTTP login redirect: status=%d cookies=%v", w.Code, w.Result().Cookies())
+	}
+	w = httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest("GET", "https://dash.example.com/api/setup", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "required") {
+		t.Fatalf("managed cert HTTPS: status=%d body=%q", w.Code, w.Body.String())
+	}
+
+	// Expired managed dashboard certificate must fall back to 503, never plaintext.
+	parsed.NotAfter = now.Add(-time.Minute)
+	if err := a.saveCertificate(parsed); err != nil {
+		t.Fatal(err)
+	}
+	assertPlaintextBlocked("expired-cert")
+
+	// Legacy startup ACME mode redirects HTTP to HTTPS and serves over HTTPS.
 	a.https = true
 	w = httptest.NewRecorder()
 	a.ServeHTTP(w, httptest.NewRequest("GET", "http://dash.example.com/api/setup?x=1", nil))
@@ -448,7 +542,68 @@ func TestDashboardDomainHTTPS(t *testing.T) {
 	}
 	w = httptest.NewRecorder()
 	a.ServeHTTP(w, httptest.NewRequest("GET", "https://dash.example.com/api/setup", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "required") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "required") {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestDashboardDomainLoopbackRecoveryWhileTLSNotReady(t *testing.T) {
+	t.Setenv("STARTSHIP_DASHBOARD_ADDR", "127.0.0.1:0")
+	a := testServer(t)
+	a.dashboardDomain = "panel.example.com"
+	if _, err := a.createUser("admin", "password123"); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(t.TempDir(), "startship.toml")
+	if err := os.WriteFile(cfgPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := config.Load([]string{"--config", cfgPath, "--router-disabled=true"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.routerListeners.dashboardHandler = a.api()
+	prepared, err := a.prepareDashboardListeners(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.commitDashboardListeners(settings, prepared.next)
+	t.Cleanup(a.stopRouterListeners)
+	loopbackAddr := prepared.next[listenerKey{0, "127.0.0.1:0"}].listener.Addr().String()
+
+	// Public HTTP listener blocks plaintext dashboard access while TLS is not ready.
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest("POST", "http://panel.example.com/api/login", strings.NewReader(`{"username":"admin","password":"password123"}`)))
+	if w.Code != http.StatusServiceUnavailable || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("public plaintext login: status=%d cookies=%v", w.Code, w.Result().Cookies())
+	}
+
+	// Dedicated loopback dashboard listener remains reachable for recovery/status/login.
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get("http://" + loopbackAddr + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("loopback UI status = %d, want 200", resp.StatusCode)
+	}
+
+	resp, err = client.Get("http://" + loopbackAddr + "/api/setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("loopback /api/setup status = %d, want 200", resp.StatusCode)
+	}
+
+	resp, err = client.Post("http://"+loopbackAddr+"/api/login", "application/json", strings.NewReader(`{"username":"admin","password":"password123"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(resp.Cookies()) == 0 {
+		t.Fatalf("loopback login status=%d cookies=%v", resp.StatusCode, resp.Cookies())
 	}
 }
