@@ -171,18 +171,10 @@ func (a *Server) protectionDashboard() string {
 		if !ok {
 			return ""
 		}
-		if a.https || a.hasUsableDashboardCertificate(host) {
-			if port := a.publicRouter().HTTPSPort(); port != "" && port != "443" {
-				host = net.JoinHostPort(host, port)
-			}
-			raw = "https://" + host
-		} else {
-			_, port, _ := net.SplitHostPort(os.Getenv("STARTSHIP_HTTP_ADDR"))
-			if port != "" && port != "80" {
-				host = net.JoinHostPort(host, port)
-			}
-			raw = "http://" + host
+		if port := a.publicRouter().HTTPSPort(); port != "" && port != "443" {
+			host = net.JoinHostPort(host, port)
 		}
+		raw = "https://" + host
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") ||

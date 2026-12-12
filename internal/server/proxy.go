@@ -82,15 +82,20 @@ func (a *Server) publicRouter() *router.Router {
 				if dashboard == "" || routing.NormalizeHost(r.Host) != routing.NormalizeHost(dashboard) {
 					return false
 				}
-				if r.TLS == nil && (a.https || a.hasUsableDashboardCertificate(dashboard)) {
+				if r.TLS != nil {
+					a.api().ServeHTTP(w, r)
+					return true
+				}
+				if a.https || a.hasUsableDashboardCertificate(dashboard) {
 					host := routing.NormalizeHost(r.Host)
 					if port := a.publicRouter().HTTPSPort(); port != "" && port != "443" {
 						host = net.JoinHostPort(strings.Trim(host, "[]"), port)
 					}
 					http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusPermanentRedirect)
-				} else {
-					a.api().ServeHTTP(w, r)
+					return true
 				}
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, "Startship: HTTPS is required on the dashboard domain; TLS certificate is not ready yet.", http.StatusServiceUnavailable)
 				return true
 			},
 			Wake:     a.wakeProject,
