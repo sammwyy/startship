@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { LiveConnection, applyLiveMessage, type LiveMessage } from "./live";
 import { queries } from "./queries";
+import { runtimeLogBytes, runtimeLogLines } from "../lib/runtimeLog";
 
 class Socket {
   static OPEN = 1;
@@ -302,6 +303,31 @@ describe("live query cache", () => {
       message({ type: "delete", kind: "container", record_id: "new" }),
     );
     expect(client.getQueryData(queries.containers("p1").queryKey)).toEqual([]);
+    client.clear();
+  });
+  it("bounds runtime snapshots, appends and resets without breaking chunk boundaries", () => {
+    const client = new QueryClient();
+    const sub = { topic: "container_log" as const, container_id: "c1" };
+    const key = ["containers/c1/logs"];
+    const log = () => client.getQueryData<{ log: string }>(key)?.log;
+    const lines = "keep\n".repeat(runtimeLogLines - 1);
+    applyLiveMessage(
+      client,
+      sub,
+      message({ data: { log: `discard\n${lines}par` } }),
+    );
+    expect(log()).toBe(`${lines}par`);
+    applyLiveMessage(client, sub, message({ type: "log", data: "tial\nnew" }));
+    expect(log()).toBe(`${lines.slice(5)}partial\nnew`);
+    const oversized = "😀".repeat(runtimeLogBytes / 4);
+    applyLiveMessage(client, sub, message({ type: "log", data: oversized }));
+    expect(log()).toBe(oversized);
+    applyLiveMessage(
+      client,
+      sub,
+      message({ type: "log", data: "reset", reset: true }),
+    );
+    expect(log()).toBe("reset");
     client.clear();
   });
   it("appends streamed logs and preserves them on metadata updates, then replaces on reset", () => {

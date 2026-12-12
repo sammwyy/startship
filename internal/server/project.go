@@ -777,16 +777,22 @@ func (a *Server) containerLogText(parent context.Context, c Record) (string, err
 	}
 	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "docker", "logs", "--tail", "200", d.Container).CombinedOutput()
-	text := string(output)
+	output := new(runtimeLogTail)
+	cmd := exec.CommandContext(ctx, "docker", "logs", "--tail", "200", d.Container)
+	cmd.Stdout, cmd.Stderr = output, output
+	err = cmd.Run()
+	text := output.text()
 	if release, releaseErr := a.store.Get(d.ReleaseID); releaseErr == nil && len(release.EnvironmentSecrets) > 0 {
+		if output.truncated {
+			return "Logs are unavailable because truncated runtime output cannot be safely redacted.", err
+		}
 		secrets, secretErr := a.runtimeEnvironmentSecrets(release)
 		if secretErr != nil {
 			return "Logs are unavailable because a runtime secret cannot be redacted.", nil
 		}
 		text = redactRuntimeValues(text, secrets)
 	}
-	return text, err
+	return boundRuntimeLogText(text), err
 }
 
 func (a *Server) protectedRuntimeLogs(d Record) bool {

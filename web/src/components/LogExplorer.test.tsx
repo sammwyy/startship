@@ -1,5 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LogExplorer } from "./LogExplorer";
 import { splitLog } from "../lib/logs";
 
@@ -13,9 +19,14 @@ vi.mock("../providers/UIProvider", () => ({
 vi.mock("../providers/LiveProvider", () => ({
   useLiveStatus: () => "connected",
 }));
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(200);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(20);
+});
 afterEach(() => {
   cleanup();
   notify.mockReset();
+  vi.restoreAllMocks();
 });
 
 const log = [
@@ -96,5 +107,53 @@ describe("log explorer", () => {
   it("shows the empty message when there is no output", () => {
     render(<LogExplorer sources={[]} name="web" emptyMessage="Nothing yet" />);
     expect(screen.getByText("Nothing yet")).toBeTruthy();
+  });
+  it("windows rows and can follow or jump to errors outside the viewport", async () => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(20_000);
+    const scrollTo = Element.prototype.scrollTo;
+    Element.prototype.scrollTo = function (
+      this: Element,
+      options?: ScrollToOptions,
+    ) {
+      const top = options?.top ?? 0;
+      if (this.scrollTop === top) return;
+      this.scrollTop = top;
+      queueMicrotask(() => {
+        if (this.isConnected) fireEvent.scroll(this);
+      });
+    } as typeof scrollTo;
+    try {
+      const lines = Array.from({ length: 999 }, (_, i) => `Line ${i}`);
+      lines.push("ERROR: final line");
+      render(
+        <LogExplorer
+          sources={splitLog(lines.join("\n"))}
+          name="web"
+          emptyMessage="Empty"
+        />,
+      );
+      const rows = screen.getByLabelText("Project logs");
+      await screen.findByText("ERROR: final line");
+      expect(screen.getByText("1000 lines")).toBeTruthy();
+      expect(rows.querySelectorAll(".log-entry").length).toBeLessThan(40);
+      expect(rows.textContent).toContain("ERROR: final line");
+      fireEvent.click(screen.getByRole("button", { name: "Next error" }));
+      expect(rows.querySelector(".current")?.textContent).toContain(
+        "ERROR: final line",
+      );
+      rows.scrollTop = 0;
+      fireEvent.scroll(rows);
+      expect(rows.textContent).toContain("Line 0");
+      expect(rows.textContent).not.toContain("ERROR: final line");
+      fireEvent.click(screen.getByRole("button", { name: "Next error" }));
+      await waitFor(() =>
+        expect(rows.querySelector(".current")?.textContent).toContain(
+          "ERROR: final line",
+        ),
+      );
+    } finally {
+      cleanup();
+      Element.prototype.scrollTo = scrollTo;
+    }
   });
 });

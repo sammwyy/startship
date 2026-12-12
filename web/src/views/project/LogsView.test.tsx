@@ -97,10 +97,13 @@ function openLogs(containerPath = "") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(200);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(20);
   vi.stubGlobal("WebSocket", Socket);
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -127,9 +130,9 @@ it("loads runtime logs by default, appends live output, and switches containers"
   });
   await screen.findByText(/Live runtime output/);
   expect(
-    [...screen.getByLabelText("Project logs").children].map(
-      (row) => row.textContent,
-    ),
+    [
+      ...screen.getByLabelText("Project logs").querySelectorAll(".log-entry"),
+    ].map((row) => row.textContent),
   ).toEqual(["HTTP runtime output", "Live runtime output"]);
 
   fireEvent.click(screen.getByRole("option", { name: "Worker" }));

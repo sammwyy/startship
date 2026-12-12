@@ -83,16 +83,18 @@ function RetainedLogs({
           deployment_id: deployment || undefined,
         },
   );
-  const entries = stream ? log.data?.entries : live.data?.slice().reverse();
+  const entries = stream ? log.data?.entries : live.data;
   const sources = useMemo(
     () =>
-      (entries ?? []).flatMap((e): LogSource[] => [
-        ...splitLog(e.text, { at: e.at_ms, label: e.output }),
-        ...(e.truncated
-          ? [{ text: "[Output truncated]", at: e.at_ms, label: e.output }]
-          : []),
-      ]),
-    [entries],
+      (stream ? (entries ?? []) : (entries?.slice().reverse() ?? [])).flatMap(
+        (e): LogSource[] => [
+          ...splitLog(e.text, { at: e.at_ms, label: e.output }),
+          ...(e.truncated
+            ? [{ text: "[Output truncated]", at: e.at_ms, label: e.output }]
+            : []),
+        ],
+      ),
+    [entries, stream],
   );
   const selected = deployments.data?.deployments.find(
     (d) => d.id === deployment,

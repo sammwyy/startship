@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { queries } from "./queries";
 import { refreshAccess } from "./api";
 import { applyCatalogSnapshot, type CatalogSnapshot } from "./catalogs";
+import { boundRuntimeLog } from "../lib/runtimeLog";
 import type {
   Container,
   DomainRoute,
@@ -439,12 +440,21 @@ export function applyLiveMessage(
           ? String(event.data ?? "")
           : (old?.log || "") + String(event.data ?? ""),
       }));
-  } else if (spec.topic === "release_log" || spec.topic === "container_log") {
-    const key = [
-      spec.topic === "release_log"
-        ? `releases/${spec.release_id}`
-        : `containers/${spec.container_id}/logs`,
-    ];
+  } else if (spec.topic === "container_log") {
+    const key = [`containers/${spec.container_id}/logs`];
+    void client.cancelQueries({ queryKey: key, exact: true });
+    if (event.type === "snapshot")
+      client.setQueryData(key, {
+        log: boundRuntimeLog((event.data as { log: string }).log),
+      });
+    else if (event.type === "log")
+      client.setQueryData<{ log: string }>(key, (old) => ({
+        log: boundRuntimeLog(
+          (event.reset ? "" : (old?.log ?? "")) + String(event.data ?? ""),
+        ),
+      }));
+  } else if (spec.topic === "release_log") {
+    const key = [`releases/${spec.release_id}`];
     void client.cancelQueries({ queryKey: key, exact: true });
     if (event.type === "snapshot") client.setQueryData(key, event.data);
     else if (event.type === "log")

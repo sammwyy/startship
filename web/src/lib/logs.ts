@@ -1,3 +1,5 @@
+import { RE2JS } from "re2js";
+
 export type LogLevel = "error" | "warn" | "info" | "debug";
 export const logLevels: LogLevel[] = ["error", "warn", "info", "debug"];
 
@@ -17,6 +19,7 @@ export interface LogLine {
   message: string;
   json?: Record<string, unknown>;
   fields: [string, string][];
+  details?: [string, string][];
 }
 
 const ansi = /\x1b\[[0-9;?]*[A-Za-z]/g;
@@ -127,7 +130,8 @@ export function parseLog(source: LogSource, index: number): LogLine {
         line.level = levelKey ? normalizeLevel(json[levelKey]) : undefined;
         line.message = messageKey ? String(json[messageKey]) : "";
         line.at = timeKey ? parseTime(json[timeKey]) : line.at;
-        line.fields = flatten(json).filter(
+        line.details = flatten(json);
+        line.fields = line.details.filter(
           ([k]) => k !== levelKey && k !== messageKey && k !== timeKey,
         );
         return line;
@@ -150,6 +154,25 @@ export function splitLog(
   return lines.map((text) => ({ ...base, text }));
 }
 
+export function createLogParser(parse = parseLog) {
+  let previous = new Map<string, LogLine[]>();
+  let nextIndex = 0;
+  return (sources: LogSource[]) => {
+    const current = new Map<string, LogLine[]>();
+    const lines = sources.map((source) => {
+      const key = JSON.stringify([source.at, source.label]) + source.text;
+      const occurrences = current.get(key) ?? [];
+      const line =
+        previous.get(key)?.[occurrences.length] ?? parse(source, nextIndex++);
+      if (!occurrences.length) current.set(key, occurrences);
+      occurrences.push(line);
+      return line;
+    });
+    previous = current;
+    return lines;
+  };
+}
+
 export interface LogMatcher {
   test(text: string): boolean;
   ranges(text: string): [number, number][];
@@ -160,15 +183,40 @@ export function logMatcher(
   regex: boolean,
 ): { matcher?: LogMatcher; error?: string } {
   if (!query) return {};
-  let pattern: RegExp;
-  try {
-    pattern = new RegExp(
-      regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-      "gi",
-    );
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Invalid pattern" };
+  if (regex) {
+    if (query.length > 128)
+      return { error: "Use at most 128 characters for a regular expression." };
+    try {
+      const pattern = RE2JS.compile(
+        RE2JS.translateRegExp(query),
+        RE2JS.CASE_INSENSITIVE,
+      );
+      return {
+        matcher: {
+          test: (text) => pattern.test(text),
+          ranges(text) {
+            const out: [number, number][] = [];
+            const match = pattern.matcher(text);
+            while (out.length < 64 && match.find()) {
+              const start = match.start();
+              const end = match.end();
+              if (start === end) break;
+              out.push([start, end]);
+            }
+            return out;
+          },
+        },
+      };
+    } catch {
+      return {
+        error: "Invalid or unsupported regular expression (RE2 syntax).",
+      };
+    }
   }
+  const pattern = new RegExp(
+    query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    "gi",
+  );
   return {
     matcher: {
       test(text) {
@@ -179,7 +227,7 @@ export function logMatcher(
         const out: [number, number][] = [];
         pattern.lastIndex = 0;
         for (const m of text.matchAll(pattern)) {
-          if (!m[0]) break;
+          if (out.length === 64) break;
           out.push([m.index, m.index + m[0].length]);
         }
         return out;
