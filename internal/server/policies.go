@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -186,51 +187,146 @@ func (a *Server) validateGitSource(raw string, resolveDNS bool) error {
 }
 
 func (a *Server) validateGitSourceWithPolicy(raw string, policy GitSourcePolicy, resolveDNS bool) error {
+	_, err := a.checkGitSource(raw, policy, resolveDNS)
+	return err
+}
+
+// checkGitSource validates raw against policy. When it resolves the host, it
+// returns the addresses it approved so the caller can pin the connection to them.
+func (a *Server) checkGitSource(raw string, policy GitSourcePolicy, resolveDNS bool) ([]netip.Addr, error) {
 	if err := detect.ValidateGit(raw); err != nil {
-		return err
+		return nil, err
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("invalid git URL")
+		return nil, fmt.Errorf("invalid git URL")
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "file":
 		if !policy.AllowLocal {
-			return fmt.Errorf("host-local Git repositories (file:// and local paths) are disabled by platform policy")
+			return nil, fmt.Errorf("host-local Git repositories (file:// and local paths) are disabled by platform policy")
 		}
-		return nil
+		return nil, nil
 	case "https", "http", "ssh":
 		host := strings.TrimSpace(u.Hostname())
 		if host == "" {
-			return fmt.Errorf("git URL must include a hostname")
+			return nil, fmt.Errorf("git URL must include a hostname")
 		}
 		if policy.AllowPrivateNetwork {
-			return nil
+			return nil, nil
 		}
 		if isLocalHostname(host) {
-			return fmt.Errorf("private and local Git repository hosts are disabled by platform policy")
+			return nil, fmt.Errorf("private and local Git repository hosts are disabled by platform policy")
 		}
 		if ip, err := netip.ParseAddr(host); err == nil {
 			if isBlockedGitIP(ip) {
-				return fmt.Errorf("private and link-local Git repository addresses are disabled by platform policy")
+				return nil, fmt.Errorf("private and link-local Git repository addresses are disabled by platform policy")
 			}
-			return nil
+			return nil, nil
 		}
-		if resolveDNS {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			ips, err := a.lookupGitHostIPs(ctx, host)
-			if err != nil {
-				return fmt.Errorf("cannot resolve git host %q: %w", host, err)
-			}
-			for _, ip := range ips {
-				if isBlockedGitIP(ip) {
-					return fmt.Errorf("git host %q resolves to a private or link-local address blocked by platform policy", host)
-				}
-			}
+		if !resolveDNS {
+			return nil, nil
 		}
-		return nil
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		ips, err := a.lookupGitHostIPs(ctx, host)
+		if err != nil {
+			return nil, fmt.Errorf("cannot resolve git host %q: %w", host, err)
+		}
+		if len(ips) == 0 {
+			return nil, fmt.Errorf("cannot resolve git host %q", host)
+		}
+		addrs := make([]netip.Addr, 0, len(ips))
+		for _, ip := range ips {
+			if isBlockedGitIP(ip) {
+				return nil, fmt.Errorf("git host %q resolves to a private or link-local address blocked by platform policy", host)
+			}
+			addrs = append(addrs, ip.Unmap())
+		}
+		return addrs, nil
 	default:
-		return fmt.Errorf("unsupported git URL scheme")
+		return nil, fmt.Errorf("unsupported git URL scheme")
 	}
+}
+
+type gitConfigEntry struct{ key, value string }
+
+// gitConnection holds git settings that confine a clone or fetch to the
+// destination checkGitSource approved: git must not resolve the host again
+// (DNS rebinding) or follow an HTTP redirect to an unchecked destination.
+type gitConnection struct {
+	config []gitConfigEntry
+	env    []string
+}
+
+func (c gitConnection) args() []string {
+	args := make([]string, 0, 2*len(c.config))
+	for _, e := range c.config {
+		args = append(args, "-c", e.key+"="+e.value)
+	}
+	return args
+}
+
+func gitConfigEnv(entries []gitConfigEntry) []string {
+	env := []string{"GIT_CONFIG_COUNT=" + strconv.Itoa(len(entries))}
+	for i, e := range entries {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, e.key), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, e.value))
+	}
+	return env
+}
+
+// gitSourceConnection validates raw against the platform Git source policy and
+// returns the settings that make git connect only to the validated addresses.
+func (a *Server) gitSourceConnection(raw string) (gitConnection, error) {
+	policy := a.platformPolicies().GitSource
+	addrs, err := a.checkGitSource(raw, policy, true)
+	if err != nil || policy.AllowPrivateNetwork {
+		return gitConnection{}, err
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return gitConnection{}, fmt.Errorf("invalid git URL")
+	}
+	return pinnedGitConnection(u, addrs), nil
+}
+
+func pinnedGitConnection(u *url.URL, addrs []netip.Addr) gitConnection {
+	var c gitConnection
+	scheme := strings.ToLower(u.Scheme)
+	if scheme == "http" || scheme == "https" {
+		c.config = append(c.config, gitConfigEntry{"http.followRedirects", "false"})
+	}
+	if len(addrs) == 0 {
+		return c
+	}
+	host, port := u.Hostname(), u.Port()
+	switch scheme {
+	case "http", "https":
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[scheme]
+		}
+		list := make([]string, len(addrs))
+		for i, ip := range addrs {
+			list[i] = ip.String()
+			if ip.Is6() {
+				list[i] = "[" + list[i] + "]"
+			}
+		}
+		c.config = append(c.config, gitConfigEntry{"http.curloptResolve", host + ":" + port + ":" + strings.Join(list, ",")})
+	case "ssh":
+		alias := host
+		if port != "" && port != "22" {
+			alias = "[" + host + "]:" + port
+		}
+		ssh := strings.TrimSpace(os.Getenv("GIT_SSH_COMMAND"))
+		if ssh == "" {
+			ssh = "ssh"
+		}
+		c.env = append(c.env, "GIT_SSH_COMMAND="+ssh+" -o HostName="+addrs[0].String()+" -o HostKeyAlias="+shellQuote(alias))
+	}
+	return c
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

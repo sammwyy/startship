@@ -205,10 +205,7 @@ func (a *Server) publishBuildBotVersion(project Record, dest string, b buildBotP
 
 func (a *Server) checkoutBuildBot(ctx context.Context, project, run Record, checkout string) (string, string, error) {
 	remote := project.GitURL
-	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_CONFIG_COUNT=3", "GIT_CONFIG_KEY_0=http.followRedirects", "GIT_CONFIG_VALUE_0=false",
-		"GIT_CONFIG_KEY_1=protocol.allow", "GIT_CONFIG_VALUE_1=never",
-		"GIT_CONFIG_KEY_2=protocol.https.allow", "GIT_CONFIG_VALUE_2=always")
+	config := []gitConfigEntry{{"http.followRedirects", "false"}, {"protocol.allow", "never"}, {"protocol.https.allow", "always"}}
 	if project.GitHub != nil {
 		src, err := a.buildBotGitHubSource(project)
 		if err != nil {
@@ -220,11 +217,16 @@ func (a *Server) checkoutBuildBot(ctx context.Context, project, run Record, chec
 		}
 		remote = githubCloneURL(src.repository)
 		auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
-		env = append(env, "GIT_CONFIG_COUNT=4",
-			"GIT_CONFIG_KEY_3=http.https://github.com/.extraHeader", "GIT_CONFIG_VALUE_3=Authorization: Basic "+auth)
-	} else if err := a.validateGitSource(remote, true); err != nil {
-		return "", "", err
+		config = append(config, gitConfigEntry{"http.https://github.com/.extraHeader", "Authorization: Basic " + auth})
+	} else {
+		conn, err := a.gitSourceConnection(remote)
+		if err != nil {
+			return "", "", err
+		}
+		config = append(config, conn.config...)
 	}
+	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	env = append(env, gitConfigEnv(config)...)
 	git := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir, cmd.Env = checkout, env
