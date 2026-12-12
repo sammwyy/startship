@@ -125,7 +125,7 @@ func Run(settings config.Daemon) {
 	go a.runGitHubDispatcher(metricsContext)
 	go a.watchCron(metricsContext)
 	a.routerListeners.dashboardHandler = a.api()
-	nextRouter, e := a.prepareRouterListeners(settings)
+	nextRouter, e := a.prepareRouterListeners(settings, false)
 	if e != nil {
 		log.Fatal(e)
 	}
@@ -133,7 +133,7 @@ func Run(settings config.Daemon) {
 	if settings.RouterDisabled {
 		log.Print("Startship public router is disabled")
 	}
-	nextDashboard, e := a.prepareDashboardListeners(settings)
+	nextDashboard, e := a.prepareDashboardListeners(settings, false)
 	if e != nil {
 		log.Fatal(e)
 	}

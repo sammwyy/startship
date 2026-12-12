@@ -56,7 +56,7 @@ func TestSystemRouterSettings(t *testing.T) {
 	a.legacyCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		return &certificate.TLS.Certificates[0], nil
 	}
-	initial, err := a.prepareRouterListeners(settings)
+	initial, err := a.prepareRouterListeners(settings, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,12 +132,18 @@ func TestSystemRouterSettings(t *testing.T) {
 	disabled := settings
 	disabled.RouterDisabled = true
 	disabled.HTTPListen = []string{occupied.Addr().String()}
-	if prepared, err := a.prepareRouterListeners(disabled); err != nil || len(prepared.next) != 0 {
+	if prepared, err := a.prepareRouterListeners(disabled, false); err != nil || len(prepared.next) != 0 {
 		t.Fatalf("disabled router attempted to bind: %v, %v", prepared.next, err)
 	}
 	candidate := routerTestListener(t)
 	newHTTP := candidate.Addr().String()
 	candidate.Close()
+	call(true, "POST", put(true, newHTTP, "127.0.0.1:0"), 200)
+	checkProxy(oldURL, true)
+	checkProxy("http://"+newHTTP, false)
+	if _, err := os.Stat(settings.ConfigPath); !os.IsNotExist(err) {
+		t.Fatalf("router preflight wrote the config: %v", err)
+	}
 	bindError := call(true, "PUT", `{"enabled":true,"http_listen":["`+newHTTP+`","`+occupied.Addr().String()+`"],"https_listen":["127.0.0.1:0"]}`, 409)
 	if !strings.Contains(bindError, "pick a free port or stop the process using it") || strings.Contains(bindError, "CAP_NET_BIND_SERVICE") {
 		t.Fatal(bindError)
@@ -237,7 +243,7 @@ func TestSystemDashboardAndInterfaces(t *testing.T) {
 			{Name: "lo", Addresses: []string{"127.0.0.1", "::1"}, Up: true, Loopback: true},
 		}, nil
 	}
-	initial, err := a.prepareDashboardListeners(settings)
+	initial, err := a.prepareDashboardListeners(settings, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,6 +299,7 @@ func TestSystemDashboardAndInterfaces(t *testing.T) {
 		t.Fatal(msg)
 	}
 	occupied := routerTestListener(t)
+	call(true, "POST", "/api/system/dashboard", `{"dashboard_listen":["`+occupied.Addr().String()+`"]}`, 409)
 	if msg := call(true, "PUT", "/api/system/dashboard", `{"dashboard_listen":["`+occupied.Addr().String()+`"]}`, 409); !strings.Contains(msg, "pick a free port") {
 		t.Fatal(msg)
 	}
@@ -312,9 +319,16 @@ func TestSystemDashboardAndInterfaces(t *testing.T) {
 	candidate := routerTestListener(t)
 	newAddr := candidate.Addr().String()
 	candidate.Close()
+	call(true, "POST", "/api/system/dashboard", `{"dashboard_listen":["`+newAddr+`"]}`, 200)
+	checkDashboard(oldAddr, true)
+	checkDashboard(newAddr, false)
+	if _, err := os.Stat(settings.ConfigPath); !os.IsNotExist(err) {
+		t.Fatalf("dashboard preflight wrote the config: %v", err)
+	}
 	if err := os.Mkdir(settings.ConfigPath, 0700); err != nil {
 		t.Fatal(err)
 	}
+	call(true, "POST", "/api/system/dashboard", `{"dashboard_listen":["`+newAddr+`"]}`, 500)
 	call(true, "PUT", "/api/system/dashboard", `{"dashboard_listen":["`+newAddr+`"]}`, 500)
 	checkDashboard(oldAddr, true)
 	checkDashboard(newAddr, false)

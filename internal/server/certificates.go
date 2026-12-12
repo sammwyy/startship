@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"github.com/sammwyy/startship/internal/routing"
@@ -117,15 +118,24 @@ func (c Certificate) usable() bool {
 	return c.CertPEM != "" && !time.Now().Before(c.NotBefore) && time.Now().Before(c.NotAfter) && (c.Status == "active" || c.Status == "issuing" || c.Status == "failed")
 }
 func (a *Server) acmeSettings() ACMESettings {
+	s, _, _ := a.loadACMESettings()
+	return s
+}
+
+func (a *Server) loadACMESettings() (ACMESettings, bool, error) {
 	s := ACMESettings{Email: os.Getenv("STARTSHIP_ACME_EMAIL"), DirectoryURL: os.Getenv("STARTSHIP_ACME_DIRECTORY")}
 	if s.DirectoryURL == "" {
 		s.DirectoryURL = acme.LetsEncryptURL
 	}
 	var b string
-	if a.store.DB.QueryRow("SELECT value FROM settings WHERE key='acme'").Scan(&b) == nil {
-		json.Unmarshal([]byte(b), &s)
+	err := a.store.DB.QueryRow("SELECT value FROM settings WHERE key='acme'").Scan(&b)
+	if err == sql.ErrNoRows {
+		return s, false, nil
 	}
-	return s
+	if err != nil {
+		return s, false, err
+	}
+	return s, true, json.Unmarshal([]byte(b), &s)
 }
 func (a *Server) certificateDomainsAllowed(ws string, domains []string, adminBypass bool) bool {
 	if len(domains) == 0 {
@@ -169,7 +179,15 @@ func (a *Server) certificatesAPI(w http.ResponseWriter, r *http.Request, p []str
 		}
 		switch r.Method {
 		case "GET":
-			reply(w, 200, a.acmeSettings())
+			s, stored, err := a.loadACMESettings()
+			if err != nil {
+				fail(w, 500, "cannot read ACME settings")
+				break
+			}
+			reply(w, 200, struct {
+				ACMESettings
+				Stored bool `json:"stored"`
+			}{s, stored})
 		case "PUT":
 			var s ACMESettings
 			if decode(w, r, &s) != nil || s.Email == "" || !strings.Contains(s.Email, "@") || !strings.HasPrefix(s.DirectoryURL, "https://") {
@@ -180,10 +198,13 @@ func (a *Server) certificatesAPI(w http.ResponseWriter, r *http.Request, p []str
 			if _, err := a.store.DB.Exec("INSERT INTO settings VALUES('acme',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", string(b)); err != nil {
 				fail(w, 500, "save failed")
 			} else {
-				a.audit(r.Context(), uid, "acme.settings", "ACME settings", scopePlatform, "", nil)
-				a.ensureDashboardCertificate()
-				a.live.publish(liveEvent{id: "system_dashboard", changeKey: "system_dashboard"})
-				reply(w, 200, s)
+				a.acmeSettingsChanged(w, r, uid, s)
+			}
+		case "DELETE":
+			if _, err := a.store.DB.Exec("DELETE FROM settings WHERE key='acme'"); err != nil {
+				fail(w, 500, "reset failed")
+			} else {
+				a.acmeSettingsChanged(w, r, uid, a.acmeSettings())
 			}
 		default:
 			fail(w, 405, "method not allowed")
@@ -311,4 +332,11 @@ func (a *Server) certificatesAPI(w http.ResponseWriter, r *http.Request, p []str
 		fail(w, 405, "method not allowed")
 	}
 	return true
+}
+
+func (a *Server) acmeSettingsChanged(w http.ResponseWriter, r *http.Request, uid string, s ACMESettings) {
+	a.audit(r.Context(), uid, "acme.settings", "ACME settings", scopePlatform, "", nil)
+	a.ensureDashboardCertificate()
+	a.live.publish(liveEvent{id: "system_dashboard", changeKey: "system_dashboard"})
+	reply(w, 200, s)
 }

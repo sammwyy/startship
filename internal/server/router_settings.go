@@ -89,7 +89,8 @@ func listenersOverlap(a, b string) bool {
 	return ipA.IsUnspecified() || ipB.IsUnspecified() || ipA.Equal(ipB)
 }
 
-func (a *Server) rollbackReleasedListeners(released map[listenerKey]*boundServer) {
+func (a *Server) rollbackReleasedListeners(released map[listenerKey]*boundServer) error {
+	var restoreErr error
 	for key, old := range released {
 		srv := &http.Server{
 			Addr:              old.server.Addr,
@@ -102,6 +103,7 @@ func (a *Server) rollbackReleasedListeners(released map[listenerKey]*boundServer
 		b, err := bindServer(srv, key.group)
 		if err != nil {
 			log.Printf("rollback listener %s: %v", key.addr, err)
+			restoreErr = errors.Join(restoreErr, fmt.Errorf("listener %s was not restored: %w", key.addr, err))
 			delete(a.routerListeners.active, key)
 			continue
 		}
@@ -109,6 +111,7 @@ func (a *Server) rollbackReleasedListeners(released map[listenerKey]*boundServer
 		a.routerListeners.active[key] = b
 		go old.drain()
 	}
+	return restoreErr
 }
 
 type preparedListeners struct {
@@ -117,12 +120,12 @@ type preparedListeners struct {
 	released map[listenerKey]*boundServer
 }
 
-func (a *Server) rollbackPrepared(p preparedListeners) {
+func (a *Server) rollbackPrepared(p preparedListeners) error {
 	closeBoundServers(p.opened)
-	a.rollbackReleasedListeners(p.released)
+	return a.rollbackReleasedListeners(p.released)
 }
 
-func (a *Server) prepareListenerSpecs(specs []listenerKey, sameGroup func(int) bool, makeServer func(listenerKey) *http.Server) (preparedListeners, error) {
+func (a *Server) prepareListenerSpecs(specs []listenerKey, sameGroup func(int) bool, makeServer func(listenerKey) *http.Server, preflight bool) (preparedListeners, error) {
 	next := map[listenerKey]*boundServer{}
 	desired := map[listenerKey]bool{}
 	for _, key := range specs {
@@ -168,6 +171,11 @@ func (a *Server) prepareListenerSpecs(specs []listenerKey, sameGroup func(int) b
 		next[key] = b
 		opened = append(opened, b)
 	}
+	if preflight {
+		// Overlapping binds can only be checked when replacing the old listener.
+		closeBoundServers(opened)
+		return preparedListeners{}, nil
+	}
 
 	// Release only the old listeners whose port/address overlaps a new listener, then bind.
 	for _, key := range overlapping {
@@ -180,8 +188,7 @@ func (a *Server) prepareListenerSpecs(specs []listenerKey, sameGroup func(int) b
 		b, err := bindServer(makeServer(key), key.group)
 		if err != nil {
 			closeBoundServers(opened)
-			a.rollbackReleasedListeners(released)
-			return preparedListeners{}, err
+			return preparedListeners{}, errors.Join(err, a.rollbackReleasedListeners(released))
 		}
 		next[key] = b
 		opened = append(opened, b)
@@ -192,7 +199,7 @@ func (a *Server) prepareListenerSpecs(specs []listenerKey, sameGroup func(int) b
 
 // prepareDashboardListeners retains unchanged dashboard endpoints and binds all others,
 // releasing overlapping old dashboard listeners first when switching interfaces on the same port.
-func (a *Server) prepareDashboardListeners(settings config.Daemon) (preparedListeners, error) {
+func (a *Server) prepareDashboardListeners(settings config.Daemon, preflight bool) (preparedListeners, error) {
 	addresses, err := config.Resolve(settings.DashboardListen)
 	if err != nil {
 		return preparedListeners{}, err
@@ -207,12 +214,13 @@ func (a *Server) prepareDashboardListeners(settings config.Daemon) (preparedList
 		func(key listenerKey) *http.Server {
 			return &http.Server{Addr: key.addr, Handler: a.routerListeners.dashboardHandler, ReadHeaderTimeout: 10 * time.Second}
 		},
+		preflight,
 	)
 }
 
 // prepareRouterListeners retains unchanged endpoints and binds all others,
 // releasing overlapping old router listeners first when switching interfaces on the same port.
-func (a *Server) prepareRouterListeners(settings config.Daemon) (preparedListeners, error) {
+func (a *Server) prepareRouterListeners(settings config.Daemon, preflight bool) (preparedListeners, error) {
 	if settings.RouterDisabled {
 		return preparedListeners{next: map[listenerKey]*boundServer{}}, nil
 	}
@@ -238,6 +246,7 @@ func (a *Server) prepareRouterListeners(settings config.Daemon) (preparedListene
 			}
 			return srv
 		},
+		preflight,
 	)
 }
 
@@ -367,7 +376,7 @@ func (a *Server) routerSettingsAPI(w http.ResponseWriter, r *http.Request, uid s
 	switch r.Method {
 	case http.MethodGet:
 		reply(w, http.StatusOK, a.routerConfig())
-	case http.MethodPut:
+	case http.MethodPut, http.MethodPost:
 		if !x.admin {
 			fail(w, http.StatusForbidden, "only Platform Admins can configure the router")
 			return
@@ -381,14 +390,14 @@ func (a *Server) routerSettingsAPI(w http.ResponseWriter, r *http.Request, uid s
 			fail(w, http.StatusBadRequest, "enabled, http_listen and https_listen are required")
 			return
 		}
-		a.updateRouterSettings(w, r, uid, *input.Enabled, input.HTTPListen, input.HTTPSListen)
+		a.updateRouterSettings(w, r, uid, *input.Enabled, input.HTTPListen, input.HTTPSListen, r.Method == http.MethodPost)
 	default:
-		w.Header().Set("Allow", "GET, PUT")
+		w.Header().Set("Allow", "GET, PUT, POST")
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
-func (a *Server) updateRouterSettings(w http.ResponseWriter, r *http.Request, uid string, enabled bool, httpListen, httpsListen []string) {
+func (a *Server) updateRouterSettings(w http.ResponseWriter, r *http.Request, uid string, enabled bool, httpListen, httpsListen []string, preflight bool) {
 	rt := &a.routerListeners
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -431,9 +440,17 @@ func (a *Server) updateRouterSettings(w http.ResponseWriter, r *http.Request, ui
 			return
 		}
 	}
-	prepared, err := a.prepareRouterListeners(next)
+	prepared, err := a.prepareRouterListeners(next, preflight)
 	if err != nil {
 		fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	if preflight {
+		if err := config.CheckSettings(current.ConfigPath, changes); err != nil {
+			fail(w, http.StatusInternalServerError, fmt.Errorf("cannot save router configuration: %w", err).Error())
+			return
+		}
+		reply(w, http.StatusOK, routerConfigFrom(current))
 		return
 	}
 	err = a.withNetworkRouterPorts(next, func() error {
@@ -448,7 +465,7 @@ func (a *Server) updateRouterSettings(w http.ResponseWriter, r *http.Request, ui
 		return nil
 	})
 	if err != nil {
-		a.rollbackPrepared(prepared)
+		err = errors.Join(err, a.rollbackPrepared(prepared))
 		log.Printf("apply router configuration: %v", err)
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -577,13 +594,14 @@ type dashboardSettingsInput struct {
 	DashboardListen []string  `json:"dashboard_listen"`
 	DashboardDomain *string   `json:"dashboard_domain"`
 	TrustedProxies  *[]string `json:"trusted_proxies"`
+	EnableRouter    bool      `json:"enable_router"`
 }
 
 func (a *Server) dashboardSettingsAPI(w http.ResponseWriter, r *http.Request, uid string, x *access) {
 	switch r.Method {
 	case http.MethodGet:
 		reply(w, http.StatusOK, a.dashboardConfig())
-	case http.MethodPut:
+	case http.MethodPut, http.MethodPost:
 		if !x.admin {
 			fail(w, http.StatusForbidden, "only Platform Admins can configure the dashboard")
 			return
@@ -593,9 +611,9 @@ func (a *Server) dashboardSettingsAPI(w http.ResponseWriter, r *http.Request, ui
 			fail(w, http.StatusBadRequest, "dashboard_listen, dashboard_domain, or trusted_proxies is required")
 			return
 		}
-		a.updateDashboardSettings(w, r, uid, input)
+		a.updateDashboardSettings(w, r, uid, input, r.Method == http.MethodPost)
 	default:
-		w.Header().Set("Allow", "GET, PUT")
+		w.Header().Set("Allow", "GET, PUT, POST")
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
@@ -610,7 +628,7 @@ func normalizeStringSlice(in []string) []string {
 	return out
 }
 
-func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request, uid string, input dashboardSettingsInput) {
+func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request, uid string, input dashboardSettingsInput, preflight bool) {
 	rt := &a.routerListeners
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -620,6 +638,9 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 	}
 	current := rt.settings
 	next := current
+	if preflight && input.EnableRouter {
+		next.RouterDisabled = false
+	}
 	next.HTTPListen = slices.Clone(current.HTTPListen)
 	next.HTTPSListen = slices.Clone(current.HTTPSListen)
 	if input.DashboardListen != nil {
@@ -672,7 +693,7 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 			fail(w, http.StatusConflict, err.Error())
 			return
 		}
-		prepared, err = a.prepareDashboardListeners(next)
+		prepared, err = a.prepareDashboardListeners(next, preflight)
 		if err != nil {
 			fail(w, http.StatusConflict, err.Error())
 			return
@@ -692,9 +713,20 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 	if proxiesChanged {
 		changes["trusted_proxies"] = next.TrustedProxies
 	}
+	if preflight {
+		if input.EnableRouter && current.RouterDisabled {
+			changes["router_disabled"] = []string{"false"}
+		}
+		if err := config.CheckSettings(current.ConfigPath, changes); err != nil {
+			fail(w, http.StatusInternalServerError, fmt.Errorf("cannot save dashboard configuration: %w", err).Error())
+			return
+		}
+		reply(w, http.StatusOK, a.dashboardConfigFrom(current))
+		return
+	}
 	if err := config.EditSettings(current.ConfigPath, changes); err != nil {
 		if listenChanged {
-			a.rollbackPrepared(prepared)
+			err = errors.Join(err, a.rollbackPrepared(prepared))
 		}
 		log.Printf("apply dashboard configuration: %v", err)
 		fail(w, http.StatusInternalServerError, fmt.Errorf("cannot save dashboard configuration: %w", err).Error())
