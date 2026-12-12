@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { EnvironmentView } from "./EnvironmentView";
 
@@ -18,6 +19,7 @@ vi.mock("../../layouts/ProjectLayout", () => ({
   useProject: () => ({
     project: { id: "project", workspace_id: "workspace" },
     environment: { id: "stage", kind: state.kind, version: 5, limits: {} },
+    environments: [{ id: "prod", name: "Production", kind: "persistent" }],
     refresh: state.refresh,
   }),
 }));
@@ -49,7 +51,9 @@ it("replaces only the selected environment's deny rules with its current version
   );
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <EnvironmentView />
+      <MemoryRouter>
+        <EnvironmentView />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("tab", { name: "Permissions" }));
@@ -91,11 +95,16 @@ it("separates settings from variables and keeps an unsaved variables draft when 
     if (path.endsWith("/inputs")) {
       return { version: 5, build: { MODE: "stage" }, runtime: {} };
     }
+    if (path.endsWith("/env-groups")) {
+      return { available: [], linked: [], variables: [], can_link: false };
+    }
     return [];
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <EnvironmentView />
+      <MemoryRouter>
+        <EnvironmentView />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   const settings = screen.getByRole("tab", {
@@ -147,9 +156,48 @@ it("does not show persistent tabs for a preview environment", () => {
   state.can.mockReturnValue(true);
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <EnvironmentView />
+      <MemoryRouter>
+        <EnvironmentView />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.getByText(/Preview environments do not receive/)).toBeVisible();
+});
+
+it("shows the effective-variable diff without revealing a secret", async () => {
+  state.can.mockImplementation(
+    (permission: string) => permission === "project.environment",
+  );
+  state.request.mockImplementation(async (path: string) => {
+    if (path.includes("/diff?"))
+      return [
+        {
+          name: "TOKEN",
+          scope: "runtime",
+          left: { secret: true, value: "do-not-show" },
+          right: null,
+          status: "missing_right",
+        },
+      ];
+    if (path.endsWith("/env-groups")) {
+      return { available: [], linked: [], variables: [], can_link: false };
+    }
+    return [];
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <EnvironmentView />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("tab", { name: "Variables" }));
+  await userEvent.click(screen.getByRole("button", { name: "Compare" }));
+  expect(
+    await screen.findByRole("heading", { name: "Environment Diff" }),
+  ).toBeVisible();
+  expect(await screen.findByText("Missing in Production")).toBeVisible();
+  expect(screen.getByLabelText("Masked secret")).toBeVisible();
+  expect(screen.queryByText("do-not-show")).toBeNull();
 });

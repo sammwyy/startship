@@ -94,7 +94,7 @@ func (a *Server) environmentBindingsAPI(w http.ResponseWriter, r *http.Request, 
 }
 
 func (a *Server) environmentRuntime(job Record) (map[string]string, []netJoin, error) {
-	values, err := a.runtimeEnvironmentSecrets(job)
+	values, err := a.ownEnvironmentSecrets(job)
 	if err != nil {
 		return nil, nil, err
 	}

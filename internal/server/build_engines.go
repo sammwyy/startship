@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,6 +63,10 @@ func engineAppDir(p *pipeline.Pipeline) string {
 }
 
 func buildEngine(root string, out io.Writer, projectID, image string, p *pipeline.Pipeline, noCache bool) error {
+	return buildEngineWithInputs(root, out, projectID, image, p, noCache, nil)
+}
+
+func buildEngineWithInputs(root string, out io.Writer, projectID, image string, p *pipeline.Pipeline, noCache bool, inputs map[string]string) error {
 	if reason := engineUnavailable(p.Build.Engine); reason != "" {
 		return fmt.Errorf("%s", reason)
 	}
@@ -70,7 +76,7 @@ func buildEngine(root string, out io.Writer, projectID, image string, p *pipelin
 	}
 	defer os.RemoveAll(stage)
 	if p.Build.Engine == "nixpacks" {
-		return buildNixpacks(root, stage, out, projectID, image, noCache, p.Build)
+		return buildNixpacks(root, stage, out, projectID, image, noCache, p.Build, inputs)
 	}
 	if err = copyBuildContext(root, filepath.Join(stage, "app")); err != nil {
 		return err
@@ -89,12 +95,12 @@ func buildEngine(root string, out io.Writer, projectID, image string, p *pipelin
 	if err = writeImageLayout(filepath.Join(stage, cnbRunLayout), run); err != nil {
 		return err
 	}
-	content := cnbDockerfile(projectID, noCache)
+	content := declareBuildInputs(cnbDockerfile(projectID, noCache), inputs)
 	if err = os.WriteFile(filepath.Join(stage, "Dockerfile"), []byte(content), 0600); err != nil {
 		return err
 	}
 	dest := filepath.Join(stage, "result")
-	if err = buildImage(stage, out, projectID, image, imageBuild{Dockerfile: "Dockerfile", NoCache: noCache, Output: "type=local,dest=" + dest}); err != nil {
+	if err = buildImage(stage, out, projectID, image, imageBuild{Dockerfile: "Dockerfile", NoCache: noCache, Output: "type=local,dest=" + dest, Args: inputs}); err != nil {
 		return err
 	}
 	if err = copyBuildContext(filepath.Join(stage, cnbRunLayout, "blobs"), filepath.Join(dest, "blobs")); err != nil {
@@ -192,7 +198,7 @@ func nixpacksCommand(root string, out io.Writer, args ...string) ([]byte, error)
 	return stdout.Bytes(), nil
 }
 
-func buildNixpacks(root, stage string, out io.Writer, projectID, image string, noCache bool, build pipeline.Build) error {
+func buildNixpacks(root, stage string, out io.Writer, projectID, image string, noCache bool, build pipeline.Build, inputs map[string]string) error {
 	version, err := nixpacksCommand(root, out, "--version")
 	if err != nil {
 		return fmt.Errorf("install nixpacks %s (see docs/pipelines.md): %w", nixpacksVersion, err)
@@ -201,6 +207,9 @@ func buildNixpacks(root, stage string, out io.Writer, projectID, image string, n
 		return fmt.Errorf("nixpacks %s is required, got %q", nixpacksVersion, strings.TrimSpace(string(version)))
 	}
 	planArgs := []string{"plan", root}
+	for _, key := range slices.Sorted(maps.Keys(inputs)) {
+		planArgs = append(planArgs, "--env", key+"="+inputs[key])
+	}
 	for _, override := range []struct {
 		flag    string
 		command *string
