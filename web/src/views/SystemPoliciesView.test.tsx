@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { request } from "../services/api";
+import { applyLiveMessage } from "../services/live";
 import type { PlatformPolicies } from "../services/types";
 import { SystemPoliciesView } from "./SystemPoliciesView";
 
@@ -20,6 +21,7 @@ describe("SystemPoliciesView", () => {
   let policies: PlatformPolicies;
 
   beforeEach(() => {
+    vi.mocked(request).mockClear();
     session.user.platform_admin = true;
     policies = {
       git_source: { allow_local: false, allow_private_network: false },
@@ -31,7 +33,14 @@ describe("SystemPoliciesView", () => {
     };
     vi.mocked(request).mockImplementation(async (path, body, method) => {
       if (path === "system/policies" && method === "PUT") {
-        policies = body as PlatformPolicies;
+        const changes = body as {
+          git_source?: Partial<PlatformPolicies["git_source"]>;
+          domains?: Partial<PlatformPolicies["domains"]>;
+        };
+        policies = {
+          git_source: { ...policies.git_source, ...changes.git_source },
+          domains: { ...policies.domains, ...changes.domains },
+        };
         return policies;
       }
       if (path === "system/policies") {
@@ -72,15 +81,77 @@ describe("SystemPoliciesView", () => {
       expect(request).toHaveBeenCalledWith(
         "system/policies",
         {
-          git_source: { allow_local: true, allow_private_network: false },
+          git_source: { allow_local: true },
           domains: {
             require_dns_verification: true,
-            restrict_project_domains: true,
             admin_bypass: true,
           },
         },
         "PUT",
       ),
     );
+  });
+
+  it("shows live changes while editing and saves only the local changes", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SystemPoliciesView />
+      </QueryClientProvider>,
+    );
+
+    const allowLocal = await screen.findByLabelText(/Allow host-local Git/i);
+    const allowPrivate = screen.getByLabelText(/Allow private-network/i);
+    const requireDNS = screen.getByLabelText(
+      /Require DNS TXT challenge verification/i,
+    );
+    const restrictDomains = screen.getByLabelText(
+      /Restrict projects to domains/i,
+    );
+    const user = userEvent.setup();
+    await user.click(allowLocal);
+    await user.click(allowPrivate);
+    await user.click(allowPrivate);
+
+    policies = {
+      git_source: { ...policies.git_source, allow_private_network: true },
+      domains: { ...policies.domains, require_dns_verification: true },
+    };
+    const spec = { topic: "system_policies" } as const;
+    act(() =>
+      applyLiveMessage(client, spec, {
+        type: "snapshot",
+        id: "policies",
+        topic: spec.topic,
+        data: policies,
+      }),
+    );
+    await waitFor(() => expect(allowPrivate).toBeChecked());
+    expect(requireDNS).toBeChecked();
+    expect(allowLocal).toBeChecked();
+
+    policies = {
+      ...policies,
+      domains: { ...policies.domains, restrict_project_domains: false },
+    };
+    expect(restrictDomains).toBeChecked();
+    const save = screen.getByRole("button", { name: "Save policies" });
+    await user.click(save);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save policies" }),
+      ).toBeDisabled(),
+    );
+    expect(request).toHaveBeenCalledWith(
+      "system/policies",
+      { git_source: { allow_local: true } },
+      "PUT",
+    );
+    expect(allowLocal).toBeChecked();
+    expect(allowPrivate).toBeChecked();
+    expect(requireDNS).toBeChecked();
+    expect(restrictDomains).not.toBeChecked();
   });
 });

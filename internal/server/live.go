@@ -248,7 +248,7 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 			return x, Record{}, "forbidden"
 		}
 		return x, Record{}, ""
-	case "system_dashboard", "system_router", "system_update", "account_activity", "account_sessions", "account_tokens", "workspaces", "recipes_catalog", "services_catalog":
+	case "system_dashboard", "system_policies", "system_router", "system_update", "account_activity", "account_sessions", "account_tokens", "workspaces", "recipes_catalog", "services_catalog":
 		return x, Record{}, ""
 	default:
 		return x, Record{}, "invalid subscription"
@@ -479,6 +479,8 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		return data, nil, r, ""
 	case "system_dashboard":
 		return a.dashboardConfig(), nil, r, ""
+	case "system_policies":
+		return a.platformPolicies(), nil, r, ""
 	case "system_router":
 		return a.routerConfig(), nil, r, ""
 	case "system_migrations":
@@ -902,7 +904,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				switch s.Topic {
 				case "log_tail":
 					key = "log_tail:" + s.EnvironmentID
-				case "workspaces", "system_dashboard", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog", "metrics", "nodes":
+				case "workspaces", "system_dashboard", "system_policies", "system_router", "system_migrations", "system_telemetry", "recipes_catalog", "services_catalog", "metrics", "nodes":
 					key = s.Topic
 				case "placements":
 					key = "nodes"
