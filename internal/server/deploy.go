@@ -39,11 +39,14 @@ func redactRuntimeValues(s string, values map[string]string) string {
 	return s
 }
 func command(dir string, out io.Writer, name string, args ...string) error {
+	return commandEnv(dir, out, nil, name, args...)
+}
+func commandEnv(dir string, out io.Writer, env []string, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	c := exec.CommandContext(ctx, name, args...)
 	c.Dir = dir
-	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	c.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
 	if out == nil {
 		out = io.Discard
 	}
@@ -63,7 +66,8 @@ func (a *Server) clone(app Record, dir string, out io.Writer) error {
 		return a.cloneGitHub(app, dir)
 	}
 	raw := app.GitURL
-	if e := a.validateGitSource(raw, true); e != nil {
+	conn, e := a.gitSourceConnection(raw)
+	if e != nil {
 		return e
 	}
 	if app.GitToken != "" {
@@ -77,11 +81,11 @@ func (a *Server) clone(app Record, dir string, out io.Writer) error {
 		u.User = url.UserPassword("x-access-token", app.GitToken)
 		raw = u.String()
 	}
-	args := []string{"clone", "--depth", "1", "--branch", app.Branch, "--", raw, dir}
+	args := append(conn.args(), "clone", "--depth", "1", "--branch", app.Branch, "--", raw, dir)
 	if !a.platformPolicies().GitSource.AllowLocal {
 		args = append([]string{"-c", "protocol.file.allow=never"}, args...)
 	}
-	return command("", out, "git", args...)
+	return commandEnv("", out, conn.env, "git", args...)
 }
 func (a *Server) enqueueDeployment(app Record, d Record) (Record, error) {
 	if d.RedeployOf == "" {
