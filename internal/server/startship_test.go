@@ -563,7 +563,7 @@ func TestDashboardDomainLoopbackRecoveryWhileTLSNotReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.routerListeners.dashboardHandler = a.api()
-	prepared, err := a.prepareDashboardListeners(settings)
+	prepared, err := a.prepareDashboardListeners(settings, false)
 	if err != nil {
 		t.Fatal(err)
 	}
