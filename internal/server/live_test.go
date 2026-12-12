@@ -616,6 +616,58 @@ func TestRuntimeTransactionNotifications(t *testing.T) {
 	}
 }
 
+func TestLiveSystemPolicies(t *testing.T) {
+	a := testServer(t)
+	admin, err := a.createUser("admin", "password123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := a.createUser("member", "password123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminCookie := rbacTestSession(t, a, admin)
+	memberCookie := rbacTestSession(t, a, member)
+	h := a.api()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, srv.URL+"/api/live", &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": []string{memberCookie.String()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	var ready struct{ Type string }
+	if err := wsjson.Read(ctx, c, &ready); err != nil || ready.Type != "ready" {
+		t.Fatalf("expected ready: %+v, %v", ready, err)
+	}
+	if err := wsjson.Write(ctx, c, map[string]string{"type": "subscribe", "id": "policies", "topic": "system_policies"}); err != nil {
+		t.Fatal(err)
+	}
+	expectSnapshot := func(want PlatformPolicies) {
+		t.Helper()
+		var msg struct {
+			Type, ID, Topic, Error string
+			Data                   PlatformPolicies
+		}
+		if err := wsjson.Read(ctx, c, &msg); err != nil || msg.Type != "snapshot" || msg.ID != "policies" || msg.Topic != "system_policies" || msg.Data != want {
+			t.Fatalf("expected policy snapshot %+v: got %+v, %v", want, msg, err)
+		}
+	}
+	initial := accountRequest(t, h, "GET", "system/policies", "", memberCookie, http.StatusOK)
+	want := decodeBody[PlatformPolicies](t, initial.Body.Bytes())
+	expectSnapshot(want)
+
+	accountRequest(t, h, "PUT", "system/policies", `{"git_source":{"allow_local":true}}`, adminCookie, http.StatusOK)
+	want.GitSource.AllowLocal = true
+	expectSnapshot(want)
+
+	accountRequest(t, h, "PUT", "system/policies", `{"git_source":{"allow_private_network":true}}`, adminCookie, http.StatusOK)
+	want.GitSource.AllowPrivateNetwork = true
+	expectSnapshot(want)
+}
+
 func TestLiveWorkspacesFollowRenames(t *testing.T) {
 	a := testServer(t)
 	alice, err := a.createUser("alice", "password123")

@@ -7,6 +7,20 @@ import { request } from "../services/api";
 import { queries } from "../services/queries";
 import type { PlatformPolicies } from "../services/types";
 
+type PolicyDraft = {
+  [Section in keyof PlatformPolicies]?: Partial<PlatformPolicies[Section]>;
+};
+
+function changedFields<T>(draft: Partial<T> | undefined, saved: T) {
+  const changes: Partial<T> = {};
+  if (draft) {
+    for (const field in draft) {
+      if (draft[field] !== saved[field]) changes[field] = draft[field];
+    }
+  }
+  return Object.keys(changes).length ? changes : undefined;
+}
+
 export function SystemPoliciesView() {
   const { user } = useSession();
   const admin = !!user?.platform_admin;
@@ -15,36 +29,47 @@ export function SystemPoliciesView() {
   const status = useQuery(query);
   useLiveSubscription({ topic: "system_policies" });
 
-  const [draft, setDraft] = useState<PlatformPolicies>();
+  const [draft, setDraft] = useState<PolicyDraft>({});
   const save = useMutation({
-    mutationFn: (body: PlatformPolicies) =>
+    mutationFn: (body: PolicyDraft) =>
       request<PlatformPolicies>("system/policies", body, "PUT"),
-    onSuccess: (data) => {
-      void client.cancelQueries({ queryKey: query.queryKey, exact: true });
-      client.setQueryData(query.queryKey, data);
-      setDraft(undefined);
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+      setDraft({});
     },
   });
 
   const saved = status.data;
-  const current = (admin ? draft : undefined) ?? saved;
-  const changed =
-    !!saved &&
-    !!current &&
-    (current.git_source.allow_local !== saved.git_source.allow_local ||
-      current.git_source.allow_private_network !==
-        saved.git_source.allow_private_network ||
-      current.domains.require_dns_verification !==
-        saved.domains.require_dns_verification ||
-      current.domains.restrict_project_domains !==
-        saved.domains.restrict_project_domains ||
-      current.domains.admin_bypass !== saved.domains.admin_bypass);
+  const changes: PolicyDraft = {};
+  if (admin && saved) {
+    const gitSource = changedFields(draft.git_source, saved.git_source);
+    const domains = changedFields(draft.domains, saved.domains);
+    if (gitSource) changes.git_source = gitSource;
+    if (domains) changes.domains = domains;
+  }
+  const changed = Object.keys(changes).length > 0;
+  const current = saved && {
+    git_source: { ...saved.git_source, ...changes.git_source },
+    domains: { ...saved.domains, ...changes.domains },
+  };
 
-  const updateDraft = (
-    updater: (prev: PlatformPolicies) => PlatformPolicies,
+  const updateDraft = <
+    Section extends keyof PlatformPolicies,
+    Field extends keyof PlatformPolicies[Section],
+  >(
+    section: Section,
+    field: Field,
+    value: PlatformPolicies[Section][Field],
   ) => {
-    if (!current) return;
-    setDraft(updater(current));
+    if (!saved) return;
+    setDraft((prev) => {
+      const fields: Partial<PlatformPolicies[Section]> = {
+        ...(prev[section] ?? {}),
+      };
+      if (value === saved[section][field]) delete fields[field];
+      else fields[field] = value;
+      return { ...prev, [section]: fields };
+    });
     if (save.isError) save.reset();
   };
 
@@ -58,7 +83,7 @@ export function SystemPoliciesView() {
           onSubmit={(event) => {
             event.preventDefault();
             if (admin && changed && !save.isPending) {
-              save.mutate(current);
+              save.mutate(changes);
             }
           }}
         >
@@ -82,13 +107,11 @@ export function SystemPoliciesView() {
                   checked={current.git_source.allow_local}
                   disabled={!admin || save.isPending}
                   onChange={(event) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      git_source: {
-                        ...prev.git_source,
-                        allow_local: event.target.checked,
-                      },
-                    }))
+                    updateDraft(
+                      "git_source",
+                      "allow_local",
+                      event.target.checked,
+                    )
                   }
                 />
                 <span>
@@ -102,13 +125,11 @@ export function SystemPoliciesView() {
                   checked={current.git_source.allow_private_network}
                   disabled={!admin || save.isPending}
                   onChange={(event) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      git_source: {
-                        ...prev.git_source,
-                        allow_private_network: event.target.checked,
-                      },
-                    }))
+                    updateDraft(
+                      "git_source",
+                      "allow_private_network",
+                      event.target.checked,
+                    )
                   }
                 />
                 <span>
@@ -139,13 +160,11 @@ export function SystemPoliciesView() {
                   checked={current.domains.require_dns_verification}
                   disabled={!admin || save.isPending}
                   onChange={(event) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      domains: {
-                        ...prev.domains,
-                        require_dns_verification: event.target.checked,
-                      },
-                    }))
+                    updateDraft(
+                      "domains",
+                      "require_dns_verification",
+                      event.target.checked,
+                    )
                   }
                 />
                 <span>
@@ -159,13 +178,11 @@ export function SystemPoliciesView() {
                   checked={current.domains.restrict_project_domains}
                   disabled={!admin || save.isPending}
                   onChange={(event) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      domains: {
-                        ...prev.domains,
-                        restrict_project_domains: event.target.checked,
-                      },
-                    }))
+                    updateDraft(
+                      "domains",
+                      "restrict_project_domains",
+                      event.target.checked,
+                    )
                   }
                 />
                 <span>
@@ -179,13 +196,7 @@ export function SystemPoliciesView() {
                   checked={current.domains.admin_bypass}
                   disabled={!admin || save.isPending}
                   onChange={(event) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      domains: {
-                        ...prev.domains,
-                        admin_bypass: event.target.checked,
-                      },
-                    }))
+                    updateDraft("domains", "admin_bypass", event.target.checked)
                   }
                 />
                 <span>
