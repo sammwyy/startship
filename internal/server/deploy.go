@@ -198,6 +198,12 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 		}
 		return
 	}
+	groups, err := a.deploymentGroupValues(app)
+	if err != nil {
+		return err
+	}
+	app.BuildEnv = mergeGroupBuild(groups, app.BuildEnv)
+	logger.values = groups.redactions()
 	if e = a.status(id, "building"); e != nil {
 		return
 	}
@@ -289,7 +295,11 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 	generated := !engine && dockerPath == ""
 	staticDirect := !engine && p.Deploy.Static && len(p.BuildSteps()) == 0 && len(p.Test.Commands) == 0 && generated
 	if engine {
-		if e = buildEngine(root, logger, app.ProjectID, image, p, d.NoCache); e != nil {
+		var inputs map[string]string
+		if len(groups.Build) > 0 {
+			inputs = app.BuildEnv
+		}
+		if e = buildEngineWithInputs(root, logger, app.ProjectID, image, p, d.NoCache, inputs); e != nil {
 			return
 		}
 		a.store.Update(id, func(r *Record) { r.Image = image })
@@ -299,6 +309,9 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 			content, e = p.Dockerfile()
 			if e != nil {
 				return
+			}
+			if len(groups.Build) > 0 {
+				content = declareBuildInputs(content, app.BuildEnv)
 			}
 			dockerPath = "Dockerfile.startship"
 			if e = os.WriteFile(filepath.Join(root, dockerPath), []byte(content), 0600); e != nil {
@@ -326,7 +339,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 			}
 		}
 		testApp := app
-		testApp.Env = declarativeRuntimeEnv(app)
+		testApp.Env = declarativeRuntimeEnv(withGroupRuntime(app, groups))
 		args, _ := a.projectRunArgs(testApp, network, true)
 		testImage := image
 		if engine && p.Test.Image != "" {
@@ -425,7 +438,11 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 		return
 	}
 	if generated {
-		if e = buildImage(root, logger, app.ProjectID, image, imageBuild{Dockerfile: dockerPath, Target: "final"}); e != nil {
+		var inputs map[string]string
+		if len(groups.Build) > 0 {
+			inputs = app.BuildEnv
+		}
+		if e = buildImage(root, logger, app.ProjectID, image, imageBuild{Dockerfile: dockerPath, Target: "final", Args: inputs}); e != nil {
 			return
 		}
 	}
@@ -475,10 +492,15 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 	if err != nil {
 		return err
 	}
-	if log, ok := logger.(*logWriter); ok {
-		log.values = values
+	groups, err := a.deploymentGroupValues(app)
+	if err != nil {
+		return err
 	}
-	app.Env = declarativeRuntimeEnv(app)
+	if log, ok := logger.(*logWriter); ok {
+		log.values = groups.redactions()
+		maps.Copy(log.values, values)
+	}
+	app.Env = declarativeRuntimeEnv(withGroupRuntime(app, groups))
 	maps.Copy(app.Env, values)
 	if e = a.status(id, "starting"); e != nil {
 		return

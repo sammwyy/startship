@@ -39,12 +39,48 @@ func saveComposeModel(path string, model compose.Model) (string, error) {
 	return fmt.Sprintf("sha256:%x", sha256.Sum256(data.Bytes())), nil
 }
 
+const encryptedComposePrefix = "startship-encrypted-compose\n"
+
+func (a *Server) saveEncryptedComposeModel(path, id string, model compose.Model) (string, error) {
+	var data bytes.Buffer
+	if err := compose.WriteModel(&data, model); err != nil {
+		return "", err
+	}
+	box, err := a.environmentCipher(false)
+	if err != nil {
+		return "", err
+	}
+	sealed := append([]byte(encryptedComposePrefix), groupSeal(box, "env-compose:"+id, data.Bytes())...)
+	if err := os.WriteFile(path, sealed, 0600); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(sealed)), nil
+}
+
+func (a *Server) composeModelBytes(id string) ([]byte, error) {
+	data, err := os.ReadFile(a.composeArtifactPath(id))
+	if err != nil || !bytes.HasPrefix(data, []byte(encryptedComposePrefix)) {
+		return data, err
+	}
+	box, err := a.environmentCipher(false)
+	if err != nil {
+		return nil, err
+	}
+	return groupOpen(box, "env-compose:"+id, data[len(encryptedComposePrefix):])
+}
+
 func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	out := &logWriter{a: a, id: job.ID, secret: job.GitToken}
 	defer out.flush()
-	err := a.executeComposeProject(ctx, job, intent, out)
+	groups, err := a.deploymentGroupValues(job)
+	if err == nil {
+		out.values = groups.redactions()
+	}
+	if err == nil {
+		err = a.executeComposeProject(ctx, job, intent, out)
+	}
 	if err != nil {
 		code := "compose_failed"
 		if errors.Is(err, errArtifactMissing) {
@@ -103,15 +139,23 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 	if err != nil {
 		return err
 	}
-	for name, value := range job.Env {
+	groups, err := a.deploymentGroupValues(job)
+	if err != nil {
+		return err
+	}
+	for name, value := range withGroupRuntime(job, groups).Env {
 		if _, exists := values[name]; !exists {
 			values[name] = value
 		}
 	}
 	if log, ok := out.(*logWriter); ok {
-		log.values = values
+		maps.Copy(log.values, values)
 	}
-	model, err := composeActivationModel(path, values, joins, job.EnvironmentLimits)
+	data, err := a.composeModelBytes(artifact.ID)
+	if err != nil {
+		return err
+	}
+	model, err := activationModel(data, values, joins, job.EnvironmentLimits)
 	if err != nil {
 		return err
 	}
@@ -130,7 +174,7 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 		fmt.Fprintln(out, "Compose did not become ready. Routes are offline until a successful deployment; storage is not rolled back.")
 		return err
 	}
-	containers, revisions, err := a.observeComposeProject(ctx, job, projectName, path, artifact, out)
+	containers, revisions, err := a.observeComposeProject(ctx, job, projectName, path, model, artifact, out)
 	if err != nil {
 		return err
 	}
@@ -152,6 +196,10 @@ func composeActivationModel(path string, values map[string]string, joins []netJo
 	if err != nil {
 		return nil, err
 	}
+	return activationModel(data, values, joins, limits)
+}
+
+func activationModel(data []byte, values map[string]string, joins []netJoin, limits store.EnvironmentLimits) (compose.Model, error) {
 	model, err := compose.ReadModel(data)
 	if err != nil {
 		return nil, err
@@ -220,7 +268,11 @@ func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg com
 	if err := os.RemoveAll(filepath.Join(checkout, ".git")); err != nil {
 		return store.BuildArtifact{}, err
 	}
-	model, err := compose.Render(ctx, checkout, name, cfg.Config, job.BuildEnv)
+	groups, err := a.deploymentGroupValues(job)
+	if err != nil {
+		return store.BuildArtifact{}, err
+	}
+	model, err := compose.Render(ctx, checkout, name, cfg.Config, mergeGroupBuild(groups, job.BuildEnv))
 	if err != nil {
 		return store.BuildArtifact{}, err
 	}
@@ -235,11 +287,19 @@ func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg com
 			service["image"] = "startship-compose-" + job.ID + "-" + strings.ToLower(key)
 		}
 	}
-	if _, err := saveComposeModel(path, model); err != nil {
-		return store.BuildArtifact{}, err
+	run := func(args ...string) error {
+		if len(groups.Build) > 0 {
+			return compose.RunModel(ctx, dir, name, model, out, args...)
+		}
+		return compose.Run(ctx, dir, name, path, nil, out, out, args...)
+	}
+	if len(groups.Build) == 0 {
+		if _, err := saveComposeModel(path, model); err != nil {
+			return store.BuildArtifact{}, err
+		}
 	}
 	fmt.Fprintln(out, "Pulling Compose service images")
-	if err := compose.Run(ctx, dir, name, path, nil, out, out, "--ansi", "never", "pull", "--ignore-buildable"); err != nil {
+	if err := run("--ansi", "never", "pull", "--ignore-buildable"); err != nil {
 		return store.BuildArtifact{}, err
 	}
 	fmt.Fprintln(out, "Building Compose services")
@@ -247,7 +307,7 @@ func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg com
 	if job.NoCache {
 		args = append(args, "--no-cache")
 	}
-	if err := compose.Run(ctx, dir, name, path, nil, out, out, args...); err != nil {
+	if err := run(args...); err != nil {
 		return store.BuildArtifact{}, err
 	}
 	outputs := make([]store.ArtifactOutput, 0, len(services))
@@ -275,7 +335,12 @@ func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg com
 			delete(item, "name")
 		}
 	}
-	digest, err := saveComposeModel(path, model)
+	var digest string
+	if len(groups.Build) > 0 {
+		digest, err = a.saveEncryptedComposeModel(path, job.ID, model)
+	} else {
+		digest, err = saveComposeModel(path, model)
+	}
 	if err != nil {
 		return store.BuildArtifact{}, err
 	}
@@ -324,9 +389,9 @@ func (a *Server) previousComposeArtifact(intent store.Deployment, id string) (st
 	return artifact, nil
 }
 
-func (a *Server) observeComposeProject(ctx context.Context, job Record, name, path string, artifact store.BuildArtifact, out io.Writer) ([]Record, []string, error) {
+func (a *Server) observeComposeProject(ctx context.Context, job Record, name, path string, model compose.Model, artifact store.BuildArtifact, out io.Writer) ([]Record, []string, error) {
 	var ps bytes.Buffer
-	if err := compose.Run(ctx, filepath.Dir(path), name, path, nil, &ps, out, "ps", "--all", "--quiet"); err != nil {
+	if err := compose.RunModelOutput(ctx, filepath.Dir(path), name, model, &ps, out, "ps", "--all", "--quiet"); err != nil {
 		return nil, nil, err
 	}
 	type observation struct{ id, state string }

@@ -58,8 +58,18 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 		return errors.New("agent transport is disabled")
 	}
 	if len(job.ComposeConfig) > 0 || job.PreviewID != "" || job.RedeployOf != "" || intent.ArtifactID != nil ||
-		job.TestCommand != "" || len(job.EnvironmentBindings) != 0 || len(job.BuildEnv) != 0 ||
+		job.TestCommand != "" || len(job.EnvironmentBindings) != 0 ||
 		job.EnvironmentLimits != (store.EnvironmentLimits{}) {
+		return errors.New("this deployment uses features that require the local host")
+	}
+	groups, err := a.deploymentGroupValues(job)
+	if err != nil {
+		return err
+	}
+	var buildArgs map[string]string
+	if len(groups.Build) > 0 {
+		buildArgs = mergeGroupBuild(groups, job.BuildEnv)
+	} else if len(job.BuildEnv) != 0 {
 		return errors.New("this deployment uses features that require the local host")
 	}
 	var hooks []store.HookRun
@@ -115,16 +125,16 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 	if err != nil {
 		return err
 	}
-	values, err := a.runtimeEnvironmentSecrets(job)
+	values, err := a.ownEnvironmentSecrets(job)
 	if err != nil {
 		return err
 	}
 	env := map[string]string{"PORT": fmt.Sprint(selected.Port)}
-	maps.Copy(env, declarativeRuntimeEnv(Record{Env: job.Env, Pipeline: selected.Pipeline}))
+	maps.Copy(env, declarativeRuntimeEnv(withGroupRuntime(Record{Env: job.Env, Pipeline: selected.Pipeline}, groups)))
 	maps.Copy(env, values)
 	command := agent.Command{ID: store.RandomID(), Operation: "deploy", DeploymentID: job.ID,
 		Generation: intent.Generation, Deadline: time.Now().Add(20 * time.Minute).Unix(), Port: selected.Port,
-		NoCache: job.NoCache, SourceDigest: agent.Digest(tarball), Context: tarball, Variables: env}
+		NoCache: job.NoCache, SourceDigest: agent.Digest(tarball), Context: tarball, Variables: env, BuildArgs: buildArgs}
 	app := Record{ID: store.RandomID(), Kind: "apps", Owner: job.Owner, Parent: job.ProjectID, ProjectID: job.ProjectID,
 		Name: job.Name, RootDir: selected.RootDir, Port: selected.Port, Pipeline: selected.Pipeline, BuildType: "dockerfile",
 		EnvironmentID: job.EnvironmentID, ReleaseID: job.ID, Created: time.Now().UTC()}
@@ -155,6 +165,9 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 		node, err = tx.Node(nodeID)
 		if err != nil {
 			return err
+		}
+		if len(buildArgs) > 0 && node.Protocol < agent.BuildArgsProtocol {
+			return errors.New("upgrade the selected agent before deploying with workspace build variables")
 		}
 		allowed, err := tx.NodeAvailableToWorkspace(nodeID, target.WorkspaceID)
 		if err != nil {
@@ -247,7 +260,7 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 }
 
 func enqueueNodeCommand(tx *store.Tx, node store.Node, p store.WorkloadPlacement, c agent.Command) error {
-	c.Context, c.Variables = nil, nil
+	c.Context, c.Variables, c.BuildArgs = nil, nil, nil
 	payload, err := json.Marshal(c)
 	if err != nil {
 		return err

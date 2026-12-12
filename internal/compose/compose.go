@@ -78,11 +78,15 @@ func Run(ctx context.Context, dir, project, file string, inputs map[string]strin
 }
 
 func RunModel(ctx context.Context, dir, project string, model Model, out io.Writer, args ...string) error {
+	return RunModelOutput(ctx, dir, project, model, out, out, args...)
+}
+
+func RunModelOutput(ctx context.Context, dir, project string, model Model, stdout, stderr io.Writer, args ...string) error {
 	var data bytes.Buffer
 	if err := WriteModel(&data, model); err != nil {
 		return err
 	}
-	return run(ctx, dir, project, "-", nil, &data, out, out, args...)
+	return run(ctx, dir, project, "-", nil, &data, stdout, stderr, args...)
 }
 
 func run(ctx context.Context, dir, project, file string, inputs map[string]string, stdin io.Reader, stdout, stderr io.Writer, args ...string) error {

@@ -239,17 +239,22 @@ func initializeSchema(db *sql.DB, dbPath string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if version != "5" && version != "6" {
+	if version != "5" && version != "6" && version != "7" {
 		if err := migrateToV5(tx); err != nil {
 			return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
 		}
 	}
-	if version != "6" {
+	if version != "6" && version != "7" {
 		if err := migrateToV6(tx); err != nil {
 			return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
 		}
 	}
-	if err := migrateToV7(tx); err != nil {
+	if version != "7" {
+		if err := migrateToV7(tx); err != nil {
+			return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
+		}
+	}
+	if err := migrateToV8(tx); err != nil {
 		return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
 	}
 	if err := tx.Commit(); err != nil {

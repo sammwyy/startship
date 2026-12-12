@@ -102,6 +102,9 @@ func (a *Server) nodeWork(w http.ResponseWriter, r *http.Request, cert *x509.Cer
 				return errNoNodeWork
 			}
 			response = payload.(agent.Command)
+			if len(response.BuildArgs) > 0 && req.Protocol < agent.BuildArgsProtocol {
+				return errNoNodeWork
+			}
 		}
 		return tx.MarkNodeCommandSent(c.ID)
 	})

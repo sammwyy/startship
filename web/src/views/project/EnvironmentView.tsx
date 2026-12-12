@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ProjectHeading } from "../../components/ProjectHeading";
 import { useProject } from "../../layouts/ProjectLayout";
 import { useSession } from "../../providers/SessionProvider";
@@ -26,6 +27,7 @@ export function EnvironmentView() {
   const manage = can("environments.manage", project);
   const [creating, setCreating] = useState(false);
   const [selected, selectTab] = useState<Tab>("settings");
+  const [search, setSearch] = useSearchParams();
   const id = useId();
   const base = `projects/${project.id}/environments`;
   const tabs: Tab[] = ["settings", "resources"];
@@ -35,7 +37,18 @@ export function EnvironmentView() {
   )
     tabs.push("variables");
   if (can("environment.access.manage", project)) tabs.push("permissions");
-  const tab = tabs.includes(selected) ? selected : "settings";
+  const requested = search.get("tab");
+  const activeTab = requested === "variables" ? requested : selected;
+  const tab = tabs.includes(activeTab) ? activeTab : "settings";
+  function changeTab(value: Tab) {
+    selectTab(value);
+    if (search.has("tab") || search.has("compare")) {
+      const next = new URLSearchParams(search);
+      next.delete("tab");
+      next.delete("compare");
+      setSearch(next, { replace: true });
+    }
+  }
 
   async function changed(message: string) {
     await refresh();
@@ -64,7 +77,7 @@ export function EnvironmentView() {
               );
               await changed("Environment created");
               setEnvironment(target.id);
-              selectTab("settings");
+              changeTab("settings");
               setCreating(false);
             }}
           />
@@ -86,7 +99,7 @@ export function EnvironmentView() {
                     aria-controls={`${id}-panel-${value}`}
                     aria-selected={tab === value}
                     tabIndex={tab === value ? 0 : -1}
-                    onClick={() => selectTab(value)}
+                    onClick={() => changeTab(value)}
                     onKeyDown={(event) => {
                       let next: number;
                       if (event.key === "ArrowRight")
@@ -97,7 +110,7 @@ export function EnvironmentView() {
                       else if (event.key === "End") next = tabs.length - 1;
                       else return;
                       event.preventDefault();
-                      selectTab(tabs[next]);
+                      changeTab(tabs[next]);
                       document
                         .getElementById(`${id}-tab-${tabs[next]}`)
                         ?.focus();
@@ -143,6 +156,7 @@ export function EnvironmentView() {
                       path={path}
                       environment={environment}
                       onSave={changed}
+                      active={tab === "variables"}
                     />
                   ) : tab === "permissions" ? (
                     <EnvironmentPermissions

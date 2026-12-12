@@ -75,6 +75,10 @@ func (a *Server) resourceProject(x *access, ws, id, mount string) bool {
 	return err == nil && p.Kind == "projects" && projectWorkspace(p) == ws && x.can(p, "project.settings")
 }
 func (a *Server) servicesAPI(w http.ResponseWriter, r *http.Request, p []string, uid string, x *access) bool {
+	if len(p) >= 4 && p[1] == "workspaces" && p[3] == "env-groups" {
+		a.workspaceEnvGroupsAPI(w, r, x, p[2], p[4:])
+		return true
+	}
 	if len(p) == 4 && p[1] == "workspaces" && (p[3] == "services" || p[3] == "volumes") {
 		ws, err := a.store.Get(p[2])
 		if err != nil || ws.Kind != "workspaces" || !x.visible(ws) {

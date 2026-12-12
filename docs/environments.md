@@ -4,6 +4,40 @@ Each project gets a Production environment. Add Development, Staging, or any cus
 
 Persistent targets share the project's source but can pin a branch or tag, use their own build/runtime variables and per-container resource limits, and deploy on matching branch pushes. Runtime secrets are write-only and versioned. Service bindings attach a workspace service to the selected target and require explicit acknowledgement that the service's credentials and data are shared. Deploy to apply changes; each target has its own release history and active deployment.
 
+## Workspace Env Groups and Environment Diff
+
+Workspace managers create named groups in **Workspace → Env Groups**, add or
+paste `.env` assignments, and see which environments inherit them. Values use
+the same on-disk encryption key as environment secrets. The group view masks
+values by default; only workspace managers can explicitly reveal a value.
+In **Project → Environment → Variables**, attach groups in order of increasing
+precedence. An explicit build or runtime value overrides the group value in its
+own scope; runtime secrets override inherited runtime values. A deployment takes
+an encrypted snapshot, so editing, rotating, or unlinking a group never starts a
+deployment or changes a running container. Choose a clean deployment if a build
+input changed.
+
+Only attach a group to environments whose source code and operators you trust:
+builds and containers can read attached variables. Repository Dockerfiles must
+declare the relevant `ARG` names. Build tooling can embed variables in images
+and outputs; don't put credentials in files you publish from a build.
+
+Use **Compare** in the Variables tab to see missing and different effective inputs
+side by side. **Sync missing** copies keys from source to target without replacing
+target values. A copied secret is encrypted and independent of its source.
+Copying secrets requires workspace management and permission to manage secrets
+in both environments.
+
+The API exposes workspace group CRUD at `/api/workspaces/{workspace}/env-groups`.
+Read an individual group for masked keys and linked environments; use
+`GET|PUT|DELETE /{group}/variables/{key}` to reveal, set, or unset a key, or
+`POST /{group}/import` with `{"content":"KEY=value"}`.
+Under `/api/projects/{project}/environments/{environment}`, use
+`GET /env-groups` for ordered links and their override states,
+`PUT|DELETE /env-groups/{group}` to attach or detach, and
+`GET /diff?target={environment}` or `POST /diff/sync?target={environment}`
+to compare or copy missing keys.
+
 ## Deployment protection
 
 In **Project → Environment → Deployment protection**, choose the selected

@@ -50,10 +50,14 @@ func projectSnapshot(j Record) store.DeploymentSnapshot {
 	if len(j.ComposeConfig) > 0 {
 		strategy = "compose"
 	}
+	buildHashes := hashes(j.BuildEnv)
+	if digest := j.EnvironmentSecrets[envGroupSnapshotMarker]; digest != "" {
+		buildHashes[envGroupSnapshotMarker] = digest
+	}
 	return store.DeploymentSnapshot{
 		SourceRevision: j.Commit, SourceRef: j.Branch, SourceArchiveID: j.SourceArchiveID, Strategy: strategy,
 		RootDir: j.RootDir, BuildType: j.BuildType, Port: j.Port, Pipeline: j.Pipeline,
-		TestCommand: j.TestCommand, NoCache: j.NoCache, EnvHashes: hashes(j.Env), BuildEnvHashes: hashes(j.BuildEnv), Limits: j.EnvironmentLimits,
+		TestCommand: j.TestCommand, NoCache: j.NoCache, EnvHashes: hashes(j.Env), BuildEnvHashes: buildHashes, Limits: j.EnvironmentLimits,
 	}
 }
 
@@ -137,6 +141,7 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 				return err
 			}
 		}
+		var groupSnapshot []byte
 		if env.Kind == "persistent" {
 			j.EnvironmentTarget = env.ID
 			if !env.Production {
@@ -162,6 +167,10 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 			if err != nil {
 				return err
 			}
+			groupSnapshot, err = a.sealGroupSnapshot(tx, env, &j)
+			if err != nil {
+				return err
+			}
 			j.EnvironmentBindings, err = tx.EnvironmentBindings(env.ID)
 			if err != nil {
 				return err
@@ -182,6 +191,16 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 				if err != nil {
 					return err
 				}
+				var priorGroups []byte
+				if _, ok := prior.EnvironmentSecrets[envGroupSnapshotMarker]; ok {
+					err := tx.QueryRow("SELECT ciphertext FROM deployment_env_group_values WHERE deployment_id=? AND workspace_id=?", prior.ID, env.WorkspaceID).Scan(&priorGroups)
+					if errors.Is(err, sql.ErrNoRows) {
+						return errArtifactMissing
+					}
+					if err != nil {
+						return err
+					}
+				}
 				if dispatch.promotion != nil {
 					artifact, err := tx.GetArtifact(j.ProjectID, *parent.ArtifactID)
 					if err != nil {
@@ -201,6 +220,7 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 				} else if trigger == "rollback" || len(prior.ComposeConfig) > 0 {
 					j.Env, j.BuildEnv, j.EnvironmentLimits = prior.Env, prior.BuildEnv, prior.EnvironmentLimits
 					j.EnvironmentSecrets, j.EnvironmentBindings = prior.EnvironmentSecrets, prior.EnvironmentBindings
+					groupSnapshot = priorGroups
 				}
 				if j.RedeployOf != "" {
 					j.ComposeConfig, j.Branch, j.Commit = prior.ComposeConfig, prior.Branch, prior.Commit
@@ -226,6 +246,11 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 		}
 		if _, err := tx.InsertDeployment(d); err != nil {
 			return err
+		}
+		if len(groupSnapshot) > 0 {
+			if _, err := tx.Exec("INSERT INTO deployment_env_group_values(deployment_id,workspace_id,ciphertext) VALUES(?,?,?)", j.ID, env.WorkspaceID, groupSnapshot); err != nil {
+				return err
+			}
 		}
 		if dispatch.canary != nil {
 			if err := a.reserveCanary(tx, env, j, *dispatch.canary); err != nil {

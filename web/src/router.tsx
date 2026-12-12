@@ -192,6 +192,13 @@ export const router = createHashRouter([
             }),
           },
           {
+            path: "workspace/:workspaceId/env-groups",
+            lazy: async () => ({
+              Component: (await import("./views/workspace/EnvGroupsView"))
+                .EnvGroupsView,
+            }),
+          },
+          {
             path: "workspace/:workspaceId/build-bot/:buildBotId?/:section?",
             lazy: async () => ({
               Component: (await import("./views/BuildBotView")).BuildBotView,

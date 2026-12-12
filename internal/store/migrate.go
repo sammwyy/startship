@@ -13,7 +13,7 @@ import (
 
 func isMigratableSchemaVersion(version string) bool {
 	switch version {
-	case "", "1", "2", "3", "4", "5", "6":
+	case "", "1", "2", "3", "4", "5", "6", "7":
 		return true
 	default:
 		return false
@@ -240,6 +240,16 @@ func migrateToV5(tx *sql.Tx) error {
 	return nil
 }
 
+func migrateToV8(tx *sql.Tx) error {
+	if _, err := tx.Exec(schema); err != nil {
+		return fmt.Errorf("apply v8 schema: %w", err)
+	}
+	if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaVersion); err != nil {
+		return fmt.Errorf("record schema_version: %w", err)
+	}
+	return nil
+}
+
 func migrateToV6(tx *sql.Tx) error {
 	if _, err := tx.Exec(schema); err != nil {
 		return fmt.Errorf("apply v6 schema: %w", err)
@@ -302,9 +312,6 @@ func migrateToV7(tx *sql.Tx) error {
 	}
 	if err := repairRouteState(tx); err != nil {
 		return fmt.Errorf("repair routes: %w", err)
-	}
-	if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaVersion); err != nil {
-		return fmt.Errorf("record schema_version: %w", err)
 	}
 	return nil
 }

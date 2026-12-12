@@ -132,6 +132,14 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 		forbidden(w)
 		return
 	}
+	if len(path) >= 2 && path[1] == "env-groups" {
+		a.environmentEnvGroupsAPI(w, r, x, project, path)
+		return
+	}
+	if len(path) >= 2 && path[1] == "diff" {
+		a.environmentDiffAPI(w, r, x, project, path)
+		return
+	}
 	if len(path) == 2 && path[1] == "access" {
 		a.environmentAccessAPI(w, r, x, project, path[0])
 		return

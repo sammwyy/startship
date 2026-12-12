@@ -1,4 +1,9 @@
-import { Outlet, useOutletContext, useParams } from "react-router-dom";
+import {
+  Outlet,
+  useOutletContext,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import {
   useQuery,
   useQueryClient,
@@ -43,7 +48,10 @@ export function ProjectLayout() {
   );
   const { data: strategy } = useQuery(queries.strategy(id));
   const [selected, setSelected] = useState<{ project: string; id: string }>();
+  const [search, setSearch] = useSearchParams();
+  const linkedEnvironment = search.get("environment");
   const environment =
+    environments.find((env) => env.id === linkedEnvironment) ??
     environments.find(
       (env) => selected?.project === id && env.id === selected.id,
     ) ??
@@ -97,7 +105,14 @@ export function ProjectLayout() {
           environments,
           environmentsPending,
           environment,
-          setEnvironment: (env) => setSelected({ project: id, id: env }),
+          setEnvironment: (env) => {
+            setSelected({ project: id, id: env });
+            if (linkedEnvironment) {
+              const next = new URLSearchParams(search);
+              next.set("environment", env);
+              setSearch(next, { replace: true });
+            }
+          },
           strategy,
           refresh,
         } satisfies ProjectContext

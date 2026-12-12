@@ -148,6 +148,12 @@ func (e executor) deploy(ctx context.Context, c Command) (string, string) {
 	if c.NoCache {
 		args = append(args, "--no-cache")
 	}
+	for key, value := range c.BuildArgs {
+		if !variableName.MatchString(key) || strings.ContainsRune(value, 0) {
+			return "", "invalid_environment"
+		}
+		args = append(args, "--build-arg", key+"="+value)
+	}
 	args = append(args, "-")
 	if _, err := docker(ctx, bytes.NewReader(c.Context), args...); err != nil {
 		return "", "build_failed"
