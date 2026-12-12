@@ -1,14 +1,21 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Icon } from "./Icon";
 import { ErrorMessage } from "./ui";
 import { Popover } from "./Popover";
 import { useUI } from "../providers/UIProvider";
 import { useLiveStatus } from "../providers/LiveProvider";
 import {
-  flatten,
+  createLogParser,
   logLevels,
   logMatcher,
-  parseLog,
   toJsonl,
   toText,
   type LogLevel,
@@ -124,7 +131,7 @@ function LogRow({
                 <dd>Empty object</dd>
               </div>
             )}
-            {flatten(line.json).map(([key, value]) => (
+            {line.details?.slice(0, 100).map(([key, value]) => (
               <div key={key}>
                 <dt>{key}</dt>
                 <dd>
@@ -143,6 +150,9 @@ function LogRow({
               </div>
             ))}
           </dl>
+          {(line.details?.length ?? 0) > 100 && (
+            <p>Showing the first 100 fields. Copy JSON for the full entry.</p>
+          )}
           <button
             type="button"
             className="log-copy-json"
@@ -191,11 +201,28 @@ export function LogExplorer({
   const [follow, setFollow] = useState(true);
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [cursor, setCursor] = useState<number>();
-  const lines = useMemo(() => sources.map(parseLog), [sources]);
-  const { matcher, error: patternError } = useMemo(
-    () => logMatcher(query, regex),
-    [query, regex],
-  );
+  const [parse] = useState(() => createLogParser());
+  const lines = useMemo(() => parse(sources), [parse, sources]);
+  const {
+    matcher,
+    error: patternError,
+    matches,
+  } = useMemo(() => {
+    const { matcher, error } = logMatcher(query, regex);
+    const cache = new WeakMap<LogLine, boolean>();
+    return {
+      matcher,
+      error,
+      matches(line: LogLine) {
+        if (!matcher) return true;
+        const cached = cache.get(line);
+        if (cached !== undefined) return cached;
+        const result = matcher.test(line.text);
+        cache.set(line, result);
+        return result;
+      },
+    };
+  }, [query, regex]);
   const counts = useMemo(() => {
     const out: Record<LogLevel, number> = {
       error: 0,
@@ -208,24 +235,43 @@ export function LogExplorer({
   }, [lines]);
   const visible = useMemo(
     () =>
-      lines.filter(
-        (l) =>
-          (level === "all" || l.level === level) &&
-          (!matcher || matcher.test(l.text)),
-      ),
-    [lines, level, matcher],
+      lines.filter((l) => (level === "all" || l.level === level) && matches(l)),
+    [lines, level, matches],
   );
   const errors = useMemo(
-    () => visible.filter((l) => l.level === "error").map((l) => l.index),
+    () => visible.filter((l) => l.level === "error"),
     [visible],
   );
-  const currentError = cursor === undefined ? -1 : errors.indexOf(cursor);
+  const currentError = errors.findIndex((line) => line.index === cursor);
   const hasTime = lines.some((l) => l.at !== undefined);
   const hasLevel = lines.some((l) => l.level);
+  const getItemKey = useCallback(
+    (index: number) => visible[index].index,
+    [visible],
+  );
+  const virtual = useVirtualizer({
+    count: visible.length,
+    getScrollElement: () => rows.current,
+    getItemKey,
+    estimateSize: () => 20,
+    overscan: 8,
+  });
+  const totalHeight = virtual.getTotalSize();
   useEffect(() => {
-    if (follow && rows.current)
-      rows.current.scrollTop = rows.current.scrollHeight;
-  }, [follow, visible]);
+    if (follow && visible.length) virtual.scrollToEnd();
+  }, [follow, visible, virtual, totalHeight]);
+  useEffect(() => {
+    const ids = new Set(lines.map((line) => line.index));
+    for (const id of virtual.itemSizeCache.keys()) {
+      if (typeof id === "number" && !ids.has(id))
+        virtual.itemSizeCache.delete(id);
+    }
+    setOpen((old) => {
+      if (!old.size) return old;
+      const next = new Set([...old].filter((id) => ids.has(id)));
+      return next.size === old.size ? old : next;
+    });
+  }, [lines, virtual]);
   function jump(step: 1 | -1) {
     if (!errors.length) return;
     const next =
@@ -235,10 +281,8 @@ export function LogExplorer({
           : errors.length - 1
         : (currentError + step + errors.length) % errors.length;
     setFollow(false);
-    setCursor(errors[next]);
-    rows.current
-      ?.querySelector(`[data-index="${errors[next]}"]`)
-      ?.scrollIntoView?.({ block: "center" });
+    setCursor(errors[next].index);
+    virtual.scrollToIndex(visible.indexOf(errors[next]), { align: "center" });
   }
   function copy(value: string, what: string) {
     ui.run(async () => {
@@ -265,6 +309,9 @@ export function LogExplorer({
             placeholder={regex ? "Regular expression" : "Search logs"}
             aria-label="Search logs"
             aria-invalid={!!patternError}
+            title={
+              patternError ?? (regex ? "RE2 regular expression" : undefined)
+            }
             value={query}
             spellCheck={false}
             onChange={(e) => {
@@ -398,23 +445,38 @@ export function LogExplorer({
         aria-busy={loading}
       >
         {visible.length ? (
-          visible.map((line) => (
-            <LogRow
-              key={line.index}
-              line={line}
-              matcher={matcher}
-              open={open.has(line.index)}
-              current={cursor === line.index}
-              onCopy={copy}
-              onToggle={() =>
-                setOpen((old) => {
-                  const next = new Set(old);
-                  if (!next.delete(line.index)) next.add(line.index);
-                  return next;
-                })
-              }
-            />
-          ))
+          <div style={{ height: totalHeight, position: "relative" }}>
+            {virtual.getVirtualItems().map((item) => {
+              const line = visible[item.index];
+              return (
+                <div
+                  key={item.key}
+                  ref={virtual.measureElement}
+                  data-index={item.index}
+                  style={{
+                    position: "absolute",
+                    inset: "0 0 auto",
+                    transform: `translateY(${item.start}px)`,
+                  }}
+                >
+                  <LogRow
+                    line={line}
+                    matcher={matcher}
+                    open={open.has(line.index)}
+                    current={cursor === line.index}
+                    onCopy={copy}
+                    onToggle={() =>
+                      setOpen((old) => {
+                        const next = new Set(old);
+                        if (!next.delete(line.index)) next.add(line.index);
+                        return next;
+                      })
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
         ) : (
           <p className="log-placeholder">
             {loading

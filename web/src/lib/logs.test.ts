@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createLogParser,
   flatten,
   logMatcher,
   parseLog,
@@ -45,6 +46,19 @@ describe("log parsing", () => {
     expect(splitLog("a\nb\n")).toEqual([{ text: "a" }, { text: "b" }]);
     expect(splitLog("")).toEqual([]);
   });
+  it("reuses parsed lines across appends and eviction, including duplicates", () => {
+    const parse = createLogParser();
+    const first = parse(splitLog('discard\n{"msg":"keep"}\nsame\nsame\npar'));
+    const second = parse(splitLog('{"msg":"keep"}\nsame\nsame\npartial\nnew'));
+    expect(second[0]).toBe(first[1]);
+    expect(second[1]).toBe(first[2]);
+    expect(second[2]).toBe(first[3]);
+    expect(second[3].index).not.toBe(first[4].index);
+    expect(second[3].text).toBe("partial");
+    const third = parse([{ text: "same", label: "stderr" }]);
+    expect(third[0].label).toBe("stderr");
+    expect(third[0].index).not.toBe(second[1].index);
+  });
 });
 
 describe("log search", () => {
@@ -63,6 +77,13 @@ describe("log search", () => {
     );
     expect(logMatcher("(", true).error).toBeTruthy();
     expect(logMatcher("", true).matcher).toBeUndefined();
+  });
+  it("uses bounded regex syntax and highlighting with UTF-16 offsets", () => {
+    expect(logMatcher(String.raw`(.)\1`, true).error).toBeTruthy();
+    expect(logMatcher("x".repeat(129), true).error).toContain("128");
+    const matcher = logMatcher("a+", true).matcher;
+    expect(matcher?.ranges("😀 Aa")).toEqual([[3, 5]]);
+    expect(matcher?.ranges("a ".repeat(100))).toHaveLength(64);
   });
   it("exports .log text and .jsonl objects", () => {
     const lines = [
