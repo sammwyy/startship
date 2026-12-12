@@ -91,6 +91,7 @@ type Server struct {
 	telemetry           hostTelemetry
 	liveSessionInterval time.Duration
 	certMu              sync.Mutex
+	tlsCertificates     tlsCertificateIndex
 	challenges          sync.Map
 	issuing             sync.Map
 	acmeIssuer          func(context.Context, Certificate) (Certificate, error)
@@ -991,6 +992,7 @@ func (a *Server) api() http.Handler {
 				a.removeScopeAccess(strings.TrimSuffix(old.Kind, "s"), old.ID)
 			}
 			if old.Kind == "projects" {
+				a.refreshTLSCertificates()
 				for _, preview := range a.previews(old.ID) {
 					if err := a.removePreview(preview); err != nil {
 						fail(w, 500, err.Error())

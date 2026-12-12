@@ -71,7 +71,15 @@ func (a *Server) saveCertificate(c Certificate) error {
 	}
 	_, err = a.store.DB.Exec("INSERT INTO certificates VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,private_key=excluded.private_key", c.ID, c.WorkspaceID, string(b), c.KeyPEM)
 	if err == nil {
+		a.refreshTLSCertificates()
 		a.store.Notify(Record{ID: c.ID, Kind: "certificates", WorkspaceID: c.WorkspaceID})
+	}
+	return err
+}
+func (a *Server) deleteCertificate(id string) error {
+	_, err := a.store.DB.Exec("DELETE FROM certificates WHERE id=?", id)
+	if err == nil {
+		a.refreshTLSCertificates()
 	}
 	return err
 }
@@ -115,7 +123,11 @@ func (c Certificate) covers(host string) bool {
 	return false
 }
 func (c Certificate) usable() bool {
-	return c.CertPEM != "" && !time.Now().Before(c.NotBefore) && time.Now().Before(c.NotAfter) && (c.Status == "active" || c.Status == "issuing" || c.Status == "failed")
+	now := time.Now()
+	return c.eligibleForTLS() && !now.Before(c.NotBefore) && now.Before(c.NotAfter)
+}
+func (c Certificate) eligibleForTLS() bool {
+	return c.CertPEM != "" && (c.Status == "active" || c.Status == "issuing" || c.Status == "failed")
 }
 func (a *Server) acmeSettings() ACMESettings {
 	s, _, _ := a.loadACMESettings()
@@ -309,7 +321,7 @@ func (a *Server) certificatesAPI(w http.ResponseWriter, r *http.Request, p []str
 				return true
 			}
 		}
-		if _, err = a.store.DB.Exec("DELETE FROM certificates WHERE id=?", c.ID); err != nil {
+		if err = a.deleteCertificate(c.ID); err != nil {
 			fail(w, 500, "delete failed")
 			return true
 		}

@@ -130,7 +130,7 @@ func (a *Server) removePreview(p Record) error {
 					job.cancel()
 				}
 			}
-			if _, err := a.store.DB.Exec("DELETE FROM certificates WHERE id=?", c.ID); err != nil {
+			if err := a.deleteCertificate(c.ID); err != nil {
 				a.certMu.Unlock()
 				return err
 			}

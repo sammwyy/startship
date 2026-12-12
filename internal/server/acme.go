@@ -308,7 +308,7 @@ func (a *Server) clearDashboardCertificate() {
 	}
 	a.certMu.Lock()
 	a.cancelDashboardIssuanceLocked()
-	_, _ = a.store.DB.Exec("DELETE FROM certificates WHERE id=?", dashboardCertificateID)
+	_ = a.deleteCertificate(dashboardCertificateID)
 	a.certMu.Unlock()
 }
 

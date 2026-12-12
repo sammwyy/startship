@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -13,12 +14,16 @@ import (
 	"fmt"
 	"golang.org/x/crypto/acme"
 	"math/big"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/sammwyy/startship/internal/config"
 )
 
 type finalizeStub struct {
@@ -262,8 +267,17 @@ func TestCertificateSelection(t *testing.T) {
 	seedProduction(t, a, "project")
 	seedCoverage(t, a, "ws", "www.example.com", false)
 	seedClaimedRoute(t, a, Record{ID: "route", Kind: "routes", ProjectID: "project", Host: "www.example.com", PathPrefix: "/", CertificateID: "b"})
+	a.refreshTLSCertificates()
 	if got := a.storedCertificate("WWW.EXAMPLE.COM."); got == nil || got.ID != "b" {
 		t.Fatal(got)
+	}
+	hello := &tls.ClientHelloInfo{ServerName: "WWW.EXAMPLE.COM."}
+	pair, err := a.tlsCertificate(hello)
+	if err != nil || pair.Leaf.DNSNames[0] != "www.example.com" {
+		t.Fatalf("route certificate not selected: %v", err)
+	}
+	if got, err := a.tlsCertificate(hello); err != nil || got != pair {
+		t.Fatal("certificate was not reused from the snapshot")
 	}
 	if _, err := a.tlsCertificate(&tls.ClientHelloInfo{ServerName: "other.example.com"}); err != nil {
 		t.Fatal(err)
@@ -271,16 +285,120 @@ func TestCertificateSelection(t *testing.T) {
 	if a.storedCertificate("deep.other.example.com") != nil {
 		t.Fatal("wildcard overmatched")
 	}
+	if _, err := a.tlsCertificate(&tls.ClientHelloInfo{ServerName: "deep.other.example.com"}); err == nil {
+		t.Fatal("snapshot wildcard overmatched")
+	}
 	bound.NotAfter = time.Now().Add(-time.Hour)
 	a.saveCertificate(bound)
 	if got := a.storedCertificate("www.example.com"); got == nil || got.ID != "a" {
 		t.Fatal(got)
+	}
+	if got, err := a.tlsCertificate(hello); err != nil || got.Leaf.DNSNames[0] != "*.example.com" {
+		t.Fatalf("snapshot did not fall back after certificate update: %v", err)
 	}
 	called := false
 	a.legacyCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) { called = true; return &tls.Certificate{}, nil }
 	a.tlsCertificate(&tls.ClientHelloInfo{ServerName: "legacy.test"})
 	if !called {
 		t.Fatal("legacy fallback not used")
+	}
+}
+
+func TestTLSCertificateSnapshotRefresh(t *testing.T) {
+	f := newRBACFixture(t)
+	a := f.a
+	const host = "www.example.com"
+	ws := "workspaces/" + f.workspace.ID
+	accountRequest(t, f.h, "POST", ws+"/domains", `{"name":"example.com","subdomains":true,"policies":{"descendants":"all"}}`, f.alice, 201)
+	hello := &tls.ClientHelloInfo{ServerName: host}
+	assertName := func(want string) {
+		t.Helper()
+		got, err := a.tlsCertificate(hello)
+		if want == "" {
+			if err == nil {
+				t.Fatal("unexpected certificate")
+			}
+		} else if err != nil || got.Leaf.DNSNames[0] != want {
+			t.Fatalf("want certificate for %q; got %v", want, err)
+		}
+	}
+	upload := func(id, name string) {
+		t.Helper()
+		cert, key := testPEM(t, []string{name}, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+		c, err := parseCertificate(cert, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.ID, c.WorkspaceID = id, f.workspace.ID
+		if err := a.saveCertificate(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertName("")
+	upload("a", "*.example.com")
+	upload("b", host)
+	assertName("*.example.com")
+
+	if err := a.store.Save(Record{ID: "web", Kind: "apps", Owner: f.aliceID, ProjectID: f.project.ID}); err != nil {
+		t.Fatal(err)
+	}
+	route := decodeBody[Record](t, accountRequest(t, f.h, "POST", "routes", `{"project_id":"`+f.project.ID+`","app_id":"web","host":"`+host+`","certificate_id":"b"}`, f.alice, 200).Body.Bytes())
+	assertName(host)
+	accountRequest(t, f.h, "PUT", "system/policies", `{"domains":{"require_dns_verification":true}}`, f.root, 200)
+	assertName("*.example.com")
+	accountRequest(t, f.h, "PUT", "system/policies", `{"domains":{"require_dns_verification":false}}`, f.root, 200)
+	assertName(host)
+	accountRequest(t, f.h, "DELETE", "routes/"+route.ID, "", f.alice, 200)
+	assertName("*.example.com")
+	accountRequest(t, f.h, "DELETE", ws+"/certificates/a", "", f.alice, 200)
+	assertName(host)
+	accountRequest(t, f.h, "DELETE", ws+"/certificates/b", "", f.alice, 200)
+	assertName("")
+}
+
+func TestTLSHandshakesDoNotQueryDatabase(t *testing.T) {
+	a := testServer(t)
+	const host = "www.example.com"
+	cert, key := testPEM(t, []string{host}, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	c, err := parseCertificate(cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ID = "test-cert"
+	if err := a.saveCertificate(c); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STARTSHIP_ACME_EMAIL", "test@example.com")
+	a.configureRouterProxy(config.Daemon{})
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.TLS = &tls.Config{GetCertificate: a.tlsCertificate}
+	server.StartTLS()
+	defer server.Close()
+
+	// Any query must wait for this connection because the store limits SQLite to one.
+	db, err := a.store.DB.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	before := a.store.DB.Stats().WaitCount
+	for _, name := range []string{host, host, "unknown.example.net"} {
+		client, err := tls.DialWithDialer(&net.Dialer{Timeout: time.Second}, "tcp", server.Listener.Addr().String(),
+			&tls.Config{ServerName: name, InsecureSkipVerify: true})
+		if client != nil {
+			peer := client.ConnectionState().PeerCertificates[0]
+			client.Close()
+			want, _ := pem.Decode([]byte(cert))
+			if !bytes.Equal(peer.Raw, want.Bytes) {
+				t.Errorf("%s: wrong certificate", name)
+			}
+		}
+		if (err == nil) != (name == host) {
+			t.Errorf("%s: unexpected TLS result: %v", name, err)
+		}
+	}
+	if waits := a.store.DB.Stats().WaitCount - before; waits != 0 {
+		t.Fatalf("TLS handshakes attempted %d database connection acquisitions", waits)
 	}
 }
 func TestChallengeAndHTTPSRedirect(t *testing.T) {
