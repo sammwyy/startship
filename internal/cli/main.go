@@ -107,6 +107,13 @@ func (c *cli) save() error {
 	return os.Rename(f.Name(), c.path)
 }
 
+type apiStatusError struct {
+	code    int
+	message string
+}
+
+func (e apiStatusError) Error() string { return e.message }
+
 func (c *cli) request(method, path string, body any) (result any, requestErr error) {
 	defer func() {
 		if requestErr != nil && c.socketPermissionDenied {
@@ -126,10 +133,10 @@ func (c *cli) request(method, path string, body any) (result any, requestErr err
 	if resp.StatusCode >= 300 {
 		if m, ok := result.(map[string]any); ok {
 			if msg, ok := m["error"].(string); ok {
-				return nil, fmt.Errorf("%s: %s", resp.Status, msg)
+				return nil, apiStatusError{resp.StatusCode, fmt.Sprintf("%s: %s", resp.Status, msg)}
 			}
 		}
-		return nil, fmt.Errorf("API: %s", resp.Status)
+		return nil, apiStatusError{resp.StatusCode, "API: " + resp.Status}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("invalid API response: %w", err)

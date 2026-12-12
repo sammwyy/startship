@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -116,6 +117,51 @@ func TestEditRouterSettings(t *testing.T) {
 	}
 	if err := EditSettings(path, map[string][]string{"router_disabled": {"false"}, "http_listen": {":80"}, "https_listen": {":443"}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCommitSetupSettingsRestoresConfigOnLateFailure(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		t.Run(strconv.FormatBool(existing), func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "startship.toml")
+			var backup string
+			if existing {
+				if err := os.WriteFile(path, []byte("# original\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				backup = filepath.Join(dir, "backup")
+				if err := os.Link(path, backup); err != nil {
+					t.Fatal(err)
+				}
+			}
+			configTemp, err := stageWrite(path, path, []byte("# new\n"), 0644)
+			if err != nil {
+				t.Fatal(err)
+			}
+			policyPath := SetupPoliciesPath(path)
+			policiesTemp, err := stageWrite(policyPath, path, []byte("{}\n"), 0640)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The destination becomes unsuitable after both writes are staged.
+			if err := os.Mkdir(policyPath, 0700); err != nil {
+				t.Fatal(err)
+			}
+			err = commitSetupSettings(path, configTemp, policyPath, policiesTemp, backup)
+			if err == nil || !strings.Contains(err.Error(), "configuration rolled back") {
+				t.Fatalf("expected a compensated write error, got %v", err)
+			}
+			b, err := os.ReadFile(path)
+			if existing {
+				info, statErr := os.Stat(path)
+				if err != nil || string(b) != "# original\n" || statErr != nil || info.Mode().Perm() != 0600 {
+					t.Fatalf("original configuration not restored: %q, %v, %v", b, err, statErr)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("new configuration was not removed: %q, %v", b, err)
+			}
+		})
 	}
 }
 func TestDefaultDashboardListener(t *testing.T) {

@@ -117,8 +117,15 @@ func TestCertificateAPIAndLive(t *testing.T) {
 	accountRequest(t, f.h, "POST", base, `{"source":"acme","domains":["*.example.com"]}`, f.root, 400)
 	accountRequest(t, f.h, "POST", base, `{"source":"unknown"}`, f.root, 400)
 	accountRequest(t, f.h, "GET", "system/acme", "", f.alice, 403)
+	before := accountRequest(t, f.h, "GET", "system/acme", "", f.root, 200)
 	accountRequest(t, f.h, "PUT", "system/acme", `{"email":"admin@example.com","directory_url":"https://acme.example.com/directory"}`, f.root, 200)
 	accountRequest(t, f.h, "PUT", "system/acme", `{"email":"bad","directory_url":"http://bad"}`, f.root, 400)
+	accountRequest(t, f.h, "DELETE", "system/acme", "", f.alice, 403)
+	accountRequest(t, f.h, "DELETE", "system/acme", "", f.root, 200)
+	after := accountRequest(t, f.h, "GET", "system/acme", "", f.root, 200)
+	if before.Body.String() != after.Body.String() {
+		t.Fatalf("ACME reset did not restore startup settings: before %s, after %s", before.Body, after.Body)
+	}
 	data, _, _, why := f.a.liveData(context.Background(), f.aliceID, &liveSub{Topic: "certificates", WorkspaceID: f.workspace.ID})
 	if why != "" || len(data.(map[string]any)["certificates"].([]Certificate)) != 1 {
 		t.Fatal(why, data)

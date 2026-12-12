@@ -245,51 +245,156 @@ func (c *cli) stdoutTerminal() bool {
 
 func applySetupConfig(path string, plan setup.Plan) error {
 	path = daemonconfig.Path(path)
-	if err := daemonconfig.EditSettings(path, plan.ConfigChanges()); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
 	b, err := json.MarshalIndent(plan.PoliciesPayload(), "", "  ")
 	if err != nil {
 		return err
 	}
-	return daemonconfig.WriteSetupPolicies(path, append(b, '\n'))
+	if err := daemonconfig.WriteSetupSettings(path, plan.ConfigChanges(), append(b, '\n')); err != nil {
+		return fmt.Errorf("write setup files for %s: %w", path, err)
+	}
+	return nil
+}
+
+type setupStep struct {
+	name, path     string
+	next, previous any
+	resetMethod    string
 }
 
 func (c *cli) applySetupLive(plan setup.Plan) error {
-	if _, err := c.request("PUT", "system/policies", plan.PoliciesPayload()); err != nil {
-		return fmt.Errorf("platform policies: %w", err)
+	steps, err := c.preflightSetupLive(plan)
+	if err != nil {
+		return fmt.Errorf("setup preflight: %w", err)
 	}
+	for i, step := range steps {
+		if _, err := c.request("PUT", step.path, step.next); err != nil {
+			// A failed transport or response decode does not establish whether the write committed.
+			var status apiStatusError
+			if !errors.As(err, &status) || status.code >= 500 {
+				i++
+			}
+			return c.rollbackSetupLive(fmt.Errorf("%s: %w", step.name, err), steps[:i])
+		}
+	}
+	return nil
+}
+
+func (c *cli) preflightSetupLive(plan setup.Plan) ([]setupStep, error) {
+	policies, err := c.setupSnapshot("system/policies", "git_source", "domains")
+	if err != nil {
+		return nil, err
+	}
+	steps := []setupStep{{name: "platform policies", path: "system/policies", next: plan.PoliciesPayload(), previous: policies}}
 	if plan.ACMEEmail != "" {
-		current, err := c.request("GET", "system/acme", nil)
+		acme, err := c.setupSnapshot("system/acme", "email", "directory_url", "stored")
 		if err != nil {
-			return fmt.Errorf("ACME settings: %w", err)
+			return nil, err
 		}
-		directory, _ := current.(map[string]any)["directory_url"].(string)
+		email, emailOK := acme["email"].(string)
+		directory, directoryOK := acme["directory_url"].(string)
+		stored, storedOK := acme["stored"].(bool)
+		if !emailOK || !directoryOK || !storedOK {
+			return nil, errors.New("invalid ACME settings snapshot")
+		}
+		if stored && (!strings.Contains(email, "@") || !strings.HasPrefix(directory, "https://")) {
+			return nil, errors.New("the existing ACME settings cannot be restored through the daemon API")
+		}
 		if directory == "" {
-			directory = "https://acme-v02.api.letsencrypt.org/directory"
+			directory = daemonconfig.Defaults().ACMEDirectory
 		}
-		if _, err := c.request("PUT", "system/acme", map[string]string{"email": plan.ACMEEmail, "directory_url": directory}); err != nil {
-			return fmt.Errorf("ACME settings: %w", err)
+		check := daemonconfig.Defaults()
+		check.ACMEEmail, check.ACMEDirectory = plan.ACMEEmail, directory
+		if err := check.Validate(); err != nil {
+			return nil, fmt.Errorf("ACME settings: %w", err)
+		}
+		if plan.ACMEEmail != email {
+			step := setupStep{name: "ACME settings", path: "system/acme", next: map[string]string{"email": plan.ACMEEmail, "directory_url": directory}, previous: acme}
+			if !stored {
+				step.resetMethod = "DELETE"
+				step.previous = nil
+			}
+			steps = append(steps, step)
 		}
 	}
 	if plan.EnableRouter {
-		current, err := c.request("GET", "system/router", nil)
+		router, err := c.setupSnapshot("system/router", "enabled", "http_listen", "https_listen")
 		if err != nil {
-			return fmt.Errorf("router: %w", err)
+			return nil, err
 		}
-		m, _ := current.(map[string]any)
-		if enabled, _ := m["enabled"].(bool); !enabled {
-			if _, err := c.request("PUT", "system/router", map[string]any{"enabled": true, "http_listen": m["http_listen"], "https_listen": m["https_listen"]}); err != nil {
-				return fmt.Errorf("enable the router for the admin domain: %w", err)
+		enabled, ok := router["enabled"].(bool)
+		if !ok {
+			return nil, errors.New("invalid router settings snapshot")
+		}
+		if !enabled {
+			next := map[string]any{"enabled": true, "http_listen": router["http_listen"], "https_listen": router["https_listen"]}
+			if err := c.checkSetupLiveStep("system/router", next); err != nil {
+				return nil, fmt.Errorf("router: %w", err)
 			}
+			steps = append(steps, setupStep{name: "router", path: "system/router", next: next, previous: router})
 		}
 	}
-	if _, err := c.request("PUT", "system/dashboard", map[string]any{
-		"dashboard_listen": plan.DashboardListen, "dashboard_domain": plan.DashboardDomain, "trusted_proxies": plan.TrustedProxies,
-	}); err != nil {
-		return fmt.Errorf("dashboard: %w", err)
+	dashboard, err := c.setupSnapshot("system/dashboard", "dashboard_listen", "dashboard_domain", "trusted_proxies")
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	next := map[string]any{
+		"dashboard_listen": plan.DashboardListen, "dashboard_domain": plan.DashboardDomain,
+		"trusted_proxies": plan.TrustedProxies,
+	}
+	preflight := map[string]any{
+		"dashboard_listen": next["dashboard_listen"], "dashboard_domain": next["dashboard_domain"],
+		"trusted_proxies": next["trusted_proxies"], "enable_router": plan.EnableRouter,
+	}
+	if err := c.checkSetupLiveStep("system/dashboard", preflight); err != nil {
+		return nil, fmt.Errorf("dashboard: %w", err)
+	}
+	return append(steps, setupStep{name: "dashboard", path: "system/dashboard", next: next, previous: dashboard}), nil
+}
+
+func (c *cli) checkSetupLiveStep(path string, body any) error {
+	_, err := c.request("POST", path, body)
+	var status apiStatusError
+	if errors.As(err, &status) && status.code == 405 {
+		return fmt.Errorf("the daemon does not support setup preflight; upgrade startshipd: %w", err)
+	}
+	return err
+}
+
+func (c *cli) setupSnapshot(path string, fields ...string) (map[string]any, error) {
+	result, err := c.request("GET", path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	m, _ := result.(map[string]any)
+	snapshot := make(map[string]any, len(fields))
+	for _, field := range fields {
+		if m[field] == nil {
+			return nil, fmt.Errorf("invalid %s snapshot: missing %s", path, field)
+		}
+		snapshot[field] = m[field]
+	}
+	return snapshot, nil
+}
+
+func (c *cli) rollbackSetupLive(cause error, steps []setupStep) error {
+	var failures []error
+	for i := len(steps) - 1; i >= 0; i-- {
+		step := steps[i]
+		method := step.resetMethod
+		if method == "" {
+			method = "PUT"
+		}
+		if _, err := c.request(method, step.path, step.previous); err != nil {
+			failures = append(failures, fmt.Errorf("%s was not confirmed restored: %w", step.name, err))
+		}
+	}
+	if len(failures) != 0 {
+		return errors.Join(cause, fmt.Errorf("partial setup; inspect daemon settings: %w", errors.Join(failures...)))
+	}
+	if len(steps) != 0 {
+		return fmt.Errorf("%w (earlier setup writes rolled back)", cause)
+	}
+	return cause
 }
 
 func setupNextSteps(a setup.Answers, plan setup.Plan) []string {

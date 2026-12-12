@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,7 +112,11 @@ func TestSetupInteractiveAppliesToRunningDaemon(t *testing.T) {
 		case "GET /api/system/router":
 			_ = json.NewEncoder(w).Encode(map[string]any{"enabled": false, "http_listen": []string{":80"}, "https_listen": []string{":443"}})
 		case "GET /api/system/acme":
-			_ = json.NewEncoder(w).Encode(map[string]any{"email": "", "directory_url": "https://acme.test/directory"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"email": "", "directory_url": "https://acme.test/directory", "stored": false})
+		case "GET /api/system/policies":
+			_ = json.NewEncoder(w).Encode(setup.Plan{}.PoliciesPayload())
+		case "GET /api/system/dashboard":
+			_ = json.NewEncoder(w).Encode(map[string]any{"dashboard_listen": []string{"127.0.0.1:9000"}, "dashboard_domain": "", "trusted_proxies": []string{}})
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{})
 		}
@@ -164,5 +170,88 @@ func TestSetupAutoFallsBackToConfigWhenDaemonIsDown(t *testing.T) {
 	c = &cli{config: config{Server: srv.URL}, client: srv.Client(), out: &out, in: bufio.NewReader(strings.NewReader("")), probes: fakeProbes(), terminal: func() bool { return false }}
 	if err := c.run([]string{"setup", "--config", path}); err == nil || !strings.Contains(err.Error(), "the daemon is running") {
 		t.Fatalf("an unauthorized daemon must not fall back to the config file: %v", err)
+	}
+}
+
+func TestSetupLiveCompensation(t *testing.T) {
+	for _, tc := range []struct {
+		name, rejectMethod, rollbackFailure string
+	}{
+		{name: "preflight rejects before writes", rejectMethod: "POST"},
+		{name: "late rejection restores earlier writes", rejectMethod: "PUT"},
+		{name: "reports failed restore and continues rollback", rejectMethod: "PUT", rollbackFailure: "acme"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const prefix = "/api/system/"
+			initial := map[string]string{
+				"policies":  `{"git_source":{"allow_local":false,"allow_private_network":false},"domains":{"require_dns_verification":false,"restrict_project_domains":true,"admin_bypass":false}}`,
+				"acme":      `{"email":"","directory_url":"https://acme.example.com/directory","stored":false}`,
+				"router":    `{"enabled":false,"http_listen":[":80"],"https_listen":[":443"]}`,
+				"dashboard": `{"dashboard_listen":["127.0.0.1:9000"],"dashboard_domain":"","trusted_proxies":[]}`,
+			}
+			state := make(map[string]any)
+			for path, raw := range initial {
+				var snapshot any
+				if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
+					t.Fatal(err)
+				}
+				state[path] = snapshot
+			}
+			var writes []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				path := strings.TrimPrefix(r.URL.Path, prefix)
+				if r.Method == "PUT" || r.Method == "DELETE" {
+					writes = append(writes, r.Method+" "+path)
+				}
+				if path == "dashboard" && r.Method == tc.rejectMethod || r.Method == "DELETE" && path == tc.rollbackFailure {
+					w.WriteHeader(http.StatusConflict)
+					_, _ = w.Write([]byte(`{"error":"settings rejected"}`))
+					return
+				}
+				switch r.Method {
+				case "PUT":
+					var body any
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+						return
+					}
+					state[path] = body
+				case "DELETE":
+					var snapshot any
+					_ = json.Unmarshal([]byte(initial[path]), &snapshot)
+					state[path] = snapshot
+				}
+				_ = json.NewEncoder(w).Encode(state[path])
+			}))
+			defer srv.Close()
+			c := &cli{config: config{Server: srv.URL}, client: srv.Client()}
+			plan, err := (setup.Answers{Exposure: setup.ExposureDomain, Domain: "panel.example.com", ACMEEmail: "ops@example.com",
+				Policies: setup.Policies{AllowLocalGit: true}}).Plan()
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = c.applySetupLive(plan)
+			if err == nil || !strings.Contains(err.Error(), "dashboard: 409 Conflict: settings rejected") {
+				t.Fatalf("expected dashboard failure, got %v", err)
+			}
+			if tc.rejectMethod == "POST" {
+				if len(writes) != 0 {
+					t.Fatalf("preflight mutated settings: %v", writes)
+				}
+			} else if want := []string{"PUT policies", "PUT acme", "PUT router", "PUT dashboard", "PUT router", "DELETE acme", "PUT policies"}; !slices.Equal(writes, want) {
+				t.Fatalf("writes = %v, want %v", writes, want)
+			}
+			if tc.rollbackFailure != "" && (!strings.Contains(err.Error(), "partial setup") || !strings.Contains(err.Error(), "ACME settings was not confirmed restored")) {
+				t.Fatalf("missing partial-state report: %v", err)
+			}
+			for path, raw := range initial {
+				var want any
+				_ = json.Unmarshal([]byte(raw), &want)
+				same := reflect.DeepEqual(state[path], want)
+				if same != (path != tc.rollbackFailure) {
+					t.Errorf("state for %s: %v, initial %v", path, state[path], want)
+				}
+			}
+		})
 	}
 }
