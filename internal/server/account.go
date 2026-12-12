@@ -128,7 +128,7 @@ func (a *Server) login(w http.ResponseWriter, r *http.Request) {
 	if len(username) > 100 {
 		username = ""
 	}
-	if wait := a.loginLimits.begin(username, loginPeer(r.RemoteAddr)); wait > 0 {
+	if wait := a.loginLimits.begin(username, a.loginPeer(r)); wait > 0 {
 		w.Header().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
 		fail(w, http.StatusTooManyRequests, "too many login attempts")
 		return
