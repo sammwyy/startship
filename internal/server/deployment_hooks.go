@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -33,7 +34,7 @@ func (a *Server) runBlockingHooks(ctx context.Context, job Record, intent store.
 		}
 	}
 	return a.store.Tx(func(tx *store.Tx) error {
-		return setProjectIntent(tx, job.ID, []string{"building", "testing", "pre_deploy", "release"}, "starting", "")
+		return deployment.TransitionIntent(tx, job.ID, []string{"building", "testing", "pre_deploy", "release"}, "starting", "")
 	})
 }
 
@@ -61,7 +62,7 @@ func (a *Server) runHookPhase(ctx context.Context, job Record, intent store.Depl
 		if err != nil || phase == "post_deploy" || !slices.ContainsFunc(runs, func(run store.HookRun) bool { return run.Spec.Phase == phase }) {
 			return err
 		}
-		return setProjectIntent(tx, job.ID, []string{"building", "testing", "pre_deploy"}, phase, "")
+		return deployment.TransitionIntent(tx, job.ID, []string{"building", "testing", "pre_deploy"}, phase, "")
 	})
 	if err != nil {
 		return err
@@ -89,7 +90,7 @@ func (a *Server) runHookPhase(ctx context.Context, job Record, intent store.Depl
 				return err
 			}
 			if result.state == "unknown" && phase != "post_deploy" {
-				if err := setProjectIntent(tx, job.ID, []string{phase}, "unknown", result.code); err != nil {
+				if err := deployment.TransitionIntent(tx, job.ID, []string{phase}, "unknown", result.code); err != nil {
 					return err
 				}
 			}
@@ -204,7 +205,7 @@ func restoreInterruptedHooks(tx *store.Tx, fenced map[string]bool) error {
 			return err
 		}
 		if phase != "post_deploy" {
-			if err := setProjectIntent(tx, deployment, []string{phase}, "unknown", "hook_worker_interrupted"); err != nil {
+			if err := deployment.TransitionIntent(tx, deployment, []string{phase}, "unknown", "hook_worker_interrupted"); err != nil {
 				return err
 			}
 		} else if err := tx.SetDeploymentState(deployment, []string{"running"}, "running", "post_hook_unknown"); err != nil {

@@ -181,7 +181,7 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 		return err
 	}
 	if err := a.store.Tx(func(tx *store.Tx) error {
-		return setProjectIntent(tx, job.ID, []string{"starting"}, "activating", "")
+		return deployment.TransitionIntent(tx, job.ID, []string{"starting"}, "activating", "")
 	}); err != nil {
 		return err
 	}

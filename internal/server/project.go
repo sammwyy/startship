@@ -549,7 +549,7 @@ func (a *Server) buildProject(id string) {
 		out.Flush()
 	}
 	if err = a.store.Tx(func(tx *store.Tx) error {
-		return setProjectIntent(tx, id, []string{"starting"}, "activating", "")
+		return deployment.TransitionIntent(tx, id, []string{"starting"}, "activating", "")
 	}); err != nil {
 		return
 	}

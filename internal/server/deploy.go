@@ -126,7 +126,7 @@ func (a *Server) status(id, status string) error {
 			from := map[string][]string{"testing": {"building"}, "starting": {"building", "testing"}}[status]
 			for _, state := range from {
 				if release.Status == state {
-					if err := setProjectIntent(tx, release.ID, from, status, ""); err != nil {
+					if err := deployment.TransitionIntent(tx, release.ID, from, status, ""); err != nil {
 						return err
 					}
 					break

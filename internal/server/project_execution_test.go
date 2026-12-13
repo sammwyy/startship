@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -219,7 +220,7 @@ func TestStaleProjectActivationKeepsCurrentRelease(t *testing.T) {
 	}
 	seedProjectOutput(t, a, "project", "", "new", "new-output", "", true)
 	if err := a.store.Tx(func(tx *store.Tx) error {
-		return setProjectIntent(tx, "old", []string{"queued"}, "activating", "")
+		return deployment.TransitionIntent(tx, "old", []string{"queued"}, "activating", "")
 	}); err != nil {
 		t.Fatal(err)
 	}

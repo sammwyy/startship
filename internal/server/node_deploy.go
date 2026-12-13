@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/agent"
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -252,7 +253,7 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 		if err := tx.SetPlacementState(placement.ID, "reserved", "assigned"); err != nil {
 			return err
 		}
-		return setProjectIntent(tx, job.ID, []string{"starting"}, "activating", "")
+		return deployment.TransitionIntent(tx, job.ID, []string{"starting"}, "activating", "")
 	}); err != nil {
 		return err
 	}

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -313,28 +314,12 @@ func (a *Server) startProjectIntent(j Record) (store.Deployment, error) {
 		if intent.State == "running" {
 			return nil
 		}
-		return setProjectIntent(tx, j.ID, []string{"queued"}, "building", "")
+		return deployment.TransitionIntent(tx, j.ID, []string{"queued"}, "building", "")
 	})
 	if errors.Is(err, store.ErrConflict) && intent.State == "queued" {
 		_ = a.failProjectIntent(j, "environment_locked")
 	}
 	return intent, err
-}
-
-func setProjectIntent(tx *store.Tx, id string, from []string, to, code string) error {
-	if err := tx.SetDeploymentState(id, from, to, code); err != nil {
-		return err
-	}
-	r, err := tx.Get(id)
-	if err != nil {
-		return err
-	}
-	r.Status = to
-	if to == "failed" || to == "cancelled" {
-		now := time.Now().UTC()
-		r.Finished = &now
-	}
-	return tx.Save(r)
 }
 
 func activateProjectIntent(tx *store.Tx, job Record) error {
@@ -357,7 +342,7 @@ func (a *Server) failProjectIntent(j Record, code string) error {
 		if err != nil {
 			return err
 		}
-		if err := setProjectIntent(tx, j.ID, []string{"queued", "building", "testing", "pre_deploy", "release", "starting", "activating"}, "failed", code); err != nil {
+		if err := deployment.TransitionIntent(tx, j.ID, []string{"queued", "building", "testing", "pre_deploy", "release", "starting", "activating"}, "failed", code); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE deployment_outputs SET health='failed' WHERE deployment_id=?", j.ID); err != nil {
