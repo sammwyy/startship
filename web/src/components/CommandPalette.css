@@ -1,11 +1,11 @@
-.sidebar-workspace-row {
+.sidebar-context-row {
   display: flex;
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
   margin-bottom: 6px;
 }
-.sidebar-workspace-row .workspace-selector {
+.sidebar-context-row .sidebar-mode {
   flex: 1;
   width: 0;
   min-width: 0;
@@ -31,10 +31,10 @@
 }
 
 @media (min-width: 761px) {
-  .sidebar-collapsed .sidebar-workspace-row {
+  .sidebar-collapsed .sidebar-context-row {
     flex-direction: column;
   }
-  .sidebar-collapsed .sidebar-workspace-row .workspace-selector {
+  .sidebar-collapsed .sidebar-context-row .sidebar-mode {
     flex: none;
     width: 100%;
   }

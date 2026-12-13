@@ -95,8 +95,6 @@ export function DashboardLayout() {
     : matchedWorkspace ||
       workspaces.find((w) => w.id === localStorage.getItem("workspace")) ||
       workspaces[0];
-  const projectWorkspacePending =
-    !!projectId && (projectPending || workspacesPending);
   useEffect(() => {
     if (workspace) localStorage.setItem("workspace", workspace.id);
   }, [workspace]);
@@ -104,9 +102,22 @@ export function DashboardLayout() {
     ui.setNavigation(false);
   }, [location.pathname]); // Close mobile navigation after a route change.
   useEffect(() => {
-    if (ui.navigationOpen) drawer.current?.showModal();
-    else drawer.current?.close();
-  }, [ui.navigationOpen]);
+    if (!ui.navigationOpen) {
+      drawer.current?.close();
+      return;
+    }
+    const desktop = window.matchMedia?.("(min-width: 761px)");
+    if (desktop?.matches) {
+      ui.setNavigation(false);
+      return;
+    }
+    const closeOnDesktop = ({ matches }: MediaQueryListEvent) => {
+      if (matches) ui.setNavigation(false);
+    };
+    desktop?.addEventListener("change", closeOnDesktop);
+    drawer.current?.showModal();
+    return () => desktop?.removeEventListener("change", closeOnDesktop);
+  }, [ui.navigationOpen, ui.setNavigation]);
   function createWorkspace() {
     ui.dialog({
       title: "Create workspace",
@@ -129,6 +140,7 @@ export function DashboardLayout() {
   const systemGroups = systemMatch
     ? systemNavigation(can, !!user?.platform_admin)
     : [];
+  const systemHost = systemMatch ? window.location.hostname : "";
   const navLink = (to: string, name: string, shape: string, end = false) => (
     <NavLink key={to} to={to} end={end} aria-label={name} title={name}>
       <Icon name={shape} />
@@ -137,33 +149,30 @@ export function DashboardLayout() {
   );
   const sidebar = (mobile: boolean) => (
     <aside
-      className="sidebar"
+      className={systemMatch ? "sidebar sidebar-system" : "sidebar"}
       aria-label={mobile ? "Mobile dashboard sidebar" : "Dashboard sidebar"}
     >
       <div className="sidebar-top">
-        <Link
-          to={url}
-          className={
-            collapsed && !mobile
-              ? "dashboard-brand dashboard-brand-mark"
-              : "dashboard-brand"
-          }
-          aria-label="Startship"
-        />
-        <button
-          className="icon-button sidebar-fold"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-expanded={!collapsed}
-          onClick={() => {
-            setCollapsed(!collapsed);
-            localStorage.setItem(
-              "startship-sidebar-collapsed",
-              String(!collapsed),
-            );
-          }}
-        >
-          <Icon name="sidebar" />
-        </button>
+        {(mobile || !collapsed) && (
+          <Link to={url} className="dashboard-brand" aria-label="Startship" />
+        )}
+        {!mobile && (
+          <button
+            type="button"
+            className="icon-button sidebar-fold"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            onClick={() => {
+              setCollapsed(!collapsed);
+              localStorage.setItem(
+                "startship-sidebar-collapsed",
+                String(!collapsed),
+              );
+            }}
+          >
+            <Icon name="sidebar" />
+          </button>
+        )}
         <button
           className="icon-button mobile-only"
           aria-label="Close navigation"
@@ -172,67 +181,110 @@ export function DashboardLayout() {
           <Icon name="close" />
         </button>
       </div>
-      <div className="sidebar-workspace-row">
-        <Popover
-          id={`workspace-menu-${mobile}`}
-          className="sidebar-selector workspace-selector"
-          label={
-            projectWorkspacePending
-              ? "Loading workspace"
-              : `Workspace: ${workspace?.name || "Choose workspace"}`
-          }
-          trigger={
-            <>
-              <WorkspaceAvatar
-                workspace={projectWorkspacePending ? undefined : workspace}
-                className="workspace-initial"
-                fallback="initial"
-                ariaHidden
-              />
-              <span className="selector-name">
-                {projectWorkspacePending ? (
-                  <Skeleton width="5.5rem" />
+      <div className="sidebar-context-row">
+        {systemMatch ? (
+          <div
+            className="sidebar-mode"
+            title={
+              systemHost ? `System settings: ${systemHost}` : "System settings"
+            }
+          >
+            <span className="sidebar-mode-icon">
+              <Icon name="settings" />
+            </span>
+            <span className="sidebar-mode-copy">
+              <span className="sidebar-mode-title">
+                System<span className="sidebar-mode-long"> settings</span>
+              </span>
+              {systemHost && (
+                <span className="sidebar-mode-detail">{systemHost}</span>
+              )}
+            </span>
+          </div>
+        ) : projectId ? (
+          <div
+            className="sidebar-mode"
+            title={project ? `Project: ${project.name}` : "Project"}
+          >
+            <span className="sidebar-mode-icon">
+              {project ? (
+                <ProjectIcon project={project} fallback="box" />
+              ) : (
+                <Icon name="box" />
+              )}
+            </span>
+            <span className="sidebar-mode-copy">
+              <span className="sidebar-mode-title">Project</span>
+              <span className="sidebar-mode-detail">
+                {project ? (
+                  project.name
+                ) : projectPending ? (
+                  <span role="status" aria-label="Loading project name">
+                    <Skeleton width="5.5rem" />
+                  </span>
                 ) : (
-                  workspace?.name || "Choose workspace"
+                  "Project unavailable"
                 )}
               </span>
-              <Icon name="chevron" />
-            </>
-          }
-        >
-          <div className="menu-caption">Switch workspace</div>
-          <div className="workspace-options">
-            {workspaces.map((w) => (
-              <Link
-                key={w.id}
-                to={`/workspace/${w.id}`}
-                aria-current={w.id === workspace?.id ? "true" : undefined}
-              >
+            </span>
+          </div>
+        ) : (
+          <Popover
+            id={`workspace-menu-${mobile}`}
+            className="sidebar-selector workspace-selector sidebar-mode"
+            label={`Workspace: ${workspace?.name || "Choose workspace"}`}
+            trigger={
+              <>
                 <WorkspaceAvatar
-                  workspace={w}
+                  workspace={workspace}
                   className="workspace-initial"
                   fallback="initial"
                   ariaHidden
                 />
-                <span>{w.name}</span>
-                {w.id === workspace?.id && (
-                  <small className="current-workspace">Current</small>
-                )}
-              </Link>
-            ))}
-          </div>
-          <div className="menu-divider" />
-          {can("workspaces.create") && (
-            <button onClick={createWorkspace}>
-              <Icon name="plus" />
-              Create workspace
-            </button>
-          )}
-          <Link to="/workspaces">
-            <Icon name="layers" />
-            Manage workspaces
-          </Link>
-        </Popover>
+                <span className="sidebar-mode-copy">
+                  <span className="sidebar-mode-title">Workspace</span>
+                  <span className="sidebar-mode-detail">
+                    {workspace?.name || "Choose workspace"}
+                  </span>
+                </span>
+                <Icon name="chevron" />
+              </>
+            }
+          >
+            <div className="menu-caption">Switch workspace</div>
+            <div className="workspace-options">
+              {workspaces.map((w) => (
+                <Link
+                  key={w.id}
+                  to={`/workspace/${w.id}`}
+                  aria-current={w.id === workspace?.id ? "true" : undefined}
+                >
+                  <WorkspaceAvatar
+                    workspace={w}
+                    className="workspace-initial"
+                    fallback="initial"
+                    ariaHidden
+                  />
+                  <span>{w.name}</span>
+                  {w.id === workspace?.id && (
+                    <small className="current-workspace">Current</small>
+                  )}
+                </Link>
+              ))}
+            </div>
+            <div className="menu-divider" />
+            {can("workspaces.create") && (
+              <button onClick={createWorkspace}>
+                <Icon name="plus" />
+                Create workspace
+              </button>
+            )}
+            <Link to="/workspaces">
+              <Icon name="layers" />
+              Manage workspaces
+            </Link>
+          </Popover>
+        )}
         <button
           type="button"
           className="icon-button command-trigger"
@@ -270,14 +322,10 @@ export function DashboardLayout() {
             </>
           ) : projectId ? (
             <>
-              {navLink(url, "All projects", "back")}
+              {navLink(url, "Back to workspace", "back", true)}
               <div className="sidebar-project">
                 {project ? (
                   <>
-                    <div className="sidebar-project-name">
-                      <ProjectIcon project={project} />
-                      <strong>{project.name}</strong>
-                    </div>
                     {project.sleeping && <Badge status="sleeping" />}
                     <Link
                       className="sidebar-source"
@@ -306,12 +354,7 @@ export function DashboardLayout() {
                     </Link>
                   </>
                 ) : (
-                  <div role="status" aria-label="Loading project name">
-                    <strong>
-                      <span className="project-skeleton-line">
-                        <Skeleton width="6rem" />
-                      </span>
-                    </strong>
+                  projectPending && (
                     <div
                       className="sidebar-source sidebar-source-placeholder"
                       aria-hidden="true"
@@ -319,7 +362,7 @@ export function DashboardLayout() {
                       <Icon name="branch" />
                       <Skeleton width="3.5rem" height="0.55rem" />
                     </div>
-                  </div>
+                  )
                 )}
               </div>
               {projectSections.map(([section, label, icon]) => (

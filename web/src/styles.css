@@ -15,23 +15,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.sidebar-project-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.sidebar-project-name .project-icon {
-  width: 18px;
-  height: 18px;
-}
-.sidebar-project-name .project-icon img,
-.sidebar-project-name .project-icon .icon {
-  width: 14px;
-  height: 14px;
-}
-.sidebar-collapsed .sidebar-project-name {
-  justify-content: center;
-}
 .project-icon-settings {
   margin-bottom: 16px;
 }
@@ -1282,12 +1265,72 @@
 .listen-picker-input {
   margin: 0;
 }
-.sidebar-bottom > a[aria-current="page"] {
+.sidebar-bottom > a[aria-current="location"] {
   color: var(--text);
+}
+.sidebar-bottom > a[aria-current="location"] > .icon {
+  color: var(--accent-ink);
+}
+.sidebar-system {
+  background: color-mix(in srgb, var(--terminal), var(--raised) 70%);
+}
+.sidebar-mode {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 5px 8px;
+}
+.sidebar-mode-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  color: var(--accent-ink);
   background: var(--accent-soft);
 }
-.sidebar-bottom > a[aria-current="page"] > .icon {
-  color: var(--accent-ink);
+.sidebar-mode-icon :is(.icon, img) {
+  width: 14px;
+  height: 14px;
+}
+.sidebar-mode-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.25;
+}
+.sidebar-mode-title {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.sidebar-mode-detail {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 761px) {
+  .sidebar-collapsed .sidebar-mode {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding-inline: 0;
+    text-align: center;
+  }
+  .sidebar-collapsed .sidebar-mode-title {
+    font-size: 9px;
+  }
+  .sidebar-collapsed
+    .sidebar-mode
+    :is(.sidebar-mode-detail, .sidebar-mode-long) {
+    display: none;
+  }
 }
 .project-search {
   display: flex;
