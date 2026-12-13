@@ -322,10 +322,12 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
 .sidebar { max-height: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; padding: 16px 10px 10px; }
 .sidebar-top, .sidebar-selector, .sidebar-bottom { flex-shrink: 0; }
 .sidebar-top { display: flex; justify-content: space-between; align-items: center; padding: 0 8px 14px; }
-.dashboard-brand { display: grid; align-items: center; min-height: 32px; color: var(--accent-ink); }
+.sidebar-top { --dashboard-brand-accent: var(--accent); }
+:root[data-theme="light"] .sidebar-top { --dashboard-brand-accent: color-mix(in srgb, var(--accent) 63%, black); }
+.dashboard-brand { display: grid; align-items: center; min-height: 32px; color: var(--dashboard-brand-accent); }
 .dashboard-brand::before { content: ""; width: 120px; height: 27px; background: currentColor; mask: url("/logo-currentcolor.svg") center / contain no-repeat; }
-.dashboard-brand-mark::before { width: 32px; height: 32px; mask-image: url("/mark-currentcolor.svg"); }
 .sidebar-fold { width: 24px; min-height: 24px; height: 24px; padding: 4px; border: 0; border-radius: 6px; flex-shrink: 0; }
+.sidebar:has(:focus-visible) .sidebar-fold { color: var(--text); }
 .sidebar-fold .icon { width: 16px; height: 16px; }
 .sidebar-selector { display: flex; align-items: center; width: 100%; gap: 9px; min-height: 34px; padding: 5px 10px; text-align: left; border: 0; border-radius: 7px; }
 .sidebar-selector > .icon { width: 15px; height: 15px; color: var(--muted); flex-shrink: 0; }
@@ -398,16 +400,25 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
 @media (min-width: 761px) {
   .dashboard.sidebar-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
   .sidebar-collapsed .sidebar { padding-left: 6px; padding-right: 6px; }
-  .sidebar-collapsed .sidebar-top { padding-left: 0; padding-right: 0; gap: 4px; }
+  .sidebar-collapsed #desktop-sidebar .sidebar-top { padding-inline: 0; justify-content: center; }
+  .sidebar-collapsed .sidebar-fold { position: relative; width: 32px; min-height: 32px; }
+  .sidebar-collapsed .sidebar-fold::before { content: ""; position: absolute; inset: 0; background: var(--dashboard-brand-accent); mask: url("/mark-currentcolor.svg") center / contain no-repeat; transition: opacity .15s; }
+  .sidebar-collapsed .sidebar-fold .icon { opacity: 0; transform: rotate(180deg); transition: opacity .15s; }
+  .sidebar-collapsed .sidebar-fold:focus-visible::before { opacity: 0; }
+  .sidebar-collapsed .sidebar-fold:focus-visible .icon { opacity: 1; }
   .sidebar-collapsed .selector-name, .sidebar-collapsed .sidebar-nav a > span, .sidebar-collapsed .sidebar-caption, .sidebar-collapsed .sidebar-project strong, .sidebar-collapsed .sidebar-selector > .icon:last-child { display: none; }
   .sidebar-collapsed .sidebar-selector, .sidebar-collapsed .sidebar-nav a { justify-content: center; gap: 0; }
   .sidebar-collapsed .sidebar-project { margin: 8px 0; padding: 0; }
   .sidebar-collapsed .sidebar-nav .sidebar-source { min-height: 32px; }
-  .sidebar-collapsed .sidebar-fold .icon { transform: rotate(180deg); }
   .sidebar-collapsed .workspace-selector .workspace-initial { display: grid; }
   .sidebar-collapsed .sidebar-nav a { min-height: 36px; }
   .sidebar-collapsed .sidebar-nav a:has(+ .sidebar-caption) { margin-bottom: 12px; }
   .sidebar-collapsed .mobile-project-name { display: block; font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+}
+@media (hover: hover) {
+  #desktop-sidebar:hover .sidebar-fold { color: var(--text); }
+  .sidebar-collapsed #desktop-sidebar:hover .sidebar-fold::before { opacity: 0; }
+  .sidebar-collapsed #desktop-sidebar:hover .sidebar-fold .icon { opacity: 1; }
 }
 @media (max-width: 1100px) {
   .workspace-layout { grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr); }
@@ -419,7 +430,6 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
   .dashboard.sidebar-layout { display: flex; }
   .dashboard-body { margin: 8px; }
   #desktop-sidebar { display: none; }
-  .sidebar-fold { display: none; }
   .mobile-only { display: inline-flex; }
   .sidebar-layout .icon-button { width: 44px; height: 44px; min-height: 44px; }
   .mobile-project-name { display: block; font-size: 9px; color: var(--muted); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -140,29 +140,26 @@ export function DashboardLayout() {
       aria-label={mobile ? "Mobile dashboard sidebar" : "Dashboard sidebar"}
     >
       <div className="sidebar-top">
-        <Link
-          to={url}
-          className={
-            collapsed && !mobile
-              ? "dashboard-brand dashboard-brand-mark"
-              : "dashboard-brand"
-          }
-          aria-label="Startship"
-        />
-        <button
-          className="icon-button sidebar-fold"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-expanded={!collapsed}
-          onClick={() => {
-            setCollapsed(!collapsed);
-            localStorage.setItem(
-              "startship-sidebar-collapsed",
-              String(!collapsed),
-            );
-          }}
-        >
-          <Icon name="sidebar" />
-        </button>
+        {(mobile || !collapsed) && (
+          <Link to={url} className="dashboard-brand" aria-label="Startship" />
+        )}
+        {!mobile && (
+          <button
+            type="button"
+            className="icon-button sidebar-fold"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            onClick={() => {
+              setCollapsed(!collapsed);
+              localStorage.setItem(
+                "startship-sidebar-collapsed",
+                String(!collapsed),
+              );
+            }}
+          >
+            <Icon name="sidebar" />
+          </button>
+        )}
         <button
           className="icon-button mobile-only"
           aria-label="Close navigation"

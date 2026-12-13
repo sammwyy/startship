@@ -4,6 +4,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { request } from "../services/api";
@@ -104,12 +105,29 @@ it("keeps the dashboard sidebar visible when outlet data suspends", async () => 
   ).toBeVisible();
   const brand = screen.getByRole("link", { name: "Startship" });
   expect(brand).toHaveClass("dashboard-brand");
-  expect(brand).not.toHaveClass("dashboard-brand-mark");
+  const fold = screen.getByRole("button", { name: "Collapse sidebar" });
   try {
+    const keyboard = userEvent.setup();
+    await keyboard.tab();
+    expect(brand).toHaveFocus();
+    await keyboard.tab();
+    expect(fold).toHaveFocus();
+    await keyboard.keyboard("{Enter}");
+    expect(screen.queryByRole("link", { name: "Startship" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    await keyboard.tab();
+    expect(fold).not.toHaveFocus();
+    await keyboard.tab({ shift: true });
+    expect(fold).toHaveFocus();
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    await keyboard.keyboard(" ");
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBe(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "Startship" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
-    expect(brand).toHaveClass("dashboard-brand-mark");
     fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
-    expect(brand).not.toHaveClass("dashboard-brand-mark");
+    expect(fold).toHaveAttribute("aria-expanded", "true");
   } finally {
     localStorage.removeItem("startship-sidebar-collapsed");
   }
