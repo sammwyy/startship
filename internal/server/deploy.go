@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/sammwyy/startship/internal/pipeline"
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"io"
 	"maps"
 	"net"
@@ -30,14 +31,6 @@ func (t *commandTail) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func redactRuntimeValues(s string, values map[string]string) string {
-	for _, value := range values {
-		if value != "" {
-			s = strings.ReplaceAll(s, value, "[REDACTED]")
-		}
-	}
-	return s
-}
 func command(dir string, out io.Writer, name string, args ...string) error {
 	return commandEnv(dir, out, nil, name, args...)
 }
@@ -156,8 +149,8 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 	if err != nil {
 		return err
 	}
-	logger := &logWriter{a: a, id: id, group: d.ReleaseID, secret: app.GitToken}
-	defer logger.flush()
+	logger := a.newDeploymentLog(id, d.ReleaseID, app.GitToken)
+	defer logger.Flush()
 	defer func() {
 		if e != nil {
 			a.store.Update(id, func(r *Record) { r.Status = "failed"; now := time.Now(); r.Finished = &now })
@@ -203,7 +196,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 		return err
 	}
 	app.BuildEnv = mergeGroupBuild(groups, app.BuildEnv)
-	logger.values = groups.Redactions()
+	logger.SetRedactions(groups.Redactions())
 	if e = a.status(id, "building"); e != nil {
 		return
 	}
@@ -496,9 +489,10 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 	if err != nil {
 		return err
 	}
-	if log, ok := logger.(*logWriter); ok {
-		log.values = groups.Redactions()
-		maps.Copy(log.values, values)
+	if log, ok := logger.(*deployment.LogWriter); ok {
+		redactions := groups.Redactions()
+		maps.Copy(redactions, values)
+		log.SetRedactions(redactions)
 	}
 	app.Env = declarativeRuntimeEnv(withGroupRuntime(app, groups))
 	maps.Copy(app.Env, values)

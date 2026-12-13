@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/sammwyy/startship/internal/detect"
 	"github.com/sammwyy/startship/internal/pipeline"
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 	"io"
 	"io/fs"
@@ -279,8 +280,8 @@ func (a *Server) buildProject(id string) {
 	defer a.releaseProjectLock(intent)
 	if intent.State == "running" {
 		if artifact, err := a.loadDeploymentArtifact(intent); err == nil {
-			logger := &logWriter{a: a, id: id}
-			defer logger.flush()
+			logger := a.newDeploymentLog(id, "", "")
+			defer logger.Flush()
 			a.runPostHooks(context.Background(), job, intent, artifact.Manifest.Outputs, logger)
 		}
 		return
@@ -304,8 +305,8 @@ func (a *Server) buildProject(id string) {
 	}
 	p := job
 	p.ID, p.Kind = job.ProjectID, "projects"
-	logger := &logWriter{a: a, id: id, secret: job.GitToken}
-	defer logger.flush()
+	logger := a.newDeploymentLog(id, "", job.GitToken)
+	defer logger.Flush()
 	var containers []Record
 	var revisions []string
 	var project Record
@@ -471,7 +472,7 @@ func (a *Server) buildProject(id string) {
 		containers = append(containers, c)
 		a.store.Update(id, func(r *Record) { r.ContainerReleases = append([]string(nil), revisions...) })
 		fmt.Fprintf(logger, "\n--- Container %s · %s · :%d ---\n", c.Name, c.BuildType, c.Port)
-		logger.flush()
+		logger.Flush()
 		if err = a.buildContainer(c, d.ID, checkout, commit, true); err != nil {
 			if errors.Is(err, errUnhealthy) {
 				code = "unhealthy"
@@ -520,8 +521,8 @@ func (a *Server) buildProject(id string) {
 		c := containers[i]
 		c.EnvironmentTarget, c.EnvironmentSecrets, c.EnvironmentBindings = job.EnvironmentTarget, job.EnvironmentSecrets, job.EnvironmentBindings
 		c.Pipeline, c.Port = d.Pipeline, d.Port
-		out := &logWriter{a: a, id: id, group: job.ID}
-		defer out.flush()
+		out := a.newDeploymentLog(id, job.ID, "")
+		defer out.Flush()
 		if d.StaticDir != "" {
 			err = a.activate(c, id)
 		} else {
@@ -545,7 +546,7 @@ func (a *Server) buildProject(id string) {
 		} else {
 			fmt.Fprintln(out, "Container healthy; ready for project activation")
 		}
-		out.flush()
+		out.Flush()
 	}
 	if err = a.store.Tx(func(tx *store.Tx) error {
 		return setProjectIntent(tx, id, []string{"starting"}, "activating", "")
@@ -790,7 +791,7 @@ func (a *Server) containerLogText(parent context.Context, c Record) (string, err
 		if secretErr != nil {
 			return "Logs are unavailable because a runtime secret cannot be redacted.", nil
 		}
-		text = redactRuntimeValues(text, secrets)
+		text = deployment.RedactRuntimeValues(text, secrets)
 	}
 	return boundRuntimeLogText(text), err
 }

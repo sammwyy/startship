@@ -42,8 +42,8 @@ func (a *Server) preferredDeploymentNode(intent store.Deployment) (string, error
 }
 
 func (a *Server) buildRemoteProject(job Record, intent store.Deployment, nodeID string) {
-	logger := &logWriter{a: a, id: job.ID, secret: job.GitToken}
-	defer logger.flush()
+	logger := a.newDeploymentLog(job.ID, "", job.GitToken)
+	defer logger.Flush()
 	if err := a.executeRemoteProject(job, intent, nodeID, logger); err != nil {
 		fmt.Fprintf(logger, "Agent deployment failed: %v\nPrevious deployment remains active.\n", err)
 		_ = a.failProjectIntent(job, "agent_deployment_failed")

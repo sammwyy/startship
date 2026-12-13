@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/compose"
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
@@ -73,11 +74,11 @@ func (a *Server) composeModelBytes(id string) ([]byte, error) {
 func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
-	out := &logWriter{a: a, id: job.ID, secret: job.GitToken}
-	defer out.flush()
+	out := a.newDeploymentLog(job.ID, "", job.GitToken)
+	defer out.Flush()
 	groups, err := a.deploymentGroupValues(job)
 	if err == nil {
-		out.values = groups.Redactions()
+		out.SetRedactions(groups.Redactions())
 	}
 	if err == nil {
 		err = a.executeComposeProject(ctx, job, intent, out)
@@ -149,8 +150,8 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 			values[name] = value
 		}
 	}
-	if log, ok := out.(*logWriter); ok {
-		maps.Copy(log.values, values)
+	if log, ok := out.(*deployment.LogWriter); ok {
+		log.AddRedactions(values)
 	}
 	data, err := a.composeModelBytes(artifact.ID)
 	if err != nil {

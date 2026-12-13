@@ -197,7 +197,7 @@ func TestLive(t *testing.T) {
 	if m := read(); m["type"] != "snapshot" {
 		t.Fatal(m)
 	}
-	logger := logWriter{a: a, id: release.ID, secret: "secret"}
+	logger := a.newDeploymentLog(release.ID, "", "secret")
 	if _, err = logger.Write([]byte("secret message")); err != nil {
 		t.Fatal(err)
 	}
@@ -389,12 +389,12 @@ func TestLiveLogOffsets(t *testing.T) {
 	}
 	c := &liveClient{events: make(chan liveEvent, 4), pending: map[string]liveEvent{}, cancel: func() { t.Error("overflow") }}
 	a.live.clients[c] = true
-	l := logWriter{a: a, id: "r", group: "group", secret: "token"}
+	l := a.newDeploymentLog("r", "group", "token")
 	for _, text := range []string{"token", "next"} {
 		if _, err := l.Write([]byte(text)); err != nil {
 			t.Fatal(err)
 		}
-		if err := l.flush(); err != nil {
+		if err := l.Flush(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -404,15 +404,18 @@ func TestLiveLogOffsets(t *testing.T) {
 			t.Fatalf("got %+v want %+v", got, want)
 		}
 	}
-	l.id = "missing"
+	l = a.newDeploymentLog("r", "missing", "token")
 	if _, err := l.Write([]byte("not saved")); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.flush(); err == nil {
+	if err := l.Flush(); err == nil {
 		t.Fatal("expected missing record error")
 	}
 	if len(c.events) != 0 {
 		t.Fatal("published failed append")
+	}
+	if r, err := a.store.Get("r"); err != nil || r.Log != "[REDACTED]next" {
+		t.Fatalf("failed group append changed the primary log: %q, %v", r.Log, err)
 	}
 }
 
