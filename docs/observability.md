@@ -12,6 +12,8 @@ Both export formats omit partial buckets, including the open bucket and buckets 
 
 Runtime log retention is off until a workspace enables it in **Workspace settings → Observability** and sets both a day limit and a byte limit. Existing Docker tails work independently. Retained logs are best-effort, scoped to the environment and deployment, and can be filtered in **Logs → Retained logs**. Very long output is truncated. Known credential values and common credential patterns are redacted, but user-authored stdout may still disclose sensitive data. Runtime logs from deployments with shared service credentials are not archived.
 
+In a project's **Logs** view, search the loaded lines by text or regular expression, filter by severity, or jump between errors. Expand a structured JSON line to inspect its fields or copy the JSON. **Follow** keeps the view on new output; downloads include the currently visible lines as plain text or JSONL. These controls work on loaded output, not the entire archive.
+
 System administrators can opt in to OTLP/HTTP JSON export from **System → Node → Observability**. Set a public HTTPS collector base URL, provide a bearer token, and allow specific workspace IDs or the local node. Startship appends `/v1/metrics` or `/v1/logs`, does not follow redirects, and does not send logs unless separately enabled. Tokens are encrypted at rest and never returned by the API. **Test collector** sends an empty metrics request, not customer telemetry. Export failures do not block operation; a full queue or failed delivery drops the batch.
 
 ## CLI and API

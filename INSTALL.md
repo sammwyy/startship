@@ -4,7 +4,7 @@ Use the **systemd installer** for a Linux server, **Docker Compose** to run the 
 
 ## Linux with systemd
 
-Use Linux amd64 or arm64 with systemd, Docker Engine and the Buildx plugin, Git, curl, and standard Linux account and archive utilities. Check that Docker is running, `docker buildx version` works, and ports 80, 443, and 9000 are free. Docker Engine must provide the `docker` group. Restrict inbound TCP 9000 to trusted clients before installing: the daemon starts immediately and the default dashboard listener binds on all interfaces.
+Use Linux amd64 or arm64 with systemd, Docker Engine and the Buildx plugin, Git, curl, and standard Linux account and archive utilities. Check that Docker is running, `docker buildx version` works, and ports 80, 443, and 9000 are free. Docker Engine must provide the `docker` group. The default dashboard listener binds to `127.0.0.1:9000`. If you choose a different listener, restrict access to trusted clients before installing.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sammwyy/startship/main/install.sh -o install.sh
@@ -39,7 +39,9 @@ Run `sh install.sh --help` for the full list. Values accept `--option VALUE` or 
 | `--acme-email EMAIL` | Account email for Let's Encrypt certificates. |
 | `--network-firewall` | Enable the optional [network firewall](docs/firewall.md#network-firewall-l4) (also `STARTSHIP_NETWORK_FIREWALL=1`). |
 | `--no-nixpacks` | Do not install Nixpacks. |
-| `--no-start` | Install the services without enabling or starting them. |
+| `--no-start` | Do not enable or start the systemd units. The installer still provisions and starts PostgreSQL. |
+| `--setup-mode solo\|team` | Run the [setup wizard](docs/configuration.md#setup-wizard) unattended on first install. |
+| `--no-setup` | Skip automatic interactive setup. |
 
 For example, to keep the dashboard local and leave ports 80 and 443 to another web server:
 
@@ -51,7 +53,7 @@ Settings options are validated, then written to `/etc/startship/config/startship
 
 ## Docker Compose
 
-Install Docker Engine with the Compose plugin and Git. The checkout builds the daemon image; no host Go or Node.js installation is needed. The provided Compose file mounts the host Docker socket and persists daemon state in the `startship-data` volume.
+Install Docker Engine with the Compose plugin and Git. The checkout builds the daemon image; no host Go or Node.js installation is needed. The Compose file mounts the host Docker socket and provisions PostgreSQL on a private network. It keeps daemon files in `startship-data`, PostgreSQL data in `startship-database`, and the generated database password in `startship-database-credentials`.
 
 ```sh
 git clone https://github.com/sammwyy/startship.git
@@ -60,7 +62,7 @@ docker compose up --build -d
 docker compose logs startship
 ```
 
-Before running on a remote host, change the dashboard mapping in [compose.yaml](compose.yaml) from `9000:9000` to `127.0.0.1:9000:9000` (or otherwise restrict access to port 9000). Keep the 80 and 443 mappings if Startship should serve public projects directly. Compose builds the daemon, not the CLI; use a separately built or installed CLI if needed.
+The dashboard mapping in [compose.yaml](compose.yaml) already binds to `127.0.0.1:9000` on the host. For remote access, use a private tunnel rather than publishing port 9000. Keep the 80 and 443 mappings if Startship should serve public projects directly. Compose builds the daemon, not the CLI; use a separately built or installed CLI if needed.
 
 System telemetry measures disk usage at `STARTSHIP_HOST_ROOT` (default `/` on a native install). The provided Compose file mounts the host root read-only at `/host` and measures that path. If using a custom container configuration, bind the filesystem to measure read-only and set `STARTSHIP_HOST_ROOT` to its container path; without a host mount, telemetry does not report the container root filesystem as host disk.
 
@@ -68,14 +70,21 @@ System telemetry measures disk usage at `STARTSHIP_HOST_ROOT` (default `/` on a 
 
 Install Go 1.26+, Node.js 22.12+ with npm, Make, Git, Docker Engine, and Buildx. The user running the daemon needs Docker access. Node.js is used to build the embedded dashboard, not to run the compiled binary.
 
+Unlike the installer and Compose, a native source build does not provision PostgreSQL. Create an empty database named `startship` owned by a PostgreSQL login role named `startship`. The example assumes PostgreSQL is reachable on loopback at port 5432. Save that role's password in a private file readable by the daemon user at `$HOME/.config/startship/database-password` (mode 0600).
+
 ```sh
 git clone https://github.com/sammwyy/startship.git
 cd startship
 make build
-STARTSHIP_DASHBOARD_ADDR=127.0.0.1:9000 STARTSHIP_HTTP_ADDR=127.0.0.1:8081 STARTSHIP_HTTPS_ADDR=127.0.0.1:8443 ./startshipd
+STARTSHIP_DATABASE_URL='postgres://startship@127.0.0.1:5432/startship?sslmode=disable' \
+STARTSHIP_DATABASE_PASSWORD_FILE="$HOME/.config/startship/database-password" \
+STARTSHIP_DASHBOARD_ADDR=127.0.0.1:9000 \
+STARTSHIP_HTTP_ADDR=127.0.0.1:8081 \
+STARTSHIP_HTTPS_ADDR=127.0.0.1:8443 \
+./startshipd
 ```
 
-The example keeps all three listeners local and avoids privileged ports. For this run, the application HTTP router is on port 8081. Native source builds do not install Nixpacks; see [Project pipelines](docs/pipelines.md#build-engines) if you plan to use it. For build and test commands, see [Development](docs/development.md).
+The example keeps all three listeners local and avoids privileged ports. For this run, the application HTTP router is on port 8081. The database example disables TLS only for a database on the same host; see [Database](docs/configuration.md#database) for the connection settings. Native source builds do not install Nixpacks; see [Project pipelines](docs/pipelines.md#build-engines) if you plan to use it. For build and test commands, see [Development](docs/development.md).
 
 ## Sign in and secure access
 
@@ -93,17 +102,17 @@ Both application router ports need to be available on the configured bind addres
 
 ## Upgrade
 
-**Pre-1.0 releases have no migration or compatibility guarantee.** A new release can break existing data or configuration. The daemon creates the current schema for a fresh database; it does not migrate older databases, and it may fail to start with one.
+**Startship v0.24.0 replaces SQLite with PostgreSQL.** It does not read or automatically migrate the old `startship.db` file. Back up that file before upgrading. On systemd, run the target release's installer to provision PostgreSQL; the CLI and dashboard updaters replace binaries but do not provision the database. Starting v0.24.0 against an empty PostgreSQL database starts a fresh instance, not a restored SQLite instance.
 
-Before changing versions, back up the daemon data directory, configuration, and any service or application volumes you need. A service backup alone does not cover the daemon database. If compatibility is uncertain, install fresh with an empty data directory or a new Compose data volume and configure the instance again. Keep the original data and configuration set aside.
+**Pre-1.0 releases have no migration or compatibility guarantee.** Before changing versions, back up the PostgreSQL database and its credentials, the daemon data directory and configuration, and any service or application volumes you need. A service backup alone does not cover the control plane. If compatibility is uncertain, use a separate empty database and data directory (or a fresh set of Compose volumes). Keep the original database, credentials, data, and configuration together for recovery. See [Operational recovery](docs/recovery.md).
 
 - **Systemd install:** Run `startship update check` to check versions and `sudo startship update` to verify and install the latest release. The updater restarts the daemon. To install a specific release, run `sudo startship update vX.Y.Z`, replacing `vX.Y.Z` with a tag from the [releases page](https://github.com/sammwyy/startship/releases).
 - **Dashboard or remote CLI:** A Platform Admin can use **Updates** or `startship update daemon` on a systemd install with the installer's updater running.
-- **Compose:** Build the desired revision with `docker compose up --build -d` after choosing which data volume and configuration to use.
-- **Source:** Build the desired revision with `make build`, then start the new daemon with the data directory and configuration you intend to use.
+- **Compose:** Build the desired revision with `docker compose up --build -d` after choosing which volume set and configuration to use.
+- **Source:** Build the desired revision with `make build`, then start the new daemon with the database, data directory, and configuration you intend to use.
 
 ## Uninstall
 
-For a systemd install, run `sudo sh install.sh --uninstall` using the installer script. It removes the Startship CLI, daemon, and systemd units, but preserves the data, `/etc/startship/startshipd.env`, `/etc/startship/config/startship.toml`, the service account, and the Nixpacks binary. It does not remove deployed workloads.
+For a systemd install, run `sudo sh install.sh --uninstall` using the installer script. It removes the Startship CLI, daemon, and systemd units, but leaves the `startship-postgres` container, its Docker volume and password file, the daemon data and configuration, the service account, and the Nixpacks binary. It does not remove deployed workloads.
 
-For Compose, run `docker compose down` from the checkout to stop and remove the daemon container while keeping its data volume. Do not add `--volumes` unless you intend to remove Compose-managed data. For a source build, stop the daemon and remove the binaries; keep the data directory if you want to reuse it.
+For Compose, run `docker compose down` from the checkout to stop and remove the stack's containers while keeping all three volumes. Do not add `--volumes` unless you intend to delete the daemon files, PostgreSQL data, and database credentials. For a source build, stop the daemon and remove the binaries; keep the database, credentials, and data directory if you want to reuse the installation.

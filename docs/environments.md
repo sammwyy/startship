@@ -38,6 +38,18 @@ Under `/api/projects/{project}/environments/{environment}`, use
 `GET /diff?target={environment}` or `POST /diff/sync?target={environment}`
 to compare or copy missing keys.
 
+## Edge routing rules
+
+Select an environment and open **Project → Domains → Routing Rules**. Rules apply live to that environment's connected domains; they do not create a route or require a redeployment. Editing requires permission to manage the environment.
+
+- **Redirects** send a 301, 302, 307, or 308 response. The target can be a path or an absolute HTTP(S) URL with a fixed host. Opt in to preserve the incoming query string.
+- **Rewrites** change the path sent to the app without changing the browser's URL or selecting another route. Use a target starting with `/`. The incoming query string is preserved.
+- **Response Headers** can set, append, or remove headers on the response from the selected app or static site.
+
+Rules match the original request path, not its query string. An exact match uses the whole path; a prefix matches a path and its subpaths. A wildcard contains one `*`, captured as `$1` for use in a redirect or rewrite target. The first matching redirect or rewrite wins in saved order. Header rules can accumulate, but are not applied to an edge redirect.
+
+Use **Rule Tester** to evaluate a path (optionally with a query string) against saved rules without contacting your app. It shows the rule result, not whether the request will pass access policies or receive a successful app response. See [routing commands](cli.md#edge-routing-rules) to list, test, or edit rules from a terminal.
+
 ## Deployment protection
 
 In **Project → Environment → Deployment protection**, choose the selected
