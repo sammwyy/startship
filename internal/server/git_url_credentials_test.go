@@ -185,9 +185,7 @@ func TestLegacyGitURLScrubbedAcrossViewOnlyAndReleaseSurfaces(t *testing.T) {
 	}
 
 	// New release snapshot created from a legacy project must scrub GitURL before persisting.
-	f.a.mu.Lock()
-	f.a.queues["project:"+f.project.ID] = make(chan string, 10)
-	f.a.mu.Unlock()
+	deploymentChannels(f.a)["project:"+f.project.ID] = make(chan string, 10)
 
 	deployRes := accountRequest(t, f.h, "POST", "projects/"+f.project.ID+"/deploy", "{}", f.alice, 202)
 	assertNoSecret("POST /projects/:id/deploy", deployRes.Body.String())

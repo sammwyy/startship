@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/sammwyy/startship/internal/config"
 	"github.com/sammwyy/startship/internal/firewall"
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
 	"log"
@@ -73,7 +74,7 @@ func Run(settings config.Daemon) {
 	if dashboardDomain == "" {
 		dashboardDomain = os.Getenv("STARTSHIP_DASHBOARD_DOMAIN")
 	}
-	a := &Server{store: s, data: data, queues: make(map[string]chan string), dashboardDomain: dashboardDomain}
+	a := &Server{store: s, data: data, deployments: &deployment.Queue{}, dashboardDomain: dashboardDomain}
 	a.routerOptions.TrustedProxies, e = firewall.ParseTrustedProxies(settings.TrustedProxies)
 	if e != nil {
 		log.Fatal(e)

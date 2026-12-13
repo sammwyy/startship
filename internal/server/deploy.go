@@ -97,7 +97,7 @@ func (a *Server) enqueueDeployment(app Record, d Record) (Record, error) {
 	if e := a.store.Save(d); e != nil {
 		return d, e
 	}
-	if a.queueDeployment(app.ID, d.ID, func(id string) { a.build(app.ID, id) }) {
+	if a.deployments.Enqueue(app.ID, d.ID, func(id string) { a.build(app.ID, id) }) {
 		return d, nil
 	}
 	a.store.Update(d.ID, func(r *Record) { r.Status = "failed"; r.Log = "deployment queue full" })

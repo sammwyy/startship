@@ -5,9 +5,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/sammwyy/startship/internal/server/accounts"
+	"github.com/sammwyy/startship/internal/server/httpx"
 )
 
-func forbidden(w http.ResponseWriter) { fail(w, 403, "you do not have permission to do that") }
+func forbidden(w http.ResponseWriter) { httpx.Forbidden(w) }
 
 // scopeTarget validates an assignment or override scope and returns its workspace and project.
 func (a *Server) scopeTarget(x *access, scope, id string) (string, string, bool) {
@@ -39,7 +42,10 @@ func (a *Server) accessAPI(w http.ResponseWriter, r *http.Request, p []string, u
 	case "roles":
 		a.rolesAPI(w, r, p, uid, x)
 	case "users":
-		a.usersAPI(w, r, p, uid, x)
+		admin := accountAdmin{server: a}
+		accounts.NewHandler(admin, admin).Serve(w, r, p[2:], accounts.Actor{
+			ID: uid, CanManage: x.platform("users.manage"), PlatformAdmin: x.admin,
+		})
 	case "assignments":
 		a.assignmentsAPI(w, r, p, uid, x)
 	case "overrides":
@@ -247,151 +253,6 @@ func (a *Server) rolesAPI(w http.ResponseWriter, r *http.Request, p []string, ui
 	}
 	a.audit(r.Context(), uid, action, next.Name, scopePlatform, "", detail)
 	reply(w, 200, a.roles()[next.ID])
-}
-
-func (a *Server) usersAPI(w http.ResponseWriter, r *http.Request, p []string, uid string, x *access) {
-	manage := x.platform("users.manage")
-	if r.Method == "GET" && len(p) == 2 {
-		type user struct {
-			ID                 string   `json:"id"`
-			Username           string   `json:"username"`
-			MustChangePassword bool     `json:"must_change_password,omitempty"`
-			PlatformRoles      []string `json:"platform_roles,omitempty"`
-		}
-		rows, err := a.store.DB.Query("SELECT id,username,must_change_password FROM users ORDER BY username COLLATE NOCASE")
-		if err != nil {
-			fail(w, 500, "users unavailable")
-			return
-		}
-		defer rows.Close()
-		out := []user{}
-		for rows.Next() {
-			var u user
-			if rows.Scan(&u.ID, &u.Username, &u.MustChangePassword) == nil {
-				if !manage {
-					u.MustChangePassword = false
-				}
-				out = append(out, u)
-			}
-		}
-		rows.Close()
-		if manage {
-			for i := range out {
-				for _, v := range a.assignments("a.user_id=? AND a.scope='platform'", out[i].ID) {
-					out[i].PlatformRoles = append(out[i].PlatformRoles, v.RoleID)
-				}
-			}
-		}
-		reply(w, 200, out)
-		return
-	}
-	if !manage {
-		forbidden(w)
-		return
-	}
-	if r.Method == "POST" && len(p) == 2 {
-		var v struct{ Username, Password string }
-		if decode(w, r, &v) != nil {
-			fail(w, 400, "invalid JSON")
-			return
-		}
-		if len(v.Password) > 72 {
-			fail(w, 400, "password must be between 8 and 72 bytes")
-			return
-		}
-		id, err := a.insertUser(v.Username, v.Password, true, false)
-		if err != nil {
-			status := 400
-			if strings.Contains(err.Error(), "UNIQUE") {
-				status, err = 409, errUsernameTaken
-			}
-			fail(w, status, err.Error())
-			return
-		}
-		a.audit(r.Context(), uid, "user.create", strings.TrimSpace(v.Username), scopePlatform, "", map[string]any{"user_id": id})
-		reply(w, 201, map[string]string{"id": id, "username": strings.TrimSpace(v.Username)})
-		return
-	}
-	if len(p) != 3 {
-		fail(w, 404, "not found")
-		return
-	}
-	target, name := p[2], a.username(p[2])
-	if name == "" {
-		fail(w, 404, "user not found")
-		return
-	}
-	targetAdmin := a.access(target).admin
-	if targetAdmin && !x.admin {
-		fail(w, 403, "only a Platform Admin can change another Platform Admin")
-		return
-	}
-	switch r.Method {
-	case "PATCH":
-		var v struct {
-			Username *string `json:"username"`
-			Password *string `json:"password"`
-		}
-		if decode(w, r, &v) != nil || (v.Username == nil && v.Password == nil) {
-			fail(w, 400, "provide a username or password")
-			return
-		}
-		changes := []string{}
-		if v.Username != nil {
-			next := strings.TrimSpace(*v.Username)
-			if len(next) < 1 || len(next) > 100 {
-				fail(w, 400, "username must be between 1 and 100 bytes")
-				return
-			}
-			if _, err := a.store.DB.Exec("UPDATE users SET username=? WHERE id=?", next, target); err != nil {
-				fail(w, 409, errUsernameTaken.Error())
-				return
-			}
-			changes = append(changes, "username")
-			name = next
-		}
-		if v.Password != nil {
-			if err := a.resetPassword(target, *v.Password); err != nil {
-				fail(w, 400, err.Error())
-				return
-			}
-			changes = append(changes, "password")
-		}
-		a.audit(r.Context(), uid, "user.update", name, scopePlatform, "", map[string]any{"user_id": target, "changed": changes})
-		reply(w, 200, map[string]string{"id": target, "username": name})
-	case "DELETE":
-		if target == uid {
-			fail(w, 409, "you cannot delete your own account")
-			return
-		}
-		a.store.Lock()
-		defer a.store.Unlock()
-		if targetAdmin && a.platformAdmins() <= 1 {
-			fail(w, 409, "the last Platform Admin cannot be deleted")
-			return
-		}
-		tx, err := a.store.DB.Begin()
-		if err != nil {
-			fail(w, 500, "delete failed")
-			return
-		}
-		defer tx.Rollback()
-		for _, q := range []string{"DELETE FROM sessions WHERE user_id=?", "DELETE FROM role_assignments WHERE user_id=?", "DELETE FROM permission_overrides WHERE subject_type='user' AND subject_id=?", "DELETE FROM users WHERE id=?"} {
-			if _, err = tx.Exec(q, target); err != nil {
-				fail(w, 500, "delete failed")
-				return
-			}
-		}
-		if tx.Commit() != nil {
-			fail(w, 500, "delete failed")
-			return
-		}
-		a.audit(r.Context(), uid, "user.delete", name, scopePlatform, "", map[string]any{"user_id": target})
-		a.publishAccount(target)
-		reply(w, 200, map[string]bool{"ok": true})
-	default:
-		fail(w, 405, "method not allowed")
-	}
 }
 
 func (a *Server) assignmentsAPI(w http.ResponseWriter, r *http.Request, p []string, uid string, x *access) {

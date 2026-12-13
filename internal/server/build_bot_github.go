@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/sammwyy/startship/internal/server/integrations/github"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -170,8 +171,8 @@ func (a *Server) publishBuildBotRelease(ctx context.Context, project, run Record
 		return errors.New("the tag no longer points to the built commit")
 	}
 	err = a.githubRequest(ctx, "GET", endpoint+"/tags/"+url.PathEscape(tag), token, nil, &release)
-	var response githubResponseError
-	if errors.As(err, &response) && response.status == http.StatusNotFound {
+	var response github.ResponseError
+	if errors.As(err, &response) && response.Status == http.StatusNotFound {
 		err = a.githubRequest(ctx, "POST", endpoint, token, map[string]string{"tag_name": tag, "name": tag, "target_commitish": run.Commit}, &release)
 	}
 	if err != nil {
@@ -231,7 +232,7 @@ func (a *Server) uploadBuildBotAsset(ctx context.Context, endpoint string, relea
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusCreated {
-		return githubResponseError{res.StatusCode}
+		return github.ResponseError{Status: res.StatusCode}
 	}
 	return nil
 }

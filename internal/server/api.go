@@ -19,6 +19,7 @@ import (
 	"github.com/sammwyy/startship/internal/recipes"
 	"github.com/sammwyy/startship/internal/router"
 	"github.com/sammwyy/startship/internal/routing"
+	"github.com/sammwyy/startship/internal/server/httpx"
 	"github.com/sammwyy/startship/internal/store"
 	"github.com/sammwyy/startship/registry"
 	"golang.org/x/crypto/bcrypt"
@@ -32,6 +33,10 @@ import (
 	"sync"
 	"time"
 )
+
+type deploymentScheduler interface {
+	Enqueue(key, id string, build func(string)) bool
+}
 
 type Server struct {
 	oom                  oomGuard
@@ -65,7 +70,7 @@ type Server struct {
 	store                *Store
 	data                 string
 	mu                   sync.Mutex
-	queues               map[string]chan string
+	deployments          deploymentScheduler
 	routerOnce           sync.Once
 	routerRefresh        sync.Mutex
 	router               *router.Router
@@ -138,15 +143,13 @@ func publicRecord(v Record) apiRecord {
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	httpx.Reply(w, status, v)
 }
 func fail(w http.ResponseWriter, status int, msg string) {
-	reply(w, status, map[string]string{"error": msg})
+	httpx.Fail(w, status, msg)
 }
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	return json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v)
+	return httpx.Decode(w, r, v)
 }
 func (a *Server) setTrustedProxies(proxies []netip.Prefix) {
 	a.proxyMu.Lock()
@@ -236,8 +239,6 @@ func (a *Server) secureRequest(r *http.Request) bool {
 func (a *Server) createUser(user, pass string) (string, error) {
 	return a.createUserPending(user, pass, false)
 }
-
-var errUsernameTaken = errors.New("username is already in use")
 
 func (a *Server) createUserPending(user, pass string, pending bool) (string, error) {
 	return a.insertUser(user, pass, pending, true)

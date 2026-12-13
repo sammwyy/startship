@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sammwyy/startship/internal/server/integrations/github"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -105,7 +106,7 @@ func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []str
 			return true
 		}
 		if in.PrivateKey != nil {
-			if _, err := githubPrivateKey(*in.PrivateKey); err != nil {
+			if _, err := github.ParsePrivateKey(*in.PrivateKey); err != nil {
 				fail(w, 400, err.Error())
 				return true
 			}

@@ -42,7 +42,7 @@ func TestDeploymentEndpoints(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.queues["app"] = make(chan string, 20)
+	deploymentChannels(a)["app"] = make(chan string, 20)
 	for _, test := range []struct {
 		name, path, body string
 		status           int
@@ -83,7 +83,7 @@ func TestDeploymentEndpoints(t *testing.T) {
 			if d.RedeployOf != test.source || d.NoCache != test.noCache || d.Status != "queued" {
 				t.Fatal(d)
 			}
-			if got := <-a.queues["app"]; got != d.ID {
+			if got := <-deploymentChannels(a)["app"]; got != d.ID {
 				t.Fatal("incorrect queued deployment", got)
 			}
 			if test.source != "" {
