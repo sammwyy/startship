@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useDashboard } from "../layouts/DashboardLayout";
@@ -179,10 +179,19 @@ function WorkspaceSettings({ id }: { id: string }) {
     available.find(({ id: section }) => section === search.get("section")) ??
     available[0];
   const [visited, setVisited] = useState<Section[]>([active.id]);
+  const navigation = useRef<HTMLElement>(null);
   useEffect(() => {
     setVisited((previous) =>
       previous.includes(active.id) ? previous : [...previous, active.id],
     );
+    const nav = navigation.current;
+    const selected = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !selected) return;
+    const bounds = nav.getBoundingClientRect();
+    const item = selected.getBoundingClientRect();
+    if (item.left < bounds.left) nav.scrollLeft += item.left - bounds.left;
+    else if (item.right > bounds.right)
+      nav.scrollLeft += item.right - bounds.right;
   }, [active.id]);
 
   function sectionLink(section: Section) {
@@ -201,6 +210,7 @@ function WorkspaceSettings({ id }: { id: string }) {
       />
       <div className="workspace-settings-layout">
         <nav
+          ref={navigation}
           className="workspace-settings-nav"
           aria-label="Workspace settings sections"
         >
