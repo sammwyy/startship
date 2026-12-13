@@ -86,7 +86,6 @@ const groups: SystemGroup[] = [
         label: "Policies",
         icon: "shield-check",
         description: "Platform-wide Git source and domain security policies.",
-        admin: true,
       },
     ],
   },

@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSession } from "../providers/SessionProvider";
 import { queries } from "../services/queries";
+import { SystemPoliciesView } from "../views/SystemPoliciesView";
 import { AuditView } from "../views/access/AuditView";
 import { UsersView } from "../views/access/UsersView";
 import { SystemLayout, SystemPage } from "./SystemLayout";
@@ -33,7 +35,7 @@ afterEach(() => {
 function renderSystem(path: string, permissions: string[] = []) {
   vi.mocked(useSession).mockReturnValue({
     ...useSessionDefaults,
-    user: { id: "member", username: "member" },
+    user: { id: "member", username: "member", platform_roles: [] },
     can: (permission) => permissions.includes(permission),
   });
   const client = new QueryClient({
@@ -49,6 +51,14 @@ function renderSystem(path: string, permissions: string[] = []) {
     self_update: false,
     update_available: false,
   });
+  client.setQueryData(queries.policies().queryKey, {
+    git_source: { allow_local: false, allow_private_network: false },
+    domains: {
+      require_dns_verification: true,
+      restrict_project_domains: true,
+      admin_bypass: false,
+    },
+  });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -57,6 +67,7 @@ function renderSystem(path: string, permissions: string[] = []) {
             <Route element={<SystemLayout />}>
               <Route path="/system/updates" element={null} />
               <Route path="/system/host-firewall" element={null} />
+              <Route path="/system/policies" element={<SystemPoliciesView />} />
               <Route
                 path="/system/appearance"
                 element={<SystemAppearanceView />}
@@ -106,7 +117,9 @@ it("uses one grouped sidebar and keeps appearance separate from platform setting
   expect(
     nav.queryByRole("link", { name: "Observability" }),
   ).not.toBeInTheDocument();
-  expect(nav.queryByText("Security")).not.toBeInTheDocument();
+  expect(
+    nav.queryByRole("link", { name: "Host firewall" }),
+  ).not.toBeInTheDocument();
   const main = within(screen.getByRole("main"));
   expect(main.queryByRole("navigation")).not.toBeInTheDocument();
   expect(
@@ -114,6 +127,24 @@ it("uses one grouped sidebar and keeps appearance separate from platform setting
   ).toBeVisible();
   expect(
     main.queryByRole("region", { name: "Router" }),
+  ).not.toBeInTheDocument();
+});
+
+it("lets a member without platform roles open and read Policies without editing", async () => {
+  const nav = renderSystem("/system/appearance");
+  await userEvent.click(nav.getByRole("link", { name: "Policies" }));
+
+  expect(
+    nav.getByRole("link", { name: "Policies", current: "page" }),
+  ).toBeVisible();
+  const main = within(screen.getByRole("main"));
+  expect(main.getByRole("heading", { name: "Policies" })).toBeVisible();
+  expect(main.getByRole("checkbox", { name: /Require DNS TXT/ })).toBeChecked();
+  const controls = main.getAllByRole("checkbox");
+  expect(controls).toHaveLength(5);
+  controls.forEach((control) => expect(control).toBeDisabled());
+  expect(
+    main.queryByRole("button", { name: "Save policies" }),
   ).not.toBeInTheDocument();
 });
 
