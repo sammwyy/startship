@@ -79,6 +79,39 @@ func TestPipelineCandidateDefaults(t *testing.T) {
 	}
 }
 
+func TestProjectFrameworkInferenceRequiresAutomaticPipeline(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "next.config.mjs"), []byte(`export default { output: 'export' };`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	custom := pipeline.Pipeline{Build: pipeline.Build{Image: "node:22-alpine"}, Deploy: pipeline.Deploy{Command: "node server.js", Port: 3333}}
+	for _, tc := range []struct {
+		buildType string
+		saved     *pipeline.Pipeline
+		static    bool
+	}{
+		{"", nil, true},
+		{"auto", nil, true},
+		{"nextjs", nil, false},
+		{"nextjs", &custom, false},
+		{"custom", &custom, false},
+	} {
+		t.Run(tc.buildType, func(t *testing.T) {
+			got, err := projectCandidates(dir, Record{BuildType: tc.buildType, Pipeline: tc.saved})
+			if err != nil || len(got) != 1 {
+				t.Fatal(got, err)
+			}
+			p := got[0].Pipeline
+			if p.Deploy.Static != tc.static || (tc.static && (got[0].Template != "nextjs" || p.Deploy.Artifact != "out")) {
+				t.Fatal(p)
+			}
+			if tc.saved != nil && (p.Deploy.Command != custom.Deploy.Command || p.Deploy.Port != custom.Deploy.Port) {
+				t.Fatal("saved runtime overwritten", p)
+			}
+		})
+	}
+}
+
 func commitProjectFixture(t *testing.T, repo string) {
 	t.Helper()
 	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-m", "fixture"}} {

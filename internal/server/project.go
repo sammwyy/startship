@@ -73,7 +73,11 @@ func declarativeCandidate(dir, root, kind string, p Record, external []pipeline.
 	if kind == originalKind && p.BuildType != "" && p.BuildType != "auto" && p.Pipeline != nil {
 		resolved = *p.Pipeline
 	} else {
-		resolved, err = pipeline.Resolve(kind, dir)
+		if (p.BuildType == "" || p.BuildType == "auto") && !externalEngine(p.Pipeline) && !pipeline.HasDeclarativeBuild(external, native) {
+			resolved, err = pipeline.ResolveAutomatic(kind, dir)
+		} else {
+			resolved, err = pipeline.Resolve(kind, dir)
+		}
 		if err != nil && !pipeline.HasDeclarativeBuild(external, native) {
 			return pipelineCandidate{}, err
 		}

@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +20,8 @@ func additionalTemplates() []Template {
 		{"phoenix", "Phoenix", "Compile and serve an Elixir Phoenix application", "phoenixframework", "Backend", "elixir:1.18-otp-27-slim", "mix phx.server", []string{"apt-get update && apt-get install -y --no-install-recommends git build-essential && rm -rf /var/lib/apt/lists/*", "mix local.hex --force && mix local.rebar --force", "mix deps.get && mix compile"}},
 		{"deno", "Deno", "Run a Deno application with its configured start task", "deno", "Backend", "denoland/deno:debian-2.6.8", "deno task start", nil},
 		{"angular", "Angular", "Build Angular and serve the generated browser files", "angular", "Frontend", "node:22-alpine", "", []string{"npm ci", "npm run build -- --output-path=out", angularBrowserOutput}},
+		{"gatsby", "Gatsby", "Build Gatsby and serve the generated static site", "gatsby", "Frontend", "node:22-alpine", "", []string{"npm ci", "npm run build"}},
+		{"docusaurus", "Docusaurus", "Build Docusaurus and serve the generated static site", "docusaurus", "Frontend", "node:22-alpine", "", []string{"npm ci", "npm run build"}},
 		{"remix", "Remix / React Router", "Build a React Router or Remix server application", "reactrouter", "Frontend", "node:22-alpine", "npm run start", []string{"npm ci", "npm run build"}},
 		{"nestjs", "NestJS", "Build and run a NestJS Node.js API", "nestjs", "Backend", "node:22-alpine", "node dist/main.js", []string{"npm ci", "npm run build"}},
 		{"hugo", "Hugo", "Generate a Hugo site and serve its static output", "hugo", "Frontend", "ghcr.io/gohugoio/hugo:v0.153.0", "", []string{"hugo --minify"}},
@@ -39,6 +40,12 @@ func additionalTemplates() []Template {
 		case "angular":
 			p.Deploy.Static = true
 			p.Deploy.Artifact = "out"
+		case "gatsby":
+			p.Deploy.Static = true
+			p.Deploy.Artifact = "public"
+		case "docusaurus":
+			p.Deploy.Static = true
+			p.Deploy.Artifact = "build"
 		case "hugo":
 			p.Deploy.Static = true
 			p.Deploy.Artifact = "public"
@@ -52,15 +59,13 @@ func detectAdditional(dir string) string {
 	if exists(dir, "deno.json") || exists(dir, "deno.jsonc") {
 		return "deno"
 	}
-	b, _ := os.ReadFile(filepath.Join(dir, "package.json"))
-	var pkg struct{ Dependencies, DevDependencies map[string]json.RawMessage }
-	_ = json.Unmarshal(b, &pkg)
+	pkg := readFrameworkPackage(dir)
 	for _, pair := range [][2]string{{"@nestjs/core", "nestjs"}, {"@react-router/dev", "remix"}, {"@remix-run/react", "remix"}, {"@angular/core", "angular"}} {
-		if pkg.Dependencies[pair[0]] != nil || pkg.DevDependencies[pair[0]] != nil {
+		if pkg.has(pair[0]) {
 			return pair[1]
 		}
 	}
-	b, _ = os.ReadFile(filepath.Join(dir, "composer.json"))
+	b, _ := os.ReadFile(filepath.Join(dir, "composer.json"))
 	if exists(dir, "artisan") || strings.Contains(string(b), "laravel/framework") {
 		return "laravel"
 	}
@@ -87,7 +92,7 @@ func detectAdditional(dir string) string {
 	if strings.Contains(string(b), ":phoenix") {
 		return "phoenix"
 	}
-	for _, file := range []string{"hugo.toml", "hugo.yaml", "hugo.json"} {
+	for _, file := range hugoConfigs {
 		if exists(dir, file) {
 			return "hugo"
 		}
