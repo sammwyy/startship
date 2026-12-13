@@ -203,7 +203,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 		return err
 	}
 	app.BuildEnv = mergeGroupBuild(groups, app.BuildEnv)
-	logger.values = groups.redactions()
+	logger.values = groups.Redactions()
 	if e = a.status(id, "building"); e != nil {
 		return
 	}
@@ -497,7 +497,7 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 		return err
 	}
 	if log, ok := logger.(*logWriter); ok {
-		log.values = groups.redactions()
+		log.values = groups.Redactions()
 		maps.Copy(log.values, values)
 	}
 	app.Env = declarativeRuntimeEnv(withGroupRuntime(app, groups))

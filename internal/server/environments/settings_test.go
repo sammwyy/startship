@@ -27,7 +27,7 @@ func TestPatchValidatesAndNormalizesSettings(t *testing.T) {
 }
 
 func TestReadMasksMaintenanceToken(t *testing.T) {
-	e := store.Environment{Limits: `{"memory_mb":128}`, Maintenance: `{"bypass_token":"fixture","bypass_cidrs":["127.0.0.1/32"]}`}
+	e := store.Environment{Limits: `{"memory_mb":128}`, Config: `{"maintenance":{"bypass_token":"fixture","bypass_cidrs":["127.0.0.1/32"]}}`}
 	view := Read(e, true, false)
 	if view.Limits.MemoryMB != 128 || !view.TrafficView || view.Maintenance.BypassToken != "" ||
 		!view.Maintenance.BypassTokenConfigured || !slices.Equal(view.Maintenance.BypassCIDRs, []string{"127.0.0.1/32"}) {

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -77,8 +78,6 @@ func snapshotEnvironmentSecrets(tx *store.Tx, id string) (map[string]string, err
 	return out, rows.Err()
 }
 
-func environmentSecretAAD(env, name, id string) []byte { return []byte(env + ":" + name + ":" + id) }
-
 func (a *Server) runtimeEnvironmentSecrets(job Record) (map[string]string, error) {
 	values, err := a.ownEnvironmentSecrets(job)
 	if err != nil {
@@ -88,7 +87,7 @@ func (a *Server) runtimeEnvironmentSecrets(job Record) (map[string]string, error
 	if err != nil {
 		return nil, err
 	}
-	for key, value := range groups.redactions() {
+	for key, value := range groups.Redactions() {
 		values[key] = value
 	}
 	return values, nil
@@ -113,7 +112,7 @@ func (a *Server) ownEnvironmentSecrets(job Record) (map[string]string, error) {
 		if err != nil || len(sealed) < box.NonceSize() {
 			return nil, fmt.Errorf("environment secret %s is unavailable or revoked", name)
 		}
-		value, err := box.Open(nil, sealed[:box.NonceSize()], sealed[box.NonceSize():], environmentSecretAAD(job.EnvironmentTarget, name, id))
+		value, err := box.Open(nil, sealed[:box.NonceSize()], sealed[box.NonceSize():], []byte(environments.SecretAAD(job.EnvironmentTarget, name, id)))
 		if err != nil {
 			return nil, fmt.Errorf("environment secret %s could not be decrypted", name)
 		}
@@ -157,7 +156,7 @@ func (a *Server) environmentSecretsAPI(w http.ResponseWriter, r *http.Request, x
 		id = randomID()
 		nonce := make([]byte, box.NonceSize())
 		_, _ = rand.Read(nonce)
-		sealed = box.Seal(nonce, nonce, []byte(body.Value), environmentSecretAAD(path[0], name, id))
+		sealed = box.Seal(nonce, nonce, []byte(body.Value), []byte(environments.SecretAAD(path[0], name, id)))
 	}
 	versions := []secretVersion{}
 	err := a.store.Tx(func(tx *store.Tx) error {

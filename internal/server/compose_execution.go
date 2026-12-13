@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/compose"
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -50,7 +51,7 @@ func (a *Server) saveEncryptedComposeModel(path, id string, model compose.Model)
 	if err != nil {
 		return "", err
 	}
-	sealed := append([]byte(encryptedComposePrefix), groupSeal(box, "env-compose:"+id, data.Bytes())...)
+	sealed := append([]byte(encryptedComposePrefix), environments.SealValue(box, "env-compose:"+id, data.Bytes())...)
 	if err := os.WriteFile(path, sealed, 0600); err != nil {
 		return "", err
 	}
@@ -66,7 +67,7 @@ func (a *Server) composeModelBytes(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return groupOpen(box, "env-compose:"+id, data[len(encryptedComposePrefix):])
+	return environments.OpenValue(box, "env-compose:"+id, data[len(encryptedComposePrefix):])
 }
 
 func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
@@ -76,7 +77,7 @@ func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 	defer out.flush()
 	groups, err := a.deploymentGroupValues(job)
 	if err == nil {
-		out.values = groups.redactions()
+		out.values = groups.Redactions()
 	}
 	if err == nil {
 		err = a.executeComposeProject(ctx, job, intent, out)

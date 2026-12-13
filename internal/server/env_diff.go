@@ -5,38 +5,19 @@ import (
 	"database/sql"
 	"maps"
 	"net/http"
-	"slices"
 
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
-type envGroupVariableView struct {
-	Name       string `json:"name"`
-	Scope      string `json:"scope"`
-	GroupID    string `json:"group_id,omitempty"`
-	Group      string `json:"group,omitempty"`
-	Overridden bool   `json:"overridden"`
-}
-
 type environmentGroupView struct {
-	Available []envGroup             `json:"available"`
-	Linked    []envGroup             `json:"linked"`
-	Variables []envGroupVariableView `json:"variables"`
-	CanLink   bool                   `json:"can_link"`
+	Available []envGroup                       `json:"available"`
+	Linked    []envGroup                       `json:"linked"`
+	Variables []environments.GroupVariableView `json:"variables"`
+	CanLink   bool                             `json:"can_link"`
 }
 
-type environmentVar struct {
-	Value  string `json:"value"`
-	Secret bool   `json:"secret"`
-}
-
-type environmentDiffRow struct {
-	Name   string          `json:"name"`
-	Scope  string          `json:"scope"`
-	Left   *environmentVar `json:"left"`
-	Right  *environmentVar `json:"right"`
-	Status string          `json:"status"`
-}
+type environmentDiffRow = environments.DiffRow
 
 func groupEnvironment(tx *store.Tx, x *access, project Record, id string) (store.Environment, error) {
 	env, err := tx.GetEnvironment(project.ID, id)
@@ -84,7 +65,7 @@ func (a *Server) environmentEnvGroupsAPI(w http.ResponseWriter, r *http.Request,
 		forbidden(w)
 		return
 	}
-	view := environmentGroupView{Available: []envGroup{}, Variables: []envGroupVariableView{}, CanLink: canLink}
+	view := environmentGroupView{Available: []envGroup{}, Variables: []environments.GroupVariableView{}, CanLink: canLink}
 	err := a.store.Tx(func(tx *store.Tx) error {
 		env, err := groupEnvironment(tx, x, project, path[0])
 		if err != nil {
@@ -131,16 +112,7 @@ func (a *Server) environmentEnvGroupsAPI(w http.ResponseWriter, r *http.Request,
 		if err != nil {
 			return err
 		}
-		effective := resolveGroupInputs(inputs, explicit["build"], explicit["runtime"], secrets)
-		for _, v := range inputs {
-			for _, scope := range []string{"build", "runtime"} {
-				if v.scope != "" && v.scope != scope {
-					continue
-				}
-				winner, ok := effective[scope][v.name]
-				view.Variables = append(view.Variables, envGroupVariableView{v.name, scope, v.groupID, v.groupName, !ok || winner.groupID != v.groupID})
-			}
-		}
+		view.Variables = environments.ReadGroupVariables(inputs, explicit, secrets)
 		return nil
 	})
 	if envGroupResult(w, err) {
@@ -151,7 +123,7 @@ func (a *Server) environmentEnvGroupsAPI(w http.ResponseWriter, r *http.Request,
 	}
 }
 
-func (a *Server) effectiveDiffValues(tx *store.Tx, project Record, env store.Environment) (map[string]map[string]environmentVar, error) {
+func (a *Server) effectiveDiffValues(tx *store.Tx, project Record, env store.Environment) (map[string]map[string]environments.Value, error) {
 	explicit, err := scopedExplicitValues(tx, project, env)
 	if err != nil {
 		return nil, err
@@ -171,72 +143,11 @@ func (a *Server) effectiveDiffValues(tx *store.Tx, project Record, env store.Env
 			return nil, err
 		}
 	}
-	out := map[string]map[string]environmentVar{"build": {}, "runtime": {}}
-	for scope, vars := range explicit {
-		for name, value := range vars {
-			out[scope][name] = environmentVar{Value: value}
-		}
-	}
-	for scope, vars := range resolveGroupInputs(inputs, explicit["build"], explicit["runtime"], secrets) {
-		for name, v := range vars {
-			plain, err := groupOpen(box, v.aad(env.ID), v.ciphertext)
-			if err != nil {
-				return nil, err
-			}
-			out[scope][name] = environmentVar{Value: string(plain), Secret: true}
-		}
-	}
-	for name, id := range secrets {
+	return environments.EffectiveValues(explicit, secrets, inputs, env.ID, box, func(id string) ([]byte, error) {
 		var sealed []byte
-		if err := tx.QueryRow("SELECT ciphertext FROM environment_secret_versions WHERE id=?", id).Scan(&sealed); err != nil {
-			return nil, err
-		}
-		plain, err := groupOpen(box, string(environmentSecretAAD(env.ID, name, id)), sealed)
-		if err != nil {
-			return nil, err
-		}
-		out["runtime"][name] = environmentVar{Value: string(plain), Secret: true}
-	}
-	return out, nil
-}
-
-func maskDiffSide(v environmentVar, ok, secret bool) *environmentVar {
-	if !ok {
-		return nil
-	}
-	if secret {
-		v.Value, v.Secret = "", true
-	}
-	return &v
-}
-
-func compareEnvironmentValues(left, right map[string]map[string]environmentVar) []environmentDiffRow {
-	out := []environmentDiffRow{}
-	for _, scope := range []string{"build", "runtime"} {
-		keys := map[string]bool{}
-		for k := range left[scope] {
-			keys[k] = true
-		}
-		for k := range right[scope] {
-			keys[k] = true
-		}
-		for _, name := range slices.Sorted(maps.Keys(keys)) {
-			l, lok := left[scope][name]
-			r, rok := right[scope][name]
-			status := "different"
-			switch {
-			case !lok:
-				status = "missing_left"
-			case !rok:
-				status = "missing_right"
-			case l.Value == r.Value:
-				continue
-			}
-			secret := l.Secret || r.Secret
-			out = append(out, environmentDiffRow{name, scope, maskDiffSide(l, lok, secret), maskDiffSide(r, rok, secret), status})
-		}
-	}
-	return out
+		err := tx.QueryRow("SELECT ciphertext FROM environment_secret_versions WHERE id=?", id).Scan(&sealed)
+		return sealed, err
+	})
 }
 
 func (a *Server) environmentDiffAPI(w http.ResponseWriter, r *http.Request, x *access, project Record, path []string) {
@@ -274,7 +185,7 @@ func (a *Server) environmentDiffAPI(w http.ResponseWriter, r *http.Request, x *a
 		if err != nil {
 			return err
 		}
-		diff = compareEnvironmentValues(l, r)
+		diff = environments.CompareValues(l, r)
 		if !syncMissing {
 			return nil
 		}
@@ -288,7 +199,7 @@ func (a *Server) environmentDiffAPI(w http.ResponseWriter, r *http.Request, x *a
 				}
 			}
 		}
-		diff = compareEnvironmentValues(l, r)
+		diff = environments.CompareValues(l, r)
 		return nil
 	})
 	if envGroupResult(w, err) {
@@ -300,7 +211,7 @@ func (a *Server) environmentDiffAPI(w http.ResponseWriter, r *http.Request, x *a
 	}
 }
 
-func (a *Server) copyMissingEnvironmentVars(tx *store.Tx, x *access, project Record, left, right store.Environment, source, target map[string]map[string]environmentVar, canCopySecrets bool) error {
+func (a *Server) copyMissingEnvironmentVars(tx *store.Tx, x *access, project Record, left, right store.Environment, source, target map[string]map[string]environments.Value, canCopySecrets bool) error {
 	inputs, err := tx.EnvironmentInputs(right.ID)
 	if err != nil {
 		return err
@@ -328,7 +239,7 @@ func (a *Server) copyMissingEnvironmentVars(tx *store.Tx, x *access, project Rec
 					return err
 				}
 			}
-			sealed := groupSeal(box, (groupInput{scope: scope, name: name}).aad(right.ID), []byte(v.Value))
+			sealed := environments.SealValue(box, (environments.GroupInput{Scope: scope, Name: name}).AAD(right.ID), []byte(v.Value))
 			if _, err := tx.Exec("INSERT INTO environment_copied_env_values(environment_id,scope,name,ciphertext) VALUES(?,?,?,?)", right.ID, scope, name, sealed); err != nil {
 				return err
 			}
