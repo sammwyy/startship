@@ -5,11 +5,90 @@ import { BlueprintButton } from "../../components/BlueprintDialog";
 import { ResourceTransfer } from "../../components/ResourceTransfer";
 import { ScopedActivityTabs } from "../../components/ScopedActivityTabs";
 import { ProjectSettingsForm } from "../../components/ProjectSettingsForm";
+import { Popover } from "../../components/Popover";
 import { Badge } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
 import { request } from "../../services/api";
+import type { DomainRoute } from "../../services/types";
+
+function connectedDomainLinks(routes: DomainRoute[]) {
+  return routes.flatMap((route) => {
+    if (!route.url || !/^https?:\/\//.test(route.url)) return [];
+    const pathPrefix =
+      route.path_prefix && route.path_prefix !== "/" ? route.path_prefix : "";
+    return [
+      {
+        id: route.id,
+        href: route.url,
+        host: route.host,
+        pathPrefix,
+        https: route.url.startsWith("https://"),
+      },
+    ];
+  });
+}
+
+function OpenAppAction({
+  projectId,
+  routes,
+}: {
+  projectId: string;
+  routes: DomainRoute[];
+}) {
+  const links = connectedDomainLinks(routes);
+  if (!links.length) return null;
+  if (links.length === 1) {
+    const [single] = links;
+    return (
+      <a
+        className="button primary overview-open-app"
+        href={single.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={single.href}
+      >
+        Open app
+        <Icon name="arrow" />
+      </a>
+    );
+  }
+  return (
+    <Popover
+      id={`project-domains-${projectId}`}
+      label="Open app"
+      className="primary overview-open-app"
+      menuClassName="overview-domains-menu"
+      trigger={
+        <>
+          Open app
+          <Icon name="chevron" />
+        </>
+      }
+    >
+      <div className="menu-caption">Connected domains</div>
+      {links.map((item) => (
+        <a
+          key={item.id}
+          className="overview-domain-link"
+          href={item.href}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <Icon name={item.https ? "lock" : "globe"} />
+          <span className="overview-domain-address">
+            {item.host}
+            {item.pathPrefix && (
+              <span className="muted">{item.pathPrefix}</span>
+            )}
+          </span>
+          <Icon name="arrow" />
+        </a>
+      ))}
+    </Popover>
+  );
+}
 
 export function OverviewView() {
   const { project, releases, containers, routes, previews } = useProject();
@@ -23,6 +102,7 @@ export function OverviewView() {
         title={project.name}
         actions={
           <>
+            <OpenAppAction projectId={project.id} routes={routes} />
             {can("project.settings", project) && (
               <BlueprintButton
                 kind="projects"
