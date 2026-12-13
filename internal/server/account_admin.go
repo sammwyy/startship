@@ -2,9 +2,9 @@ package server
 
 import (
 	"context"
-	"strings"
 
 	"github.com/sammwyy/startship/internal/server/accounts"
+	"github.com/sammwyy/startship/internal/store"
 )
 
 type accountAdmin struct{ server *Server }
@@ -39,7 +39,7 @@ func (d accountAdmin) ListUsers(includeAdminDetails bool) ([]accounts.User, erro
 
 func (d accountAdmin) CreateUser(username, password string) (string, error) {
 	id, err := d.server.insertUser(username, password, true, false)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+	if err != nil && store.IsUniqueViolation(err) {
 		return id, accounts.ErrUsernameTaken
 	}
 	return id, err

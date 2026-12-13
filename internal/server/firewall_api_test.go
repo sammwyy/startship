@@ -242,7 +242,7 @@ func TestFirewallAPIValidationAndPermissions(t *testing.T) {
 }
 
 func TestFirewallPersistenceAndSocket(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "firewall.db")
+	path := testDatabase(t)
 	s, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -420,7 +420,7 @@ func TestFirewallStorageFailures(t *testing.T) {
 	base := "workspaces/" + f.workspace.ID + "/firewall"
 	accountRequest(t, f.h, "GET", base, "", f.alice, 200)
 	// Audit failure must roll back the policy/list mutation with it.
-	if _, err := f.a.store.DB.Exec(`CREATE TRIGGER fail_firewall_audit BEFORE INSERT ON audit_log WHEN NEW.action LIKE 'firewall.%' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END;`); err != nil {
+	if _, err := f.a.store.DB.Exec(failAuditTrigger("firewall.%")); err != nil {
 		t.Fatal(err)
 	}
 	for _, request := range []struct{ method, path, body string }{{"PUT", "", `{"mode":"enforce","managed":{},"rules":[]}`}, {"POST", "/lists", `{"id":"failed","name":"Failed","kind":"block"}`}} {
@@ -433,7 +433,7 @@ func TestFirewallStorageFailures(t *testing.T) {
 	if err := f.a.store.DB.QueryRow("SELECT count(*) FROM firewall_lists WHERE workspace_id=? AND id='failed'", f.workspace.ID).Scan(&count); err != nil || count != 0 {
 		t.Fatal("list committed without audit", count, err)
 	}
-	if _, err := f.a.store.DB.Exec("DROP TRIGGER fail_firewall_audit"); err != nil {
+	if _, err := f.a.store.DB.Exec("DROP TRIGGER fail_audit ON audit_log"); err != nil {
 		t.Fatal(err)
 	}
 	accountRequest(t, f.h, "GET", base, "", f.alice, 200)

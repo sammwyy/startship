@@ -9,6 +9,8 @@ Startship loads settings at startup. For listener addresses (`dashboard_listen`,
 | `https_listen` | `STARTSHIP_HTTPS_ADDR` | `:443` |
 | `router_disabled` | `STARTSHIP_ROUTER_DISABLED` | `false` |
 | `data_dir` | `STARTSHIP_DATA` | `./_data`; the systemd installer uses `/var/lib/startship` |
+| `database_url` | `STARTSHIP_DATABASE_URL` | Required; the installer and Compose file point it at their PostgreSQL container |
+| `database_password_file` | `STARTSHIP_DATABASE_PASSWORD_FILE` | Unset; the password is then read from `database_url` |
 | `dashboard_domain` | `STARTSHIP_DASHBOARD_DOMAIN` | Unset; dashboard not served on the application router |
 | `acme_email` | `STARTSHIP_ACME_EMAIL` | Unset |
 | `acme_directory` | `STARTSHIP_ACME_DIRECTORY` | Let's Encrypt production |
@@ -16,6 +18,15 @@ Startship loads settings at startup. For listener addresses (`dashboard_listen`,
 | `trusted_proxies` | `STARTSHIP_TRUSTED_PROXIES` | None |
 | `geoip_database` | `STARTSHIP_GEOIP_DB` | Unset |
 | `network_firewall` | `STARTSHIP_NETWORK_FIREWALL` | Off; see [Firewall and WAF](firewall.md#network-firewall-l4) before enabling |
+
+## Database
+
+Startship stores platform state in PostgreSQL. On startup the daemon waits up to two minutes for the database, creates the schema in an empty database, and seeds the local node. It refuses a database created for another schema version. `database_url` accepts a `postgres://` URL or a key/value connection string; keep the password in `database_password_file` (an absolute path, trailing newline ignored) rather than in the URL. The daemon removes both variables from its environment, so builds and deployments do not inherit them.
+
+- **Installer:** runs the `startship-postgres` container with `--network none`, so it has no network interface. The daemon connects through the Unix socket in `<data_dir>/postgres-socket`, which only root and the `startship` user can reach. The generated password is in `/etc/startship/database/password` (root:startship, mode 0640), and data lives in the `startship-postgres` Docker volume. Reinstalling keeps the container, password, and data.
+- **Compose:** a one-shot `postgres-credentials` service generates the password into the `startship-database-credentials` volume. The `postgres` service is attached only to the internal `startship-database` network and publishes no ports.
+
+Earlier releases used a SQLite file, `startship.db`, in the data directory. Startship no longer reads it and does not migrate it automatically.
 
 Run `startshipd --help` for the corresponding flags. Listeners accept `host:port`, `[IPv6]:port`, `:port` for all interfaces, or a name such as `eth0:9000` to bind the interface's current addresses. Environment variables accept comma-separated entries and listener flags can be repeated.
 
@@ -56,7 +67,7 @@ The router listens on both HTTP and HTTPS. To serve TLS, the request's hostname 
 - **Application domains:** Add the hostname to the workspace and point its DNS at Startship. Under workspace **Certificates**, request a Let's Encrypt certificate or upload your own. Set an ACME account email before requesting certificates, and make sure public port 80 reaches Startship for HTTP-01 validation. HTTP-01 cannot issue wildcard certificates. In a project's **Domains**, choose a matching certificate or let the router select one, and enable HTTPS redirection if you want it.
 - **Dashboard hostname:** Set `STARTSHIP_DASHBOARD_DOMAIN` and `STARTSHIP_ACME_EMAIL`, point the hostname at the server, and allow public TCP 80 and 443. These settings enable the automatic certificate flow and expose the panel through the application router. Keep raw dashboard port 9000 private.
 
-Store the daemon's data directory and any copies of it securely: it contains the SQLite database, including private certificate material. Keep copies of service and application volumes separately; service backups go to the workspace's backup destinations.
+Store the PostgreSQL database, its password file, the daemon's data directory, and any copies of them securely: the database holds platform state, including private certificate material. Keep copies of service and application volumes separately; service backups go to the workspace's backup destinations.
 
 ## Other environment settings
 

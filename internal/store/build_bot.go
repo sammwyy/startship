@@ -42,7 +42,7 @@ type BuildBotResult struct {
 
 func (s *Store) BuildBotRecords(kind, parent string) ([]Record, error) {
 	rows, err := s.DB.Query(`SELECT kind,owner,parent,json_remove(body,'$.log') FROM records
-		WHERE kind=? AND parent=? AND kind IN ('build_bots','build_bot_runs') ORDER BY rowid DESC`, kind, parent)
+		WHERE kind=? AND parent=? AND kind IN ('build_bots','build_bot_runs') ORDER BY seq DESC`, kind, parent)
 	if err != nil {
 		return nil, err
 	}

@@ -167,7 +167,7 @@ func (a *Server) roleList() []Role {
 		r.Builtin, r.Members, r.Permissions = true, counts[r.ID], slices.Clone(r.Permissions)
 		out = append(out, r)
 	}
-	rows, err := a.store.DB.Query("SELECT id,name,color,icon,permissions,created FROM roles ORDER BY created,rowid")
+	rows, err := a.store.DB.Query("SELECT id,name,color,icon,permissions,created FROM roles ORDER BY created,seq")
 	if err != nil {
 		return out
 	}
@@ -205,7 +205,7 @@ func validPermissions(keys []string) error {
 }
 
 func (a *Server) assignments(where string, args ...any) []assignment {
-	rows, err := a.store.DB.Query("SELECT a.id,a.user_id,coalesce(u.username,''),a.role_id,a.scope,a.scope_id,a.created,a.created_by FROM role_assignments a LEFT JOIN users u ON u.id=a.user_id WHERE "+where+" ORDER BY a.created,a.rowid", args...)
+	rows, err := a.store.DB.Query("SELECT a.id,a.user_id,coalesce(u.username,''),a.role_id,a.scope,a.scope_id,a.created,a.created_by FROM role_assignments a LEFT JOIN users u ON u.id=a.user_id WHERE "+where+" ORDER BY a.created,a.seq", args...)
 	out := []assignment{}
 	if err != nil {
 		return out
@@ -504,7 +504,7 @@ func (x *access) grantable(perms []string, scope, workspaceID, projectID string)
 
 func (a *Server) grant(tx *sql.Tx, uid, role, scope, scopeID, by string) (string, error) {
 	id := randomID()
-	_, err := tx.Exec("INSERT OR IGNORE INTO role_assignments VALUES(?,?,?,?,?,?,?)", id, uid, role, scope, scopeID, nowStamp(), by)
+	_, err := tx.Exec("INSERT INTO role_assignments VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING", id, uid, role, scope, scopeID, nowStamp(), by)
 	return id, err
 }
 

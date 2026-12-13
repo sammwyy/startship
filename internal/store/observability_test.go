@@ -9,8 +9,8 @@ import (
 )
 
 func TestMetricRollupsDurableBoundedAndDeduplicated(t *testing.T) {
-	path := t.TempDir() + "/metrics.db"
-	s, err := Open(path)
+	path := testDSN(t)
+	s, err := Open(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestMetricRollupsDurableBoundedAndDeduplicated(t *testing.T) {
 	if err := s.DB.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = Open(path)
+	s, err = Open(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}

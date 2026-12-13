@@ -3,14 +3,13 @@ package server
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestStartupRestoreAfterDockerOutage(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "startship.db")
+	path := testDatabase(t)
 	before, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)

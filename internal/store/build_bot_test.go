@@ -1,13 +1,10 @@
 package store
 
-import (
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
 func TestBuildBotSchemaOnExistingDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "startship.db")
-	s, err := Open(path)
+	path := testDSN(t)
+	s, err := Open(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,13 +18,13 @@ func TestBuildBotSchemaOnExistingDatabase(t *testing.T) {
 	if err := s.DB.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = Open(path)
+	s, err = Open(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.DB.Close()
 	var index string
-	if err := s.DB.QueryRow("SELECT name FROM sqlite_schema WHERE name='build_bot_parent'").Scan(&index); err != nil {
+	if err := s.DB.QueryRow("SELECT indexname FROM pg_indexes WHERE indexname='build_bot_parent'").Scan(&index); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Get(ws.ID)

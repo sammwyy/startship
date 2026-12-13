@@ -246,7 +246,7 @@ func (tx *Tx) getMetricSeries(key seriesKey, stamp int64) (int64, error) {
 	var id int64
 	err := tx.QueryRow(`INSERT INTO metric_series(scope_kind,scope_id,workspace_id,metric,labels_key,labels,last_at)
 		VALUES(?,?,NULLIF(?,''),?,?,?,?) ON CONFLICT(scope_kind,scope_id,metric,labels_key)
-		DO UPDATE SET last_at=MAX(last_at,excluded.last_at) RETURNING id`,
+		DO UPDATE SET last_at=GREATEST(metric_series.last_at,excluded.last_at) RETURNING id`,
 		key.Kind, key.ID, key.Workspace, key.metric, key.label, labels, stamp).Scan(&id)
 	return id, err
 }
@@ -275,13 +275,13 @@ func (tx *Tx) writeMetricBucket(id int64, key bucketKey, a metrics.Aggregate, st
 	}
 	completeBefore := metrics.Align(stamp-allowedMetricSkew, key.resolution)
 	if _, err := tx.Exec(`INSERT INTO metric_rollups VALUES(?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(series_id,resolution_s,start_at) DO UPDATE SET n=n+excluded.n,sum=sum+excluded.sum,
-		min=MIN(min,excluded.min),max=MAX(max,excluded.max),histogram=excluded.histogram,partial=excluded.partial`,
+		ON CONFLICT(series_id,resolution_s,start_at) DO UPDATE SET n=metric_rollups.n+excluded.n,sum=metric_rollups.sum+excluded.sum,
+		min=LEAST(metric_rollups.min,excluded.min),max=GREATEST(metric_rollups.max,excluded.max),histogram=excluded.histogram,partial=excluded.partial`,
 		id, key.resolution, key.at, a.N, a.Sum, a.Min, a.Max, histogram, key.at >= completeBefore); err != nil {
 		return err
 	}
 	_, err := tx.Exec(`INSERT INTO metric_rollup_progress VALUES(?,?,?) ON CONFLICT(series_id,resolution_s)
-		DO UPDATE SET complete_before=MAX(complete_before,excluded.complete_before)`, id, key.resolution, completeBefore)
+		DO UPDATE SET complete_before=GREATEST(metric_rollup_progress.complete_before,excluded.complete_before)`, id, key.resolution, completeBefore)
 	return err
 }
 
@@ -320,7 +320,7 @@ func (tx *Tx) Metrics(scope metrics.Scope, q MetricRange, now int64) ([]MetricPo
 	}
 	rows, err := tx.Query(`SELECT r.start_at,s.metric,s.labels,r.n,r.sum,r.min,r.max,r.histogram
 		FROM metric_series s JOIN metric_rollups r ON r.series_id=s.id
-		WHERE s.scope_kind=? AND s.scope_id=? AND s.workspace_id IS NULLIF(?,'') AND r.resolution_s=?
+		WHERE s.scope_kind=? AND s.scope_id=? AND s.workspace_id IS NOT DISTINCT FROM NULLIF(?,'') AND r.resolution_s=?
 		AND r.start_at>=? AND r.start_at<? AND (?='' OR s.metric=?)
 		ORDER BY r.start_at,s.metric,s.labels_key LIMIT 15000`,
 		scope.Kind, scope.ID, scope.Workspace, q.Step, max(q.From, metrics.Align(now-int64(days)*86400, q.Step)+int64(q.Step)), end, q.Series, q.Series)
@@ -361,7 +361,7 @@ func (s *Store) Prune(now time.Time) error {
 				JOIN metric_series s ON s.id=r.series_id
 				LEFT JOIN observability_policies w ON w.scope_kind='workspace' AND w.scope_id=s.workspace_id
 				LEFT JOIN observability_policies p ON p.scope_kind='platform' AND p.scope_id=''
-				WHERE r.resolution_s=? AND r.start_at<=?-MIN(COALESCE(json_extract(w.settings,?),?),COALESCE(json_extract(p.settings,?),?))*86400
+				WHERE r.resolution_s=? AND r.start_at<=?-LEAST(COALESCE(json_extract(w.settings,?)::numeric,?),COALESCE(json_extract(p.settings,?)::numeric,?))*86400
 				ORDER BY r.start_at LIMIT 2048)`, step, stamp, key, defaultDays, key, defaultDays); err != nil {
 				return err
 			}

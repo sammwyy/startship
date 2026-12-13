@@ -292,12 +292,4 @@ func TestWorkspaceTransferMovesProjectSourceAndServiceBindings(t *testing.T) {
 		bindingWorkspace != in.Destination || sourceWorkspace(f.project.ID) != in.Destination {
 		t.Fatalf("moved binding workspace %q, error %v", bindingWorkspace, err)
 	}
-	rows, err := f.a.store.DB.Query("PRAGMA foreign_key_check")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	if rows.Next() {
-		t.Fatal("move left foreign key violations")
-	}
 }

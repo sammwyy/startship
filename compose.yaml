@@ -8,6 +8,8 @@ services:
       STARTSHIP_DATA: /data
       STARTSHIP_HOST_ROOT: /host
       STARTSHIP_DASHBOARD_ADDR: ":9000"
+      STARTSHIP_DATABASE_URL: postgres://startship@postgres:5432/startship?sslmode=disable
+      STARTSHIP_DATABASE_PASSWORD_FILE: /run/startship-database/password
       # HTTPS (optional): uncomment both, point the domain's DNS at this server
       # and open ports 80/443. The dashboard is then served at https://<domain>.
       # STARTSHIP_ACME_EMAIL: you@example.com
@@ -25,10 +27,51 @@ services:
       - startship-data:/data
       - /var/run/docker.sock:/var/run/docker.sock
       - /:/host:ro
+      - startship-database-credentials:/run/startship-database:ro
     networks:
       - startship
+      - startship-database
+    depends_on:
+      postgres:
+        condition: service_healthy
+  # PostgreSQL is only reachable from Startship on an internal network and
+  # publishes no ports. Its password is generated once and kept in a volume.
+  postgres-credentials:
+    image: postgres:17-alpine
+    restart: "no"
+    network_mode: none
+    entrypoint: ["sh", "-c", "umask 077; f=/credentials/password; [ -s $$f ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > $$f"]
+    volumes:
+      - startship-database-credentials:/credentials
+  postgres:
+    image: postgres:17-alpine
+    container_name: startship-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: startship
+      POSTGRES_DB: startship
+      POSTGRES_PASSWORD_FILE: /credentials/password
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+    volumes:
+      - startship-database:/var/lib/postgresql/data
+      - startship-database-credentials:/credentials:ro
+    networks:
+      - startship-database
+    depends_on:
+      postgres-credentials:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "startship", "-d", "startship"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 networks:
   startship:
     name: startship
+  startship-database:
+    name: startship-database
+    internal: true
 volumes:
   startship-data:
+  startship-database:
+  startship-database-credentials:

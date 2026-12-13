@@ -194,7 +194,7 @@ func (a *Server) recordUptimeSince(project string, since int64, at time.Time, la
 		result, err = tx.Exec("UPDATE uptime_incidents SET ended=? WHERE project_id=? AND ended IS NULL", ts, project)
 	} else if previousFailed {
 		event = uptimeDown
-		result, err = tx.Exec("INSERT OR IGNORE INTO uptime_incidents(project_id,started,cause) VALUES(?,?,?)", project, previousAt, previousCause)
+		result, err = tx.Exec("INSERT INTO uptime_incidents(project_id,started,cause) VALUES(?,?,?) ON CONFLICT DO NOTHING", project, previousAt, previousCause)
 	}
 	if err != nil {
 		return "", err
@@ -217,7 +217,7 @@ func (a *Server) recordUptimeSince(project string, since int64, at time.Time, la
 func closeUptimeIncident(tx interface {
 	Exec(string, ...any) (sql.Result, error)
 }, project string, at int64) error {
-	_, err := tx.Exec("UPDATE uptime_incidents SET ended=max(started,?) WHERE project_id=? AND ended IS NULL", at, project)
+	_, err := tx.Exec("UPDATE uptime_incidents SET ended=GREATEST(started,?) WHERE project_id=? AND ended IS NULL", at, project)
 	return err
 }
 
@@ -244,7 +244,7 @@ func (a *Server) fillUptime(out *uptimeSummary, p Record, now, first time.Time, 
 	cutoff := now.Add(-uptimeRetention).UnixMilli()
 	w24, w7, w30 := now.Add(-uptimeDay).UnixMilli(), now.Add(-7*uptimeDay).UnixMilli(), now.Add(-30*uptimeDay).UnixMilli()
 	rows, err := a.store.DB.Query(`SELECT at/?,count(*),sum(ok),
-		sum(at>=?),sum((at>=?)*ok),sum(at>=?),sum((at>=?)*ok),sum(at>=?),sum((at>=?)*ok)
+		sum((at>=?)::int),sum((at>=?)::int*ok),sum((at>=?)::int),sum((at>=?)::int*ok),sum((at>=?)::int),sum((at>=?)::int*ok)
 		FROM uptime_checks WHERE project_id=? AND at>=? AND at<=? GROUP BY 1`,
 		uptimeDay.Milliseconds(), w24, w24, w7, w7, w30, w30, p.ID, max(cutoff, min(first.UnixMilli(), w30)), now.UnixMilli())
 	if err != nil {

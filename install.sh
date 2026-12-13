@@ -83,8 +83,9 @@ if [ "$uninstall" = 1 ]; then
     if [ -d /run/systemd/system ]; then systemctl --quiet disable --now startship-update.path startshipd.service || true; fi
     rm -f /etc/systemd/system/startshipd.service /etc/systemd/system/startship-update.path /etc/systemd/system/startship-update.service /usr/local/bin/startship /usr/local/bin/startshipd
     if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
-    detail 'Binaries and systemd units removed.' 'Data, configuration, and the startship user were kept.'
+    detail 'Binaries and systemd units removed.' 'Data, configuration, the database container, and the startship user were kept.'
     detail "Configuration: $config" "Environment:   $env_file"
+    detail 'Remove the database and its data: docker rm -f startship-postgres && docker volume rm startship-postgres'
     exit 0
 fi
 installed_data=''
@@ -188,6 +189,46 @@ if [ ! -f "$env_file" ]; then
     printf 'STARTSHIP_DATA=%s\n' "$data" > "$env_file"
     chmod 0600 "$env_file"
 fi
+# PostgreSQL runs in a container without networking and is reached only
+# through a Unix socket inside the data directory. The password is generated
+# once and readable by root and the startship group.
+db_container=startship-postgres db_image=postgres:17-alpine
+db_credentials=/etc/startship/database db_socket="$data/postgres-socket"
+detail 'Provisioning the PostgreSQL database container...'
+install -d -o root -g startship -m 0750 "$db_credentials"
+if [ ! -s "$db_credentials/password" ]; then
+    (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$db_credentials/password.new")
+    chgrp startship "$db_credentials/password.new"
+    chmod 0640 "$db_credentials/password.new"
+    mv -f "$db_credentials/password.new" "$db_credentials/password"
+fi
+install -d -m 0755 "$db_socket"
+if ! docker container inspect "$db_container" >/dev/null 2>&1; then
+    docker run --detach --name "$db_container" --restart unless-stopped --network none \
+        --env POSTGRES_USER=startship --env POSTGRES_DB=startship \
+        --env POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \
+        --env 'POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256' \
+        --volume startship-postgres:/var/lib/postgresql/data \
+        --volume "$db_credentials/password:/run/secrets/postgres-password:ro" \
+        --volume "$db_socket:/var/run/postgresql" \
+        "$db_image" -c listen_addresses= >/dev/null || die 'could not start the PostgreSQL container'
+else
+    docker start "$db_container" >/dev/null || die 'could not start the PostgreSQL container'
+fi
+ready=0
+for _ in $(seq 60); do
+    if docker exec "$db_container" pg_isready -q >/dev/null 2>&1; then ready=1; break; fi
+    sleep 1
+done
+[ "$ready" = 1 ] || die "PostgreSQL did not become ready; see docker logs $db_container"
+for setting in "STARTSHIP_DATABASE_URL=postgres:///startship?host=$db_socket&user=startship" "STARTSHIP_DATABASE_PASSWORD_FILE=$db_credentials/password"; do
+    sed -i "/^${setting%%=*}=/d" "$env_file"
+    printf '%s\n' "$setting" >> "$env_file"
+done
+if [ -f "$data/startship.db" ]; then
+    detail "The SQLite database $data/startship.db is no longer used; Startship now stores its state in PostgreSQL." \
+        'Move existing data with the standalone SQLite-to-PostgreSQL migration script before signing in.'
+fi
 first_install=0
 if [ ! -f "$config" ]; then
     first_install=1
@@ -230,7 +271,7 @@ else
     status='Services were not started because systemd is not running.'
 fi
 section 'Startship installed'
-detail "$dashboard_summary" "Data:          $data" "Configuration: $config" "Environment:   $env_file"
+detail "$dashboard_summary" "Data:          $data" "Database:      PostgreSQL container $db_container (no network access)" "Configuration: $config" "Environment:   $env_file"
 if [ -n "$status" ]; then
     section 'Start the services'
     detail "$status" 'Run when systemd is available:' '  sudo systemctl enable --now startshipd.service startship-update.path'

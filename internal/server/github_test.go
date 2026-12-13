@@ -106,7 +106,7 @@ func configureGitHubApp(t *testing.T, f rbacFixture) {
 		t.Fatal("registration response leaked a secret:", w.Body.String())
 	}
 	var stored string
-	f.a.store.DB.QueryRow("SELECT group_concat(ciphertext,'') FROM secret_versions").Scan(&stored)
+	f.a.store.DB.QueryRow("SELECT string_agg(convert_from(ciphertext,'SQL_ASCII'),'') FROM secret_versions").Scan(&stored)
 	if strings.Contains(stored, "fixture-") {
 		t.Fatal("secrets are stored in plaintext")
 	}
@@ -262,7 +262,7 @@ func TestWorkspaceGitHubIntegrationLifecycle(t *testing.T) {
 		t.Fatal("repository rename was not applied", p.GitHub.Repository)
 	}
 	var states string
-	f.a.store.DB.QueryRow("SELECT group_concat(state) FROM github_deliveries").Scan(&states)
+	f.a.store.DB.QueryRow("SELECT string_agg(state,',' ORDER BY received_at,delivery_id) FROM github_deliveries").Scan(&states)
 	if states != "processed,processed" {
 		t.Fatal(states)
 	}
@@ -299,7 +299,7 @@ func TestGitHubSourceRequiresSameWorkspaceIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.store.DB.Exec("INSERT INTO secret_versions(id,purpose,key_id,nonce,ciphertext,created_at) VALUES('k','x','x',x'00',x'00',0)")
+	a.store.DB.Exec("INSERT INTO secret_versions(id,purpose,key_id,nonce,ciphertext,created_at) VALUES('k','x','x','\\x00','\\x00',0)")
 	a.store.DB.Exec("INSERT INTO github_app_registration VALUES(1,1,'c','s','k','k',NULL,0)")
 	if _, err := a.store.DB.Exec("INSERT INTO github_integrations(id,workspace_id,registration_id,installation_id,account_id,account_login,account_type,status,connected_at,connected_actor) VALUES('i','ws-b',1,5,1,'o','User','active',0,'x')"); err != nil {
 		t.Fatal(err)

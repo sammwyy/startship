@@ -152,7 +152,7 @@ func TestBackupDestinationsValidateAndRedact(t *testing.T) {
 		t.Fatalf("credentials leaked or config not normalized: %s", list)
 	}
 	var sealed string
-	f.a.store.DB.QueryRow("SELECT hex(ciphertext) FROM secret_versions WHERE purpose=?", backupCredentialPurpose).Scan(&sealed)
+	f.a.store.DB.QueryRow("SELECT encode(ciphertext,'hex') FROM secret_versions WHERE purpose=?", backupCredentialPurpose).Scan(&sealed)
 	if sealed == "" || strings.Contains(sealed, "very-secret") {
 		t.Fatal("credentials not sealed")
 	}

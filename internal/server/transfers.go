@@ -708,7 +708,7 @@ func (a *Server) writeTransfer(ctx context.Context, uid string, records []transf
 	defer tx.Rollback()
 	// Moving a project cascades its environments to the destination before their
 	// service bindings follow, so check foreign keys once the whole move is written.
-	if _, err := tx.Exec("PRAGMA defer_foreign_keys=ON"); err != nil {
+	if _, err := tx.Exec("SET CONSTRAINTS ALL DEFERRED"); err != nil {
 		return err
 	}
 	for _, route := range removedRoutes {

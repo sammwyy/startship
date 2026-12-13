@@ -15,14 +15,9 @@ import (
 
 	"github.com/sammwyy/startship/internal/backup"
 	"github.com/sammwyy/startship/internal/store"
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
-func isUniqueViolation(err error) bool {
-	var e *sqlite.Error
-	return errors.As(err, &e) && (e.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE || e.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY)
-}
+func isUniqueViolation(err error) bool { return store.IsUniqueViolation(err) }
 
 const backupCredentialPurpose = "backup_destination.s3"
 

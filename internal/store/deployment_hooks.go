@@ -94,7 +94,7 @@ func (tx *Tx) HookRuns(deployment string, latest bool) ([]HookRun, error) {
 		query += " AND attempt=(SELECT max(attempt) FROM deployment_hook_runs WHERE deployment_id=r.deployment_id AND logical_key=r.logical_key)"
 	}
 	rows, err := tx.Query(query+` ORDER BY CASE json_extract(spec,'$.phase') WHEN 'pre_deploy' THEN 1 WHEN 'release' THEN 2 ELSE 3 END,
-		json_extract(spec,'$.ordinal'),attempt`, deployment)
+		json_extract(spec,'$.ordinal')::numeric,attempt`, deployment)
 	if err != nil {
 		return nil, err
 	}

@@ -38,7 +38,7 @@ func checkServiceNode(tx *store.Tx, node store.Node, workspace string, allowDrai
 	}
 	var capable bool
 	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM node_inventory i WHERE i.node_id=? AND i.node_generation=?
-		AND i.observed_at>=? AND i.services=1 AND json_extract(?,'$.docker')=1)`,
+		AND i.observed_at>=? AND i.services=1 AND json_extract(?,'$.docker')='1')`,
 		node.ID, node.Generation, cutoff, string(node.Capabilities)).Scan(&capable); err != nil {
 		return err
 	}

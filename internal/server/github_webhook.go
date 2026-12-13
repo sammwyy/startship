@@ -286,7 +286,7 @@ func (a *Server) githubAppWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	a.store.DB.Exec("DELETE FROM github_deliveries WHERE state IN ('processed','failed') AND received_at<?", now.Add(-7*24*time.Hour).Unix())
-	result, err := a.store.DB.Exec("INSERT OR IGNORE INTO github_deliveries(delivery_id,installation_id,repository_id,event,payload,received_at,state) VALUES(?,?,?,?,?,?,'queued')", delivery, event.Installation.ID, repo, kind, string(payload), now.Unix())
+	result, err := a.store.DB.Exec("INSERT INTO github_deliveries(delivery_id,installation_id,repository_id,event,payload,received_at,state) VALUES(?,?,?,?,?,?,'queued') ON CONFLICT DO NOTHING", delivery, event.Installation.ID, repo, kind, string(payload), now.Unix())
 	if err != nil {
 		fail(w, 500, "could not record GitHub delivery")
 		return

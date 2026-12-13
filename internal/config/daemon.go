@@ -27,6 +27,8 @@ type Daemon struct {
 	HTTPListen               []string `toml:"http_listen"`
 	HTTPSListen              []string `toml:"https_listen"`
 	DataDir                  string   `toml:"data_dir"`
+	DatabaseURL              string   `toml:"database_url"`
+	DatabasePasswordFile     string   `toml:"database_password_file"`
 	DashboardDomain          string   `toml:"dashboard_domain"`
 	ACMEEmail                string   `toml:"acme_email"`
 	ACMEDirectory            string   `toml:"acme_directory"`
@@ -41,7 +43,8 @@ type Daemon struct {
 
 var environment = map[string]string{
 	"dashboard_listen": "STARTSHIP_DASHBOARD_ADDR", "http_listen": "STARTSHIP_HTTP_ADDR", "https_listen": "STARTSHIP_HTTPS_ADDR",
-	"data_dir": "STARTSHIP_DATA", "dashboard_domain": "STARTSHIP_DASHBOARD_DOMAIN", "acme_email": "STARTSHIP_ACME_EMAIL",
+	"data_dir": "STARTSHIP_DATA", "database_url": "STARTSHIP_DATABASE_URL", "database_password_file": "STARTSHIP_DATABASE_PASSWORD_FILE",
+	"dashboard_domain": "STARTSHIP_DASHBOARD_DOMAIN", "acme_email": "STARTSHIP_ACME_EMAIL",
 	"acme_directory": "STARTSHIP_ACME_DIRECTORY", "socket_path": "STARTSHIP_SOCKET",
 	"trusted_proxies": "STARTSHIP_TRUSTED_PROXIES", "geoip_database": "STARTSHIP_GEOIP_DB",
 	"network_firewall": "STARTSHIP_NETWORK_FIREWALL", "router_disabled": "STARTSHIP_ROUTER_DISABLED",
@@ -52,7 +55,7 @@ func (d *Daemon) bools() map[string]*bool {
 }
 
 func (d *Daemon) strings() map[string]*string {
-	return map[string]*string{"data_dir": &d.DataDir, "dashboard_domain": &d.DashboardDomain, "acme_email": &d.ACMEEmail, "acme_directory": &d.ACMEDirectory, "socket_path": &d.SocketPath, "geoip_database": &d.GeoIPDatabase}
+	return map[string]*string{"data_dir": &d.DataDir, "database_url": &d.DatabaseURL, "database_password_file": &d.DatabasePasswordFile, "dashboard_domain": &d.DashboardDomain, "acme_email": &d.ACMEEmail, "acme_directory": &d.ACMEDirectory, "socket_path": &d.SocketPath, "geoip_database": &d.GeoIPDatabase}
 }
 func (d *Daemon) lists() map[string]*[]string {
 	return map[string]*[]string{"dashboard_listen": &d.DashboardListen, "http_listen": &d.HTTPListen, "https_listen": &d.HTTPSListen, "trusted_proxies": &d.TrustedProxies}
@@ -210,6 +213,9 @@ func (d *Daemon) Validate() error {
 	if strings.TrimSpace(d.DataDir) == "" {
 		return fmt.Errorf("data_dir cannot be empty")
 	}
+	if d.DatabasePasswordFile != "" && !filepath.IsAbs(d.DatabasePasswordFile) {
+		return fmt.Errorf("database_password_file must be an absolute path")
+	}
 	if d.ACMEEmail != "" {
 		if _, err := mail.ParseAddress(d.ACMEEmail); err != nil {
 			return fmt.Errorf("invalid acme_email: %w", err)
@@ -321,7 +327,7 @@ func (d *Daemon) export(keys ...string) error {
 		}
 	}
 	for key, p := range d.strings() {
-		if !included(key) {
+		if !included(key) || key == "database_url" || key == "database_password_file" {
 			continue
 		}
 		if err := os.Setenv(environment[key], *p); err != nil {

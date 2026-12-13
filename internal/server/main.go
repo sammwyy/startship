@@ -65,7 +65,7 @@ func Run(settings config.Daemon) {
 	if e = os.MkdirAll(data, 0700); e != nil {
 		log.Fatal(e)
 	}
-	s, e := openStore(filepath.Join(data, "startship.db"))
+	s, e := openDatabase(settings)
 	if e != nil {
 		log.Fatal(e)
 	}

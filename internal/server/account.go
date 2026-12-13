@@ -47,7 +47,7 @@ func digestToken(token string) string {
 func (a *Server) authenticate(r *http.Request) (s sessionIdentity) {
 	if localRequest(r) {
 		s.local = true
-		a.store.DB.QueryRow("SELECT a.user_id FROM role_assignments a JOIN users u ON u.id=a.user_id WHERE a.role_id=? AND a.scope=? ORDER BY a.created,a.rowid LIMIT 1", platformAdminRole, scopePlatform).Scan(&s.userID)
+		a.store.DB.QueryRow("SELECT a.user_id FROM role_assignments a JOIN users u ON u.id=a.user_id WHERE a.role_id=? AND a.scope=? ORDER BY a.created,a.seq LIMIT 1", platformAdminRole, scopePlatform).Scan(&s.userID)
 		return s
 	}
 	if secret := bearerToken(r); secret != "" {
@@ -240,7 +240,7 @@ type accountSession struct {
 }
 
 func (a *Server) accountSessions(uid string) ([]accountSession, error) {
-	rows, err := a.store.DB.Query("SELECT id,ip,user_agent,logged_at,last_activity_at,expires FROM sessions WHERE user_id=? AND expires>? ORDER BY last_activity_at DESC, logged_at DESC,rowid DESC", uid, time.Now().Unix())
+	rows, err := a.store.DB.Query("SELECT id,ip,user_agent,logged_at,last_activity_at,expires FROM sessions WHERE user_id=? AND expires>? ORDER BY last_activity_at DESC, logged_at DESC,seq DESC", uid, time.Now().Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +413,7 @@ func (a *Server) updateAccount(w http.ResponseWriter, r *http.Request, s session
 	completed := pending && v.NewPassword != nil
 	if completed {
 		pending = false
-		if _, err = tx.Exec("INSERT OR IGNORE INTO settings VALUES('setup_completed',?)", nowStamp()); err != nil {
+		if _, err = tx.Exec("INSERT INTO settings VALUES('setup_completed',?) ON CONFLICT DO NOTHING", nowStamp()); err != nil {
 			fail(w, 500, "account update failed")
 			return
 		}
