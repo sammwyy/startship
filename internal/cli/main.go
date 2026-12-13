@@ -352,6 +352,9 @@ const usage = `startship [--json] COMMAND
                            [--conflict fail|skip|rename] [--secret KEY=VALUE ...] [--secrets-file FILE]
   blueprint sync --workspace ID [--file startship.yaml] [--prefix TEXT] [--dry-run]
                  [--secret KEY=VALUE ...] [--secrets-file FILE]
+  gitops status|enable|disable|sync --workspace ID
+  gitops set --workspace ID (--repo URL | --integration ID --repository ID)
+             [--branch main] [--path startship.yaml] [--interval 300] [--mode detect|apply] [--enabled]
   projects list [WORKSPACE] | projects get ID|create NAME WORKSPACE|delete ID
   projects update ID JSON        project settings (same fields as API)
   projects icon ID [default|symbol TEXT|favicon [CONTAINER_ID]|refresh]
@@ -630,6 +633,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "blueprint" {
 		return c.runBlueprint(a)
+	}
+	if cmd == "gitops" {
+		return c.runGitOps(a)
 	}
 	if cmd == "config" {
 		if len(a) > 0 && a[0] == "sync" {

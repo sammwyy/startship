@@ -65,3 +65,50 @@ are created empty. Blueprints omit backup data and history, deployment history,
 preview instances, environment routes to deployed containers, certificates,
 agent placement, local source archives and GitHub App credentials. Review
 commands and other free-form settings before sharing a manifest.
+
+## Continuous GitOps
+
+In **Workspace settings → GitOps**, choose a repository, branch and manifest
+path, then enable reconciliation. Use a Git URL allowed by the platform's Git
+source policy or select a repository accessible through this workspace's
+GitHub App connection. GitOps is off by default. The default branch is
+`main`, the default path is `startship.yaml`, and the default interval is
+five minutes (configurable from one minute to one day).
+
+- **Detect drift only** is the default. It compares the manifest with current
+  workspace state without making changes.
+- **Apply changes automatically** runs the same sync as `blueprint sync` when
+  the comparison finds actionable drift. It creates and updates resources
+  without pruning omissions or deploying workloads. Use a trusted repository
+  and restrict who can push to the configured branch.
+
+Every check compares against live state, even if the revision did not change.
+Failures are retried with backoff. The settings tab shows the last revision,
+check, success, drift counts and any errors. **Sync now** queues a check using
+the configured mode; it never switches from detect to apply.
+
+GitOps uses the configuring user's current workspace and resource permissions;
+if those permissions are revoked, checks can no longer access or change those
+resources. A suitably authorized user can save or enable the configuration to
+take over. Changes are audited as GitOps system actions. Keep secret values
+out of Git: existing blueprint secret placeholders can reuse Startship's
+saved values, but manifests needing new secrets are blocked until those values
+are available. Run a manual blueprint sync with a private secrets file when
+bootstrapping such resources.
+
+```sh
+startship gitops set --workspace team --repo https://github.com/example/infra.git
+startship gitops enable --workspace team
+startship gitops sync --workspace team
+startship gitops status --workspace team
+startship gitops disable --workspace team
+```
+
+Use `--mode apply` when setting up automatic apply, or `--integration ID
+--repository ID` instead of `--repo` to use a workspace GitHub App repository.
+Configuration changes that authorize reconciliation require a signed-in user
+or access via the local socket. The API uses
+`GET|PUT|PATCH /api/workspaces/{id}/gitops` and
+`POST /api/workspaces/{id}/gitops/sync`. PUT replaces configuration, PATCH
+accepts an `enabled` boolean, and sync returns HTTP 202 when queued. The
+dashboard receives status through the workspace-scoped `gitops` live topic.

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ var blueprintKey = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,63}$`)
 var blueprintSecretRef = regexp.MustCompile(`^\$\{secret:([a-zA-Z0-9_.-]{1,255})\}$`)
 var errInvalidBlueprint = errors.New("invalid blueprint")
 var errBlueprintNotReady = errors.New("blueprint cannot be applied")
+var errBlueprintCleanup = errors.New("import rolled back, but an empty Docker volume could not be removed")
 
 func invalidBlueprint(msg string) error { return fmt.Errorf("%w: %s", errInvalidBlueprint, msg) }
 
@@ -861,7 +863,6 @@ func (a *Server) writeBlueprintEnvironment(tx *store.Tx, e blueprintPlannedEnvir
 }
 
 func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws Record, x *access, perms map[string]bool, apply bool) {
-	uid := x.uid
 	var req blueprintRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 	decoder.DisallowUnknownFields()
@@ -886,6 +887,44 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 		fail(w, 400, err.Error())
 		return
 	}
+	preview, err := a.reconcileBlueprint(r.Context(), ws, x, perms, b, req, apply, false)
+	if err != nil {
+		switch {
+		case errors.Is(err, errBlueprintCleanup):
+			fail(w, 500, errBlueprintCleanup.Error())
+		case errors.Is(err, errBlueprintForbidden):
+			forbidden(w)
+		case errors.Is(err, errBlueprintNotReady):
+			reply(w, 409, struct {
+				blueprintPreview
+				Error string `json:"error"`
+			}{preview, "resolve conflicts and supply all required secrets before applying"})
+		case errors.Is(err, errInvalidBlueprint):
+			fail(w, 400, err.Error())
+		default:
+			fail(w, 500, "could not process blueprint")
+		}
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if apply {
+		reply(w, 201, preview)
+		return
+	}
+	reply(w, 200, preview)
+}
+
+func blueprintHasChanges(preview blueprintPreview) bool {
+	return slices.ContainsFunc(preview.Changes, func(c blueprintChange) bool {
+		return c.Action == "create" || c.Action == "update" || c.Action == "delete"
+	})
+}
+
+func (a *Server) reconcileBlueprint(ctx context.Context, ws Record, x *access, perms map[string]bool, b stackBlueprint, req blueprintRequest, apply, automatic bool) (blueprintPreview, error) {
+	uid, action, actor := x.uid, "blueprint.apply", "system"
+	if automatic {
+		uid, action, actor = "", "gitops.apply", "GitOps"
+	}
 	var plan blueprintPlan
 	var createdVolumes []Volume
 	scope := activityScope{kind: scopeWorkspace, id: ws.ID, workspace: ws.ID}
@@ -901,7 +940,10 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 			}
 		}
 	}
-	err = a.store.Tx(func(tx *store.Tx) error {
+	err := a.store.Tx(func(tx *store.Tx) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		current, err := tx.Get(ws.ID)
 		if err != nil || current.Kind != "workspaces" {
 			return errors.New("workspace no longer available")
@@ -912,6 +954,9 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 		}
 		if !plan.preview.CanApply {
 			return errBlueprintNotReady
+		}
+		if automatic && !blueprintHasChanges(plan.preview) {
+			return nil
 		}
 		if err := a.writeBlueprint(tx, plan); err != nil {
 			return err
@@ -925,39 +970,20 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 			}
 			createdVolumes = append(createdVolumes, v)
 		}
-		if req.Mode == "sync" && !slices.ContainsFunc(plan.preview.Changes, func(c blueprintChange) bool {
-			return c.Action == "create" || c.Action == "update" || c.Action == "delete"
-		}) {
+		if req.Mode == "sync" && !blueprintHasChanges(plan.preview) {
 			return nil
 		}
-		return writeAudit(tx, requestSession(r.Context()), uid, "blueprint.apply", "Stack blueprint", "system", scope, nil)
+		return writeAudit(tx, requestSession(ctx), uid, action, "Stack blueprint", actor, scope, nil)
 	})
 	if err != nil {
-		cleanupFailed := false
 		for _, v := range createdVolumes {
-			if _, err := a.serviceDocker("volume", "rm", volumeName(v.ID)); err != nil {
-				cleanupFailed = true
+			if _, cleanupErr := a.serviceDocker("volume", "rm", volumeName(v.ID)); cleanupErr != nil {
+				err = errBlueprintCleanup
 			}
 		}
-		switch {
-		case cleanupFailed:
-			fail(w, 500, "import rolled back, but an empty Docker volume could not be removed")
-		case errors.Is(err, errBlueprintForbidden):
-			forbidden(w)
-		case errors.Is(err, errBlueprintNotReady):
-			reply(w, 409, struct {
-				blueprintPreview
-				Error string `json:"error"`
-			}{plan.preview, "resolve conflicts and supply all required secrets before applying"})
-		case errors.Is(err, errInvalidBlueprint):
-			fail(w, 400, err.Error())
-		default:
-			fail(w, 500, "could not process blueprint")
-		}
-		return
+		return plan.preview, err
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	if apply {
+	if apply && (!automatic || blueprintHasChanges(plan.preview)) {
 		for _, record := range plan.notifications {
 			a.store.Notify(record)
 		}
@@ -991,8 +1017,6 @@ func (a *Server) importBlueprintAPI(w http.ResponseWriter, r *http.Request, ws R
 			a.backupsChanged(ws.ID)
 		}
 		a.publishActivity(uid, scope)
-		reply(w, 201, plan.preview)
-		return
 	}
-	reply(w, 200, plan.preview)
+	return plan.preview, nil
 }

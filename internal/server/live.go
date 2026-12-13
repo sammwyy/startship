@@ -212,12 +212,12 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 				return x, Record{}, "invalid subscription"
 			}
 		}
-	case "workspace", "domain_grants", "certificates", "services", "volumes", "firewall", "backup_runs", "restore_runs", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks", "integrations", "placements":
+	case "workspace", "domain_grants", "certificates", "services", "volumes", "firewall", "backup_runs", "restore_runs", "workspace_activity", "status_page", "notifications", "recipe_apps", "connections", "networks", "integrations", "placements", "gitops":
 		id, kind = s.WorkspaceID, "workspaces"
 		if s.Topic == "integrations" && !x.at(s.WorkspaceID, "")["integrations.view"] {
 			return x, Record{}, "forbidden"
 		}
-		if s.Topic == "status_page" || s.Topic == "notifications" {
+		if s.Topic == "status_page" || s.Topic == "notifications" || s.Topic == "gitops" {
 			perm = "workspace.manage"
 		}
 		if s.Topic == "workspace_activity" {
@@ -491,6 +491,12 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 			return nil, nil, r, "integrations unavailable"
 		}
 		return data, nil, r, ""
+	case "gitops":
+		data, err := a.gitOpsState(r.ID)
+		if err != nil {
+			return nil, nil, r, "GitOps status unavailable"
+		}
+		return data.view(), nil, r, ""
 	case "system_dashboard":
 		return a.dashboardConfig(), nil, r, ""
 	case "system_policies":
@@ -938,7 +944,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = "cron:" + s.ProjectID
 				case "cron_run_log":
 					key = "cron_run:" + s.RunID
-				case "status_page", "notifications", "integrations", "domain_grants":
+				case "status_page", "notifications", "integrations", "domain_grants", "gitops":
 					key = s.Topic + ":" + s.WorkspaceID
 				case "build_bots", "build_bot", "build_bot_log":
 					key = "workspaces"

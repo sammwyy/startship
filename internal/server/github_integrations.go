@@ -852,13 +852,9 @@ func (a *Server) cloneGitHub(p Record, dir string) error {
 	if err != nil {
 		return fmt.Errorf("%w: GitHub denied a token for %s", errSourceUnavailable, src.repository)
 	}
-	auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
-	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=2",
-		"GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+auth,
-		"GIT_CONFIG_KEY_1=http.followRedirects", "GIT_CONFIG_VALUE_1=false")
 	run := func(args ...string) error {
 		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Env = env
+		cmd.Env = append(os.Environ(), githubGitEnv(token)...)
 		return cmd.Run()
 	}
 	remote := githubCloneURL(src.repository)
@@ -877,6 +873,14 @@ func (a *Server) cloneGitHub(p Record, dir string) error {
 		return fmt.Errorf("GitHub clone failed (%v); check the configured branch and the integration's repository access", err)
 	}
 	return nil
+}
+
+func githubGitEnv(token string) []string {
+	auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
+	return append([]string{"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}, gitConfigEnv([]gitConfigEntry{
+		{"http.https://github.com/.extraHeader", "Authorization: Basic " + auth},
+		{"http.followRedirects", "false"},
+	})...)
 }
 
 func githubSHA(v string) bool {
