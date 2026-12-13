@@ -56,6 +56,9 @@ it("renders the implicit local executor without agent setup", async () => {
   expect(
     screen.queryByRole("button", { name: "Enroll agent" }),
   ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Add node" }),
+  ).not.toBeInTheDocument();
 });
 
 it("enrolls a named node for only the chosen workspace and shows the bundle once", async () => {
@@ -71,10 +74,13 @@ it("enrolls a named node for only the chosen workspace and shows the bundle once
   });
   renderInventory();
   await userEvent.click(
-    await screen.findByRole("button", { name: "Enroll agent" }),
+    await screen.findByRole("button", { name: "Add node" }),
   );
   await userEvent.type(screen.getByLabelText("Node name"), "Worker");
   await userEvent.click(screen.getByRole("checkbox", { name: "Team" }));
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: "Use manual enrollment JSON" }),
+  );
   await userEvent.click(
     screen.getByRole("button", { name: "Create enrollment" }),
   );
@@ -98,6 +104,8 @@ it("enrolls a named node for only the chosen workspace and shows the bundle once
 });
 
 it("keeps the private invitation separate from the worker command", async () => {
+  const user = userEvent.setup();
+  const copy = vi.spyOn(navigator.clipboard, "writeText");
   vi.mocked(request).mockImplementation(async (path) => {
     if (path === "workspaces") return [{ id: "team", name: "Team" }];
     if (path === "system/nodes/invitations")
@@ -117,13 +125,21 @@ it("keeps the private invitation separate from the worker command", async () => 
   await userEvent.click(
     screen.getByRole("button", { name: "Create invitation" }),
   );
+  const command = await screen.findByRole("button", { name: "Copy command" });
   expect(
-    await screen.findByRole("textbox", { name: "Worker command" }),
-  ).toHaveValue("verified-worker-command");
+    screen.queryByRole("textbox", { name: "Worker command" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("verified-worker-command")).not.toBeInTheDocument();
   expect(screen.queryByText("private-value")).not.toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "Copy invitation" }),
   ).toBeInTheDocument();
+  await user.click(command);
+  await user.click(screen.getByRole("button", { name: "Copy invitation" }));
+  expect(copy.mock.calls).toEqual([
+    ["verified-worker-command"],
+    ["private-value"],
+  ]);
   expect(request).toHaveBeenCalledWith("system/nodes/invitations", {
     name: "Worker",
     workspaces: ["team"],

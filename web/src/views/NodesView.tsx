@@ -93,27 +93,16 @@ export function NodesView() {
                 Agent listener
               </button>
               {page.enrollment_enabled && (
-                <>
-                  <button
-                    onClick={() => {
-                      setInvitation(null);
-                      setEnrollment("");
-                      setEdit("manual");
-                    }}
-                  >
-                    Enroll agent
-                  </button>
-                  <button
-                    className="button primary"
-                    onClick={() => {
-                      setInvitation(null);
-                      setEnrollment("");
-                      setEdit("new");
-                    }}
-                  >
-                    Add node
-                  </button>
-                </>
+                <button
+                  className="button primary"
+                  onClick={() => {
+                    setInvitation(null);
+                    setEnrollment("");
+                    setEdit("new");
+                  }}
+                >
+                  Add node
+                </button>
               )}
             </div>
           )}
@@ -140,14 +129,10 @@ export function NodesView() {
       {edit && (
         <section className="panel panel-pad" aria-labelledby="node-edit-title">
           <h2 id="node-edit-title">
-            {edit === "new"
-              ? "Add node"
-              : edit === "manual"
-                ? "Enroll an agent"
-                : `Edit ${edit.name}`}
+            {typeof edit === "string" ? "Add node" : `Edit ${edit.name}`}
           </h2>
           <form
-            key={typeof edit === "string" ? edit : edit.id}
+            key={typeof edit === "string" ? "add" : edit.id}
             onSubmit={(event) => {
               event.preventDefault();
               const form = new FormData(event.currentTarget);
@@ -198,6 +183,18 @@ export function NodesView() {
                 </label>
               ))}
             </fieldset>
+            {typeof edit === "string" && (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={edit === "manual"}
+                  onChange={(event) =>
+                    setEdit(event.currentTarget.checked ? "manual" : "new")
+                  }
+                />
+                Use manual enrollment JSON
+              </label>
+            )}
             <div className="section-head">
               <button type="button" onClick={() => setEdit(null)}>
                 Cancel
@@ -223,17 +220,11 @@ export function NodesView() {
             <button onClick={() => setInvitation(null)}>Dismiss</button>
           </div>
           <p className="small muted">
-            Run this command in a root shell on the worker, then paste the
-            invitation into its hidden prompt, not into the shell. The
+            Copy and run the command in a root shell on the worker, then paste
+            the invitation into its hidden prompt, not into the shell. The
             invitation works once and expires at{" "}
             {new Date(invitation.expires_at * 1000).toLocaleTimeString()}.
           </p>
-          <textarea
-            aria-label="Worker command"
-            readOnly
-            value={invitation.command}
-            rows={3}
-          />
           <div className="row">
             <button
               onClick={() =>

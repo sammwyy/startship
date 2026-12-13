@@ -39,7 +39,7 @@ Replace the example IP and hostname with your controller's Tailscale values. The
 
 Install the matching Linux `startship-agent_linux_amd64` or `startship-agent_linux_arm64` from the Startship release to `/usr/local/bin/startship-agent`. Verify the asset against the published checksum using a trusted release channel; for a source build use `go build -o startship-agent ./cmd/startship-agent`.
 
-In **System → Nodes**, select **Enroll agent**, name the node, and select its allowed workspaces. Alternatively, run the CLI on the control plane:
+In **System → Nodes**, select **Add node** and check **Use manual enrollment JSON** (on v0.24.0, select **Enroll agent** instead). Name the node and select its allowed workspaces. Alternatively, run the CLI on the control plane:
 
 ```sh
 umask 077
