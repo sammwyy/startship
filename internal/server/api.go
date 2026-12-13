@@ -19,6 +19,7 @@ import (
 	"github.com/sammwyy/startship/internal/recipes"
 	"github.com/sammwyy/startship/internal/router"
 	"github.com/sammwyy/startship/internal/routing"
+	"github.com/sammwyy/startship/internal/server/httpx"
 	"github.com/sammwyy/startship/internal/store"
 	"github.com/sammwyy/startship/registry"
 	"golang.org/x/crypto/bcrypt"
@@ -138,15 +139,13 @@ func publicRecord(v Record) apiRecord {
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	httpx.Reply(w, status, v)
 }
 func fail(w http.ResponseWriter, status int, msg string) {
-	reply(w, status, map[string]string{"error": msg})
+	httpx.Fail(w, status, msg)
 }
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	return json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v)
+	return httpx.Decode(w, r, v)
 }
 func (a *Server) setTrustedProxies(proxies []netip.Prefix) {
 	a.proxyMu.Lock()

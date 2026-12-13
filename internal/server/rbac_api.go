@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/sammwyy/startship/internal/server/httpx"
 )
 
-func forbidden(w http.ResponseWriter) { fail(w, 403, "you do not have permission to do that") }
+func forbidden(w http.ResponseWriter) { httpx.Forbidden(w) }
 
 // scopeTarget validates an assignment or override scope and returns its workspace and project.
 func (a *Server) scopeTarget(x *access, scope, id string) (string, string, bool) {
