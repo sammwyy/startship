@@ -193,6 +193,7 @@ Browse the [Startship documentation site](https://docs.startship.sh) or use the 
 | Configure environments, protections, or rollouts | [Environments and deployment history](docs/environments.md) |
 | Publish artifacts without deploying an app | [Build Bot](docs/build-bot.md) |
 | Back up services or copy workspace configuration | [Backups](docs/backups.md) · [Portable blueprints](docs/blueprints.md) |
+| Recover after a restart, outage, or failed upgrade | [Recovery runbook](docs/recovery.md) |
 | Place workloads on another host | [Execution agents](docs/agents.md) |
 | Configure metrics, retained logs, or export | [Observability](docs/observability.md) |
 | Deploy using Vercel, Railway, Render, or Fly.io config | [External configuration](docs/external-configuration.md) |

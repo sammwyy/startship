@@ -459,3 +459,36 @@ func TestRenewalSelection(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestInterruptedRenewalKeepsCertificateOnIssuerFailure(t *testing.T) {
+	a := testServer(t)
+	host := "dashboard.example.com"
+	cert, key := testPEM(t, []string{host}, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	original, err := parseCertificate(cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original.ID, original.Source, original.Status, original.AutoRenew = dashboardCertificateID, "acme", "issuing", true
+	if err := a.saveCertificate(original); err != nil {
+		t.Fatal(err)
+	}
+	failed := make(chan struct{})
+	a.acmeIssuer = func(_ context.Context, c Certificate) (Certificate, error) {
+		close(failed)
+		return c, fmt.Errorf("ACME challenge rejected")
+	}
+	a.recoverCertificateIssuance(false)
+	select {
+	case <-failed:
+	case <-time.After(time.Second):
+		t.Fatal("interrupted issuance was not retried")
+	}
+	waitFor(t, func() bool {
+		c, err := a.certificate(original.ID)
+		return err == nil && c.LastError == "ACME challenge rejected"
+	})
+	c, err := a.certificate(original.ID)
+	if err != nil || c.Status != "failed" || c.CertPEM != cert || !a.hasUsableDashboardCertificate(host) {
+		t.Fatalf("renewal status=%s serves existing certificate=%t err=%v", c.Status, a.hasUsableDashboardCertificate(host), err)
+	}
+}

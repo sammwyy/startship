@@ -165,7 +165,12 @@ func (c *cli) updateLocal(ctx context.Context, target string) error {
 	if err != nil {
 		return err
 	}
-	installed, err := c.releases().Install(ctx, target, dir, update.Binaries)
+	var restarted bool
+	installed, err := c.releases().InstallAndActivate(ctx, target, dir, update.Binaries, func() error {
+		var err error
+		restarted, err = c.restartDaemon()
+		return err
+	})
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			return fmt.Errorf("%w; run sudo startship update", err)
@@ -174,10 +179,6 @@ func (c *cli) updateLocal(ctx context.Context, target string) error {
 	}
 	for _, path := range installed {
 		fmt.Fprintf(c.out, "Installed %s %s\n", target, path)
-	}
-	restarted, err := c.restartDaemon()
-	if err != nil {
-		return err
 	}
 	if restarted {
 		fmt.Fprintln(c.out, "Restarted startshipd.service")
@@ -229,15 +230,15 @@ func (c *cli) applyRequest(ctx context.Context) error {
 	if err != nil {
 		return finish(err)
 	}
-	if _, err := c.releases().Install(ctx, req.Version, dir, update.Binaries); err != nil {
+	if _, err := c.releases().InstallAndActivate(ctx, req.Version, dir, update.Binaries, func() error {
+		_, err := c.restartDaemon()
+		return err
+	}); err != nil {
 		return finish(err)
 	}
 	if err := finish(nil); err != nil {
 		return err
 	}
 	fmt.Fprintf(c.out, "Installed %s requested by %s\n", req.Version, req.By)
-	if _, err := c.restartDaemon(); err != nil {
-		return finish(err)
-	}
 	return nil
 }

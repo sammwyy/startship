@@ -108,9 +108,18 @@ func Run(settings config.Daemon) {
 	if e != nil {
 		log.Fatal(e)
 	}
-	a.restore()
-	go a.reconcileAllMaintenance()
-	a.reconcileServices()
+	pending := a.restore()
+	a.reconcileInterruptedServices()
+	reconcileDocker := func() {
+		go a.reconcileAllMaintenance()
+		a.reconcileServices()
+	}
+	if remaining, err := a.restoreDocker(metricsContext, pending, startupDocker); err != nil {
+		log.Printf("Docker startup reconciliation deferred: %v", err)
+		go a.retryStartupDocker(metricsContext, remaining, reconcileDocker)
+	} else {
+		reconcileDocker()
+	}
 	metricsDone := a.startObservability(metricsContext)
 	a.initNetwork(settings)
 	go a.watchNetwork(metricsContext)

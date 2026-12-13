@@ -757,46 +757,19 @@ func (a *Server) removeActive(app Record) {
 		command("", nil, "docker", "rm", "-f", d.Container)
 	}
 }
-func (a *Server) restore() {
+func (a *Server) restore() []Record {
 	if err := a.restoreProjectIntents(); err != nil {
 		fmt.Fprintln(os.Stderr, "Restore deployment intents:", err)
 	}
-	if exec.Command("docker", "network", "inspect", "startship").Run() != nil {
-		if e := command("", os.Stderr, "docker", "network", "create", "startship"); e != nil {
-			fmt.Fprintln(os.Stderr, "Docker network unavailable:", e)
-		}
-	}
-	if e := connectSelf("startship"); e != nil {
-		fmt.Fprintln(os.Stderr, "Ensure startshipd is already attached to startship:", e)
-	}
+	var pending []Record
 	for _, d := range a.store.List("deployments", "") {
 		switch d.Status {
 		case "running":
-			if d.PreviewID != "" {
-				if p, err := a.store.Get(d.PreviewID); err != nil || p.Sleeping {
-					continue
-				}
-			}
-			if p, err := a.store.Get(d.ProjectID); d.PreviewID == "" && d.EnvironmentID == "" && err == nil && p.Sleeping {
-				continue
-			}
-			if d.MaintenanceStopped {
+			if a.skipRuntimeRestore(d) {
 				continue
 			}
 			if d.Container != "" {
-				if d.Network != "" {
-					if e := connectSelf(d.Network); e != nil {
-						fmt.Fprintln(os.Stderr, "Cannot attach startshipd to project network:", e)
-					}
-				}
-				ip, e := containerIP(d.Container, d.Network)
-				health := "ready"
-				if e != nil {
-					health = "missing"
-				}
-				if err := a.updateProjectRuntime(d.ID, ip, health); err != nil {
-					fmt.Fprintln(os.Stderr, "Restore deployment runtime:", err)
-				}
+				pending = append(pending, d)
 			} else if d.ReleaseID != "" && d.StaticDir != "" {
 				if info, err := os.Stat(d.StaticDir); err != nil || !info.IsDir() {
 					if err := a.updateProjectRuntime(d.ID, "", "missing"); err != nil {
@@ -805,11 +778,16 @@ func (a *Server) restore() {
 				}
 			}
 		case "queued", "building", "testing", "starting", "ready":
-			a.store.Update(d.ID, func(r *Record) {
+			if err := a.store.Update(d.ID, func(r *Record) {
 				r.Status = "failed"
+				now := time.Now().UTC()
+				r.Finished = &now
 				appendDeploymentLog(r, "daemon restarted during deployment\n")
-			})
-			command("", nil, "docker", "rm", "-f", "startship-"+d.AppID+"-"+d.ID, "startship-test-"+d.ID, "startship-artifact-"+d.ID)
+			}); err != nil {
+				fmt.Fprintln(os.Stderr, "Restore interrupted deployment:", err)
+				continue
+			}
+			pending = append(pending, d)
 		}
 	}
 	for _, release := range a.store.List("releases", "") {
@@ -832,4 +810,17 @@ func (a *Server) restore() {
 		}
 	}
 	a.refresh()
+	return pending
+}
+
+func (a *Server) skipRuntimeRestore(d Record) bool {
+	if d.MaintenanceStopped {
+		return true
+	}
+	if d.PreviewID != "" {
+		p, err := a.store.Get(d.PreviewID)
+		return err != nil || p.Sleeping
+	}
+	p, err := a.store.Get(d.ProjectID)
+	return d.EnvironmentID == "" && err == nil && p.Sleeping
 }

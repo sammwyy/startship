@@ -273,6 +273,8 @@ func enqueueNodeCommand(tx *store.Tx, node store.Node, p store.WorkloadPlacement
 		map[string]string{"node_id": node.ID, "deployment_id": c.DeploymentID, "operation": c.Operation})
 }
 
+var errAgentDeploymentOffline = errors.New("agent disconnected before deployment completed")
+
 func (a *Server) awaitNodeDeployment(c agent.Command) (agent.Result, error) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -290,6 +292,9 @@ func (a *Server) awaitNodeDeployment(c agent.Command) (agent.Result, error) {
 			}
 			if n.State == "revoked" || n.Generation != saved.Generation || n.State == "draining" && saved.State == "queued" {
 				return errors.New("agent no longer accepts this deployment")
+			}
+			if !saved.Result.Valid && (n.State == "offline" || n.LastSeen <= time.Now().Add(-nodeOfflineAfter).Unix()) {
+				return errAgentDeploymentOffline
 			}
 			return nil
 		}); err != nil {
