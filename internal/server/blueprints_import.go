@@ -851,7 +851,7 @@ func (a *Server) writeBlueprintEnvironment(tx *store.Tx, e blueprintPlannedEnvir
 		if _, err := rand.Read(nonce); err != nil {
 			return err
 		}
-		sealed := box.Seal(nonce, nonce, []byte(value), environmentSecretAAD(e.env.ID, name, id))
+		sealed := box.Seal(nonce, nonce, []byte(value), []byte(environments.SecretAAD(e.env.ID, name, id)))
 		if _, err := tx.Exec(`INSERT INTO environment_secret_versions(id,environment_id,name,version,ciphertext)
 			VALUES(?,?,?,(SELECT coalesce(max(version),0)+1 FROM environment_secret_versions WHERE environment_id=? AND name=?),?)`,
 			id, e.env.ID, name, e.env.ID, name, sealed); err != nil {

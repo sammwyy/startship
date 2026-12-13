@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -43,7 +44,7 @@ func (a *Server) blueprintSecretValues(tx *store.Tx, environment string) (map[st
 		if len(sealed) < box.NonceSize() {
 			return nil, errors.New("invalid environment secret ciphertext")
 		}
-		value, err := box.Open(nil, sealed[:box.NonceSize()], sealed[box.NonceSize():], environmentSecretAAD(environment, name, id))
+		value, err := box.Open(nil, sealed[:box.NonceSize()], sealed[box.NonceSize():], []byte(environments.SecretAAD(environment, name, id)))
 		if err != nil {
 			return nil, err
 		}
