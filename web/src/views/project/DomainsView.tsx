@@ -158,16 +158,6 @@ function DomainRoutes({ navigation }: { navigation: ReactNode }) {
       <ErrorMessage error={certificates.error || certificates.liveError} />
       {editor && (
         <>
-          {!editor.domains.length && !user?.platform_admin && (
-            <p className="note">
-              No hostname is delegated to this project. Ask a workspace domain
-              manager for access in{" "}
-              <Link to={`/workspace/${project.workspace_id}/domains`}>
-                Workspace Domains
-              </Link>
-              .
-            </p>
-          )}
           <RouteEditor
             key={editor.route?.id || "new"}
             containers={containers}

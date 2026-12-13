@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { RouteEditor } from "./RouteEditor";
 import { request } from "../services/api";
@@ -54,14 +55,16 @@ function setup(
 ) {
   const onSave = options.onSave || vi.fn().mockResolvedValue(undefined);
   render(
-    <RouteEditor
-      containers={[web]}
-      domains={[domain]}
-      workspaceId="w"
-      onCancel={vi.fn()}
-      {...options}
-      onSave={onSave}
-    />,
+    <MemoryRouter>
+      <RouteEditor
+        containers={[web]}
+        domains={[domain]}
+        workspaceId="w"
+        onCancel={vi.fn()}
+        {...options}
+        onSave={onSave}
+      />
+    </MemoryRouter>,
   );
   return { user: userEvent.setup(), onSave };
 }
@@ -286,5 +289,7 @@ describe("domain routing editor", () => {
       "route already exists",
     );
     expect(screen.getByLabelText("Container port")).toHaveValue(3000);
+    await user.type(screen.getByLabelText("Hostname"), "a");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

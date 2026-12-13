@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { Link } from "react-router-dom";
 import type {
   Container,
   Certificate,
@@ -106,6 +107,7 @@ export function RouteEditor({
         </button>
       </div>
       <AsyncForm
+        clearErrorOnChange
         onSubmit={async () => {
           if (!available)
             throw new Error(
@@ -161,10 +163,23 @@ export function RouteEditor({
             </datalist>
             <p className="small muted">
               {admin
-                ? "Connect any hostname allowed by your platform’s domain policies."
+                ? "Your platform’s domain policies apply."
                 : domains.length
                   ? `Available to this project: ${domains.flatMap(domainPatterns).join(", ")}.`
                   : "Ask a workspace domain manager to assign a hostname to this project."}
+              {workspaceId && (
+                <>
+                  {" "}
+                  Manage access in{" "}
+                  <Link
+                    className="text-link"
+                    to={`/workspace/${workspaceId}/domains`}
+                  >
+                    Workspace Domains
+                  </Link>
+                  .
+                </>
+              )}
             </p>
             {!!route?.host &&
               !admin &&

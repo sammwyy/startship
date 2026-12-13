@@ -67,7 +67,7 @@ export function WorkspaceDomainsView() {
           />
         )}
         {data.domains.length ? (
-          <div className="panel table-panel">
+          <div className="panel table-panel workspace-domain-list">
             <table className="domain-table">
               <thead>
                 <tr>
@@ -84,7 +84,7 @@ export function WorkspaceDomainsView() {
                     <td>
                       <span className="domain-name">
                         <Icon name="globe" />
-                        {d.name}
+                        <span>{d.name}</span>
                       </span>
                       {!d.verified &&
                         d.verification_record &&
@@ -95,9 +95,11 @@ export function WorkspaceDomainsView() {
                           </div>
                         )}
                     </td>
-                    <td>{d.verified ? "Verified" : "Unverified"}</td>
-                    <td>
-                      <div className="chips">
+                    <td data-label="DNS">
+                      {d.verified ? "Verified" : "Unverified"}
+                    </td>
+                    <td data-label="Project access">
+                      <div className="workspace-domain-patterns">
                         {domainPatterns(d).map((p) => (
                           <code className="domain-pattern" key={p}>
                             {p}
@@ -124,10 +126,10 @@ export function WorkspaceDomainsView() {
                         ))}
                       </div>
                     </td>
-                    <td>{d.routes}</td>
+                    <td data-label="Routes">{d.routes}</td>
                     <td className="row-actions">
                       {data.can_manage && (
-                        <>
+                        <div className="workspace-domain-actions">
                           {!d.verified && (
                             <button
                               disabled={verifying === d.id}
@@ -176,7 +178,7 @@ export function WorkspaceDomainsView() {
                             <Icon name="trash" />
                             Remove
                           </button>
-                        </>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -222,6 +224,7 @@ function WorkspaceDomainForm({
   return (
     <AsyncForm
       className="panel panel-pad workspace-domain-form"
+      clearErrorOnChange
       onSubmit={async (form, element) => {
         const domain = await request<WorkspaceDomain>(
           domainMutationPath(path, form),
@@ -247,47 +250,50 @@ function WorkspaceDomainForm({
       }}
     >
       <div className="workspace-domain-fields">
-        <Field
-          label="Domain"
-          name="name"
-          required
-          placeholder="example.com or *.example.com"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          onBlur={() => setName(normalized)}
-        />
-        <ServicePicker
-          label="Project access"
-          value={policy}
-          options={policyOptions}
-          onChange={setPolicy}
-        />
-        <button className="primary">
-          <Icon name="plus" />
-          Add domain
-        </button>
-      </div>
-      {!wildcard && (
-        <label className="inline-check">
-          <input
-            type="checkbox"
-            checked={subdomains}
-            onChange={(event) => setSubdomains(event.target.checked)}
+        <div>
+          <Field
+            label="Domain"
+            name="name"
+            required
+            placeholder="example.com or *.example.com"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={() => setName(normalized)}
           />
-          Also allow subdomains, such as app.example.com
-        </label>
-      )}
-      <p className="small muted">
-        {wildcard
-          ? "Only subdomains are included. Add the root domain separately if you need it. "
-          : ""}
-        {policy === "all"
-          ? "Every project in this workspace can connect this domain."
-          : "Choose which projects can use this domain after adding it."}
-      </p>
+          {!wildcard && (
+            <label className="inline-check workspace-domain-subdomains">
+              <input
+                type="checkbox"
+                checked={subdomains}
+                onChange={(event) => setSubdomains(event.target.checked)}
+              />
+              Also allow subdomains, such as app.example.com
+            </label>
+          )}
+          {wildcard && (
+            <p className="small muted">
+              Only subdomains are included. Add the root domain separately if
+              you need it.
+            </p>
+          )}
+        </div>
+        <div>
+          <ServicePicker
+            label="Project access"
+            value={policy}
+            options={policyOptions}
+            onChange={setPolicy}
+          />
+          <p className="small muted">
+            {policy === "all"
+              ? "Every project in this workspace can connect this domain."
+              : "Choose which projects can use this domain after adding it."}
+          </p>
+        </div>
+      </div>
       <details>
         <summary>Advanced options</summary>
         <label className="inline-check">
@@ -296,6 +302,12 @@ function WorkspaceDomainForm({
           more-specific domain
         </label>
       </details>
+      <div className="workspace-domain-submit">
+        <button className="primary">
+          <Icon name="plus" />
+          Add domain
+        </button>
+      </div>
     </AsyncForm>
   );
 }

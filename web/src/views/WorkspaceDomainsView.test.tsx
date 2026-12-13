@@ -54,7 +54,7 @@ describe("workspace domains", () => {
     await screen.findByRole("heading", { name: "Domains" });
     expect(request).toHaveBeenCalledWith("workspaces/team/domains");
     expect(
-      screen.getByText("example.com", { selector: ".domain-name" }),
+      screen.getByText("example.com", { selector: ".domain-name > span" }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Workspace name")).not.toBeInTheDocument();
     await userEvent.type(
@@ -151,7 +151,7 @@ describe("workspace domains", () => {
     renderView();
     await screen.findByRole("heading", { name: "Domains" });
     expect(
-      screen.getByText("example.com", { selector: ".domain-name" }),
+      screen.getByText("example.com", { selector: ".domain-name > span" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Add domain" }),

@@ -52,11 +52,13 @@ export function AsyncForm({
   children,
   className,
   disabled = false,
+  clearErrorOnChange = false,
 }: {
   onSubmit: (data: FormData, form: HTMLFormElement) => Promise<unknown>;
   children: ReactNode;
   className?: string;
   disabled?: boolean;
+  clearErrorOnChange?: boolean;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -76,7 +78,11 @@ export function AsyncForm({
     }
   }
   return (
-    <form className={className} onSubmit={submit}>
+    <form
+      className={className}
+      onSubmit={submit}
+      onChange={clearErrorOnChange ? () => setError(undefined) : undefined}
+    >
       <fieldset className="form-fields" disabled={disabled || saving}>
         {children}
       </fieldset>
