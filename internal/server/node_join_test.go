@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -31,7 +32,12 @@ func TestJoinInvitationPinnedAndSingleUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.agents.authority.Store(ca)
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(a.nodeTransportAPI))
+	var transportLog bytes.Buffer
+	logger := log.New(&transportLog, "", 0)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		logger.Printf("%s %s", r.Method, r.URL.RequestURI())
+		a.nodeTransportAPI(w, r)
+	}))
 	srv.TLS, err = ca.ServerTLS("127.0.0.1", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +143,10 @@ func TestJoinInvitationPinnedAndSingleUse(t *testing.T) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("signed invitation accepted by manual endpoint: %d", res.StatusCode)
+	}
+	srv.Close()
+	if !strings.Contains(transportLog.String(), "POST /join/enroll\n") || bytes.Contains(transportLog.Bytes(), []byte(invitation.Invitation)) {
+		t.Fatal("join request did not use the enrollment route, or leaked the invitation in its URL")
 	}
 }
 

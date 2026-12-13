@@ -62,6 +62,7 @@ RestartSec=5
 UMask=0077
 StateDirectory=startship-agent
 StateDirectoryMode=0700
+Environment=DOCKER_CONFIG=/var/lib/startship-agent/docker
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true

@@ -29,11 +29,11 @@ Once the node is Ready, follow [Place a deployment](#place-a-deployment). The im
 On v0.24.0, set the following environment variables for `startshipd` and restart it. To restrict it to Tailscale on that release, set `STARTSHIP_AGENT_ADDR` to the controller's actual Tailscale IPv4 address and port (not `0.0.0.0`) and set `STARTSHIP_AGENT_URL` to the controller's MagicDNS name or Tailscale IP on that port. Restrict access with the host firewall and tailnet grants. That release does not detect Tailscale, bind workers to a Tailscale interface, generate a join command, or install the agent for you.
 
 ```sh
-STARTSHIP_AGENT_ADDR=0.0.0.0:8443
-STARTSHIP_AGENT_URL=https://startship.example.net:8443
+STARTSHIP_AGENT_ADDR=100.105.88.9:8443
+STARTSHIP_AGENT_URL=https://controller.example.ts.net:8443
 ```
 
-Expose that listener only to agent networks where possible. The URL is the public address the agents reach, with no path. Use TLS passthrough if a load balancer fronts that port; this listener uses its own certificate authority and must see the client certificate. Do not proxy it through the dashboard. Preserve the private `agents/authority.json` file in the Startship data directory across restarts. Losing the authority requires new enrollments.
+Replace the example IP and hostname with your controller's Tailscale values. The URL is the address the agents reach, with no path. Use TLS passthrough if a load balancer fronts that port; this listener uses its own certificate authority and must see the client certificate. Do not proxy it through the dashboard. Preserve the private `agents/authority.json` file in the Startship data directory across restarts. Losing the authority requires new enrollments.
 
 ## Install and enroll a node
 
