@@ -340,8 +340,8 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
 .sidebar-nav { padding-top: 0; }
 .sidebar-nav a { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 5px 10px; margin: 2px 0; color: var(--muted); border: 1px solid transparent; border-radius: 6px; font-size: 12px; transition: background .15s, color .15s; }
 .sidebar-nav a:hover { color: var(--text); background: var(--raised); }
-.sidebar-nav a[aria-current="page"] { color: var(--text); background: var(--raised); font-weight: 500; }
-.sidebar-nav a[aria-current="page"] > .icon { color: var(--text); }
+.sidebar-nav a[aria-current="page"] { color: var(--text); background: color-mix(in srgb, var(--terminal), var(--accent-ink) 20%); border-color: color-mix(in srgb, var(--line), var(--accent-ink) 26%); font-weight: 600; }
+.sidebar-nav a[aria-current="page"] > .icon { color: var(--accent-ink); }
 .sidebar-nav .icon { width: 15px; height: 15px; }
 .sidebar-caption { padding: 16px 10px 5px; font-size: 10px; font-weight: 500; color: var(--faint); }
 .sidebar-caption:first-child { padding-top: 4px; }

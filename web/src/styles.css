@@ -1265,11 +1265,10 @@
 .listen-picker-input {
   margin: 0;
 }
-.sidebar-bottom > a[aria-current] {
+.sidebar-bottom > a[aria-current="location"] {
   color: var(--text);
-  background: var(--accent-soft);
 }
-.sidebar-bottom > a[aria-current] > .icon {
+.sidebar-bottom > a[aria-current="location"] > .icon {
   color: var(--accent-ink);
 }
 .sidebar-system {
