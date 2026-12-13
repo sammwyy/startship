@@ -73,12 +73,16 @@
 }
 
 .routing-list li {
-  flex-wrap: wrap;
   padding: 12px 16px;
 }
 
 .routing-list li + li {
   border-top: 1px solid var(--line);
+}
+
+.routing-rule-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .routing-rule-text,
@@ -114,6 +118,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.routing-list .routing-actions {
+  flex: none;
+  flex-wrap: nowrap;
 }
 
 .routing-editor .routing-actions {
