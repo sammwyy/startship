@@ -123,6 +123,7 @@ func Run(settings config.Daemon) {
 	go a.watchIdle(metricsContext)
 	go a.watchUptime(metricsContext)
 	go a.runGitHubDispatcher(metricsContext)
+	go a.watchGitOps(metricsContext)
 	go a.watchCron(metricsContext)
 	a.routerListeners.dashboardHandler = a.api()
 	nextRouter, e := a.prepareRouterListeners(settings, false)

@@ -56,7 +56,7 @@ export type LiveSubscription =
   | { topic: "uptime"; project_id: string }
   | { topic: "cron"; project_id: string }
   | { topic: "cron_run_log"; project_id: string; run_id: string }
-  | { topic: "status_page" | "notifications"; workspace_id: string }
+  | { topic: "status_page" | "notifications" | "gitops"; workspace_id: string }
   | { topic: "workspace"; workspace_id: string }
   | { topic: "release_log"; release_id: string }
   | { topic: "container_log"; container_id: string }
