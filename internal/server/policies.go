@@ -156,26 +156,6 @@ func (a *Server) policiesAPI(w http.ResponseWriter, r *http.Request, uid string,
 	}
 }
 
-var (
-	cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
-	benchPrefix = netip.MustParsePrefix("198.18.0.0/15")
-)
-
-func isBlockedGitIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsValid() {
-		return true
-	}
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() || !ip.IsGlobalUnicast() {
-		return true
-	}
-	if cgnatPrefix.Contains(ip) || benchPrefix.Contains(ip) {
-		return true
-	}
-	return false
-}
-
 func isLocalHostname(host string) bool {
 	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	return h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".internal")
@@ -225,7 +205,7 @@ func (a *Server) checkGitSource(raw string, policy GitSourcePolicy, resolveDNS b
 			return nil, fmt.Errorf("private and local Git repository hosts are disabled by platform policy")
 		}
 		if ip, err := netip.ParseAddr(host); err == nil {
-			if isBlockedGitIP(ip) {
+			if !isPublicDestinationIP(ip) {
 				return nil, fmt.Errorf("private and link-local Git repository addresses are disabled by platform policy")
 			}
 			return nil, nil
@@ -244,7 +224,7 @@ func (a *Server) checkGitSource(raw string, policy GitSourcePolicy, resolveDNS b
 		}
 		addrs := make([]netip.Addr, 0, len(ips))
 		for _, ip := range ips {
-			if isBlockedGitIP(ip) {
+			if !isPublicDestinationIP(ip) {
 				return nil, fmt.Errorf("git host %q resolves to a private or link-local address blocked by platform policy", host)
 			}
 			addrs = append(addrs, ip.Unmap())

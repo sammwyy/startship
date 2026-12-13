@@ -105,10 +105,22 @@ func saveJSON(path string, value any) bool {
 	return err == nil && WritePrivate(path, raw) == nil
 }
 
-func ownedRuntime(ctx context.Context, id string, generation int64) bool {
-	template := "{{index .Config.Labels \"com.startship.agent.placement\"}} {{index .Config.Labels \"com.startship.agent.generation\"}}"
-	out, err := docker(ctx, nil, "container", "inspect", "--format", template, containerName(id))
-	return err == nil && strings.TrimSpace(string(out)) == id+" "+strconv.FormatInt(generation, 10)
+func runtimeOwnership(ctx context.Context, kind, name, id, workspace string, generation int64) (present, owned bool, err error) {
+	labels := ".Labels"
+	if kind == "container" {
+		labels = ".Config.Labels"
+	}
+	template := `{{index ` + labels + ` "` + placementLabel + `"}} {{index ` + labels + ` "` + labelWorkspace +
+		`"}} {{index ` + labels + ` "` + labelGeneration + `"}}`
+	out, err := docker(ctx, nil, kind, "inspect", "--format", template, name)
+	if err != nil {
+		list, listErr := listDockerNames(ctx, kind)
+		if listErr == nil && !strings.Contains("\n"+strings.TrimSpace(string(list))+"\n", "\n"+name+"\n") {
+			return false, false, nil
+		}
+		return false, false, err
+	}
+	return true, strings.TrimSpace(string(out)) == id+" "+workspace+" "+strconv.FormatInt(generation, 10), nil
 }
 
 func (e executor) deploy(ctx context.Context, c Command) (string, string) {
@@ -210,19 +222,34 @@ func (e executor) deploy(ctx context.Context, c Command) (string, string) {
 }
 
 func (e executor) stop(ctx context.Context, c Command) string {
-	if ownedRuntime(ctx, c.DeploymentID, c.Generation) {
-		if _, err := docker(ctx, nil, "container", "rm", "--force", containerName(c.DeploymentID)); err != nil {
-			return "stop_failed"
-		}
-	} else if _, err := docker(ctx, nil, "container", "inspect", containerName(c.DeploymentID)); err == nil {
-		return "runtime_identity_mismatch"
-	} else if _, err := docker(ctx, nil, "info", "--format", "{{.ServerVersion}}"); err != nil {
+	container := containerName(c.DeploymentID)
+	cPresent, cOwned, err := runtimeOwnership(ctx, "container", container, c.DeploymentID, c.WorkspaceID, c.Generation)
+	if err != nil {
 		return "docker_unavailable"
 	}
 	network := networkName(c.DeploymentID)
-	template := "{{index .Labels \"com.startship.agent.placement\"}} {{index .Labels \"com.startship.agent.generation\"}}"
-	out, err := docker(ctx, nil, "network", "inspect", "--format", template, network)
-	if err == nil && strings.TrimSpace(string(out)) == c.DeploymentID+" "+strconv.FormatInt(c.Generation, 10) {
+	nPresent, nOwned, err := runtimeOwnership(ctx, "network", network, c.DeploymentID, c.WorkspaceID, c.Generation)
+	if err != nil {
+		return "docker_unavailable"
+	}
+	raw, err := ReadPrivate(filepath.Join(e.dir, "runtime-"+c.DeploymentID+".json"))
+	if err == nil {
+		var endpoint runtimeEndpoint
+		if json.Unmarshal(raw, &endpoint) != nil || endpoint.WorkspaceID != c.WorkspaceID || endpoint.Generation != c.Generation {
+			return "runtime_identity_mismatch"
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "journal_error"
+	}
+	if cPresent && !cOwned || nPresent && !nOwned {
+		return "runtime_identity_mismatch"
+	}
+	if cPresent {
+		if _, err := docker(ctx, nil, "container", "rm", "--force", container); err != nil {
+			return "stop_failed"
+		}
+	}
+	if nPresent {
 		_, _ = docker(ctx, nil, "network", "rm", network)
 	}
 	_ = os.Remove(filepath.Join(e.dir, "runtime-"+c.DeploymentID+".json"))

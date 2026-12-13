@@ -341,7 +341,7 @@ var notificationClient = &http.Client{
 	Transport: &http.Transport{DialContext: dialNotification, DisableKeepAlives: true},
 }
 
-var notificationReservedNetworks = []netip.Prefix{
+var reservedDestinationNetworks = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("192.0.0.0/24"),
@@ -350,6 +350,12 @@ var notificationReservedNetworks = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
 	netip.MustParsePrefix("2002::/16"),
+}
+
+func isPublicDestinationIP(addr netip.Addr) bool {
+	ip := addr.Unmap()
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() &&
+		!slices.ContainsFunc(reservedDestinationNetworks, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
 func dialNotification(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -372,8 +378,7 @@ func dialPublicAddress(ctx context.Context, network, addr string, local bool) (n
 	dialer := net.Dialer{}
 	for _, address := range addresses {
 		ip := address.Unmap()
-		reserved := slices.ContainsFunc(notificationReservedNetworks, func(p netip.Prefix) bool { return p.Contains(ip) })
-		if !(local && ip.IsLoopback()) && (!ip.IsGlobalUnicast() || ip.IsPrivate() || reserved) {
+		if !(local && ip.IsLoopback()) && !isPublicDestinationIP(ip) {
 			continue
 		}
 		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))

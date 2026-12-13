@@ -26,7 +26,7 @@ func (e executor) relay(ctx context.Context, client *http.Client, endpoint strin
 	}
 	open, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if !ownedRuntime(open, t.DeploymentID, t.Generation) {
+	if _, owned, err := runtimeOwnership(open, "container", containerName(t.DeploymentID), t.DeploymentID, t.WorkspaceID, t.Generation); err != nil || !owned {
 		return
 	}
 	address, err := runtimeAddress(open, t.DeploymentID, t.Port)

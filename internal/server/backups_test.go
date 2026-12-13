@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -165,6 +167,41 @@ func TestBackupDestinationsValidateAndRedact(t *testing.T) {
 	waitFor(t, func() bool { d, _ := f.a.backupDestination(f.workspace.ID, local.ID); return d.VerifiedAt != nil })
 	accountRequest(t, f.h, "DELETE", f.ws("backup-destinations/"+s3.ID), "", f.bob, 403)
 	accountRequest(t, f.h, "DELETE", f.ws("backup-destinations/"+s3.ID), "", f.alice, 200)
+}
+
+func TestStageRestoreArchiveVerifiesExtractionInput(t *testing.T) {
+	var compressed bytes.Buffer
+	stats, err := backup.Compress(&compressed, bytes.NewReader(volumeTar(map[string]string{"data": "test data"})), backup.DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := compressed.Bytes()
+	m := backup.Manifest{
+		Format: backup.Format, Version: backup.ManifestVersion, BackupID: "backup",
+		Target: backup.Target{Kind: "volume"}, Adapter: "test", Consistency: backup.ConsistencyPaused,
+		Archive: backup.Archive{Object: backup.ArchiveName, Format: "tar", Compression: "gzip",
+			SizeBytes: int64(len(raw)), Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)),
+			Entries: stats.Entries, UncompressedBytes: stats.UncompressedBytes},
+		Encryption: backup.Encryption{Mode: "none"},
+	}
+	dir := t.TempDir()
+	changed := bytes.Clone(raw)
+	changed[4] ^= 1
+	if f, err := stageRestoreArchive(dir, m, bytes.NewReader(changed)); err == nil {
+		f.Close()
+		t.Fatal("staged archive did not match its manifest")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("rejected archive left staging files: %v, %v", entries, err)
+	}
+	f, err := stageRestoreArchive(dir, m, bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if b, err := io.ReadAll(f); err != nil || !bytes.Equal(b, raw) {
+		t.Fatalf("verified archive was not rewound: %v", err)
+	}
 }
 
 func TestBackupRunRestoreAndImport(t *testing.T) {

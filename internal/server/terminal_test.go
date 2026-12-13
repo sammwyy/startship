@@ -99,6 +99,28 @@ func TestTerminalShellPreference(t *testing.T) {
 	}
 }
 
+func TestDelegatedContainerAccessRejectsHostNamespaces(t *testing.T) {
+	dir := t.TempDir()
+	docker := `#!/bin/sh
+printf '[{"Id":"resolved","State":{"Running":true},"HostConfig":%s}]' "$TEST_HOST_CONFIG"
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, config := range []string{`{"Privileged":true}`, `{"PidMode":"host"}`, `{"IpcMode":"host"}`, `{"NetworkMode":"host"}`} {
+		t.Run(config, func(t *testing.T) {
+			t.Setenv("TEST_HOST_CONFIG", config)
+			if _, err := terminalContainer(context.Background(), "runtime"); err == nil {
+				t.Fatal("terminal accepted a host-privileged runtime")
+			}
+			if _, _, err := (fileTarget{container: "runtime"}).open(context.Background(), false); err == nil {
+				t.Fatal("file access accepted a host-privileged runtime")
+			}
+		})
+	}
+}
+
 func TestTerminalRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	docker := `#!/bin/sh

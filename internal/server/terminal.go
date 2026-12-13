@@ -76,23 +76,35 @@ func (m terminalMessage) size() *pty.Winsize {
 	return &pty.Winsize{Rows: m.Rows, Cols: m.Cols}
 }
 
+type dockerHostConfig struct {
+	Privileged     bool
+	ReadonlyRootfs bool
+	PidMode        string
+	IpcMode        string
+	NetworkMode    string
+	UsernsMode     string
+}
+
+func (c dockerHostConfig) sharesHost() bool {
+	return c.Privileged || (c.PidMode != "" && c.PidMode != "private") ||
+		c.IpcMode == "host" || strings.HasPrefix(c.IpcMode, "container:") ||
+		c.NetworkMode == "host" || strings.HasPrefix(c.NetworkMode, "container:") || c.UsernsMode == "host"
+}
+
 func terminalContainer(ctx context.Context, name string) (string, error) {
 	b, err := exec.CommandContext(ctx, "docker", "container", "inspect", "--", name).Output()
 	var containers []struct {
 		ID         string
 		State      struct{ Running, Paused bool }
-		HostConfig struct {
-			Privileged bool
-			PidMode    string
-		}
-		Mounts []struct{ Type string }
+		HostConfig dockerHostConfig
+		Mounts     []struct{ Type string }
 	}
 	if err != nil || json.Unmarshal(b, &containers) != nil || len(containers) != 1 || containers[0].ID == "" ||
 		!containers[0].State.Running || containers[0].State.Paused {
 		return "", errors.New("the container is not running")
 	}
 	c := containers[0]
-	if c.HostConfig.Privileged || (c.HostConfig.PidMode != "" && c.HostConfig.PidMode != "private") {
+	if c.HostConfig.sharesHost() {
 		return "", errors.New("terminals are unavailable for containers with host privileges")
 	}
 	for _, m := range c.Mounts {
