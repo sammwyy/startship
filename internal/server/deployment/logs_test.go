@@ -2,7 +2,6 @@ package deployment
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -12,11 +11,12 @@ import (
 
 func TestLogWriterBatchesAndRedactsBeforeAppend(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var batches []string
-		l := NewLogWriter("token", func(text string) error {
-			batches = append(batches, text)
+		batches := make(chan string, 2)
+		l := NewLogWriter("", func(text string) error {
+			batches <- text
 			return nil
 		})
+		l.SetSecret("token")
 		l.AddRedactions(map[string]string{"key": "secret"})
 		for _, input := range []string{"token ", "secret\xff"} {
 			if n, err := l.Write([]byte(input)); n != len(input) || err != nil {
@@ -24,13 +24,20 @@ func TestLogWriterBatchesAndRedactsBeforeAppend(t *testing.T) {
 			}
 		}
 		synctest.Wait()
-		if len(batches) != 0 {
-			t.Fatalf("flushed before the timer: %v", batches)
+		select {
+		case batch := <-batches:
+			t.Fatalf("flushed before the timer: %q", batch)
+		default:
 		}
 		time.Sleep(deploymentLogDelay)
 		synctest.Wait()
-		if !slices.Equal(batches, []string{"[REDACTED] [REDACTED]�"}) {
-			t.Fatalf("timer did not flush one redacted, valid UTF-8 batch: %v", batches)
+		select {
+		case batch := <-batches:
+			if batch != "[REDACTED] [REDACTED]�" || len(batches) != 0 {
+				t.Fatalf("timer did not flush one redacted, valid UTF-8 batch: %q", batch)
+			}
+		default:
+			t.Fatal("timer did not flush")
 		}
 	})
 }

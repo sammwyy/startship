@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"github.com/sammwyy/startship/internal/server/deployment"
 )
 
 func liveTestSession(t *testing.T, a *Server, uid string) (sid, token string) {
@@ -221,12 +222,12 @@ func TestLive(t *testing.T) {
 	if m := read(); m["type"] != "log" || m["data"] != "next" {
 		t.Fatalf("duplicated snapshot log: %v", m)
 	}
-	c.SetReadLimit(4 * deploymentLogBytes)
-	noisy := strings.Repeat("é", deploymentLogBytes/2+1)
+	c.SetReadLimit(4 * deployment.LogLimit)
+	noisy := strings.Repeat("é", deployment.LogLimit/2+1)
 	if _, err = logger.Write([]byte(noisy)); err != nil {
 		t.Fatal(err)
 	}
-	tail := noisy[len(noisy)-deploymentLogBytes*3/4:]
+	tail := noisy[len(noisy)-deployment.LogLimit*3/4:]
 	if m := read(); m["type"] != "log" || m["reset"] != true || m["data"] != tail {
 		t.Fatal("live subscriber did not get the retained tail")
 	}

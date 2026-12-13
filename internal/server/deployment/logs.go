@@ -105,6 +105,12 @@ func (l *LogWriter) flushLocked() error {
 	return l.err
 }
 
+func (l *LogWriter) SetSecret(secret string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.secret = secret
+}
+
 func (l *LogWriter) SetRedactions(values map[string]string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

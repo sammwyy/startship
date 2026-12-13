@@ -205,7 +205,7 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 		e = sourceErr
 		return
 	}
-	logger.secret = source.GitToken
+	logger.SetSecret(source.GitToken)
 	if source.GitHub != nil && checkout == "" {
 		source.Commit = app.Commit
 	}
