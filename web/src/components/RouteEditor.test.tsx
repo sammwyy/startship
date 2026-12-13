@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { RouteEditor } from "./RouteEditor";
 import { request } from "../services/api";
@@ -54,14 +55,16 @@ function setup(
 ) {
   const onSave = options.onSave || vi.fn().mockResolvedValue(undefined);
   render(
-    <RouteEditor
-      containers={[web]}
-      domains={[domain]}
-      workspaceId="w"
-      onCancel={vi.fn()}
-      {...options}
-      onSave={onSave}
-    />,
+    <MemoryRouter>
+      <RouteEditor
+        containers={[web]}
+        domains={[domain]}
+        workspaceId="w"
+        onCancel={vi.fn()}
+        {...options}
+        onSave={onSave}
+      />
+    </MemoryRouter>,
   );
   return { user: userEvent.setup(), onSave };
 }
@@ -86,6 +89,8 @@ describe("domain routing editor", () => {
         { ...certificate, id: "other", domains: ["other.test"] },
       ],
     });
+    await user.type(screen.getByLabelText("Hostname"), "example.com");
+    await user.click(screen.getByText("HTTPS and certificates"));
     expect(screen.getByText("https://")).toBeInTheDocument();
     expect(
       screen.queryByRole("option", { name: /other.test/ }),
@@ -113,6 +118,8 @@ describe("domain routing editor", () => {
       cert_pem: "CERT",
     } satisfies Certificate);
     const { user, onSave } = setup();
+    await user.type(screen.getByLabelText("Hostname"), "example.com");
+    await user.click(screen.getByText("HTTPS and certificates"));
     expect(screen.getByText("http://")).toBeInTheDocument();
     await user.click(
       screen.getByRole("option", { name: /Upload certificate/ }),
@@ -148,13 +155,11 @@ describe("domain routing editor", () => {
     const { user, onSave } = setup({
       route: { ...route, container_id: "web", host: "legacy.test", port: 0 },
     });
-    expect(screen.getByRole("button", { name: "Domain" })).toHaveTextContent(
-      "legacy.test (existing route)",
-    );
+    expect(screen.getByLabelText("Hostname")).toHaveValue("legacy.test");
     expect(
       screen.getByText(/outside the workspace’s registered domains/),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Hostname")).toBeDisabled();
+    expect(screen.getByLabelText("Hostname")).toBeEnabled();
     await user.clear(screen.getByLabelText("Path"));
     await user.type(screen.getByLabelText("Path"), "/status");
     expect(screen.getByText("legacy.test/status")).toBeInTheDocument();
@@ -162,8 +167,8 @@ describe("domain routing editor", () => {
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ host: "legacy.test", path_prefix: "/status" }),
     );
-    await user.click(screen.getByRole("button", { name: "Domain" }));
-    await user.click(screen.getByRole("option", { name: "example.com" }));
+    await user.clear(screen.getByLabelText("Hostname"));
+    await user.type(screen.getByLabelText("Hostname"), "example.com");
     expect(
       screen.queryByText(/outside the workspace’s registered domains/),
     ).not.toBeInTheDocument();
@@ -173,9 +178,7 @@ describe("domain routing editor", () => {
       domains: [],
       route: { ...route, container_id: "web", host: "legacy.test" },
     });
-    expect(screen.getByRole("button", { name: "Domain" })).toHaveTextContent(
-      "legacy.test (existing route)",
-    );
+    expect(screen.getByLabelText("Hostname")).toHaveValue("legacy.test");
     await user.click(screen.getByRole("button", { name: "Save route" }));
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ host: "legacy.test" }),
@@ -184,11 +187,19 @@ describe("domain routing editor", () => {
   it("automatically targets a single container and follows its detected port", async () => {
     const { user, onSave } = setup();
     expect(
-      screen.queryByRole("combobox", { name: "Container" }),
+      screen.queryByRole("button", { name: "Container" }),
     ).not.toBeInTheDocument();
     expect(screen.getByLabelText("Container port")).toHaveValue(3000);
-    expect(screen.getByRole("button", { name: "Domain" })).toHaveTextContent(
-      "example.com",
+    expect(screen.getByLabelText("Hostname")).toHaveFocus();
+    expect(
+      screen.getByText("Path and port settings").closest("details"),
+    ).not.toHaveAttribute("open");
+    expect(
+      screen.getByText("HTTPS and certificates").closest("details"),
+    ).not.toHaveAttribute("open");
+    await user.type(
+      screen.getByLabelText("Hostname"),
+      " https://EXAMPLE.com/ ",
     );
     await user.click(screen.getByRole("button", { name: "Connect domain" }));
     expect(onSave).toHaveBeenCalledWith({
@@ -203,16 +214,15 @@ describe("domain routing editor", () => {
   });
   it("updates the destination port when choosing a container and saves a custom port and wildcard path", async () => {
     const { user, onSave } = setup({ containers: [web, api] });
-    await user.selectOptions(screen.getByLabelText("Container"), "api");
+    await user.type(screen.getByLabelText("Hostname"), "service.example.com");
+    await user.click(screen.getByRole("button", { name: "Container" }));
+    await user.click(screen.getByRole("option", { name: "backend" }));
+    await user.click(screen.getByText("Path and port settings"));
     expect(screen.getByLabelText("Container port")).toHaveValue(8080);
     await user.clear(screen.getByLabelText("Container port"));
     await user.type(screen.getByLabelText("Container port"), "9000");
-    await user.click(screen.getByRole("button", { name: "Domain" }));
-    await user.click(screen.getByRole("option", { name: "*.example.com" }));
-    await user.type(screen.getByLabelText("Subdomain"), "service");
     await user.clear(screen.getByLabelText("Path"));
     await user.type(screen.getByLabelText("Path"), "api");
-    await user.click(screen.getByText("Path forwarding"));
     await user.click(
       screen.getByLabelText("Remove the path prefix before forwarding"),
     );
@@ -230,8 +240,10 @@ describe("domain routing editor", () => {
   });
   it("preserves the target, host, port and path behavior when editing", async () => {
     const { user, onSave } = setup({ containers: [web, api], route });
-    expect(screen.getByLabelText("Container")).toHaveValue("api");
-    expect(screen.getByLabelText("Subdomain")).toHaveValue("api");
+    expect(screen.getByRole("button", { name: "Container" })).toHaveTextContent(
+      "backend",
+    );
+    expect(screen.getByLabelText("Hostname")).toHaveValue("api.example.com");
     expect(screen.getByLabelText("Container port")).toHaveValue(9000);
     expect(
       screen.getByLabelText("Remove the path prefix before forwarding"),
@@ -271,10 +283,13 @@ describe("domain routing editor", () => {
     const { user } = setup({
       onSave: vi.fn().mockRejectedValue(new Error("route already exists")),
     });
+    await user.type(screen.getByLabelText("Hostname"), "example.com");
     await user.click(screen.getByRole("button", { name: "Connect domain" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "route already exists",
     );
     expect(screen.getByLabelText("Container port")).toHaveValue(3000);
+    await user.type(screen.getByLabelText("Hostname"), "a");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

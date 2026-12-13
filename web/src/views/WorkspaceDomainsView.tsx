@@ -4,11 +4,12 @@ import { useParams } from "react-router-dom";
 import { useUI } from "../providers/UIProvider";
 import { request } from "../services/api";
 import type { DomainGrant, WorkspaceDomain } from "../services/types";
-import { text } from "../lib/project";
+import { normalizeDomainName } from "../lib/domains";
 import { Heading } from "../components/Heading";
 import { AsyncForm, Empty, Field } from "../components/ui";
 import { domainPatterns } from "../components/HostPicker";
 import { Icon } from "../components/Icon";
+import { ServicePicker } from "../components/ServiceUI";
 import {
   DomainPolicyEditor,
   domainMutationPath,
@@ -52,17 +53,27 @@ export function WorkspaceDomainsView() {
       <Heading
         kicker="Workspace"
         title="Domains"
-        subtitle="Manage hostname ownership and delegate access to projects and environments."
+        subtitle="Add domains your projects can use, then point their DNS to this server."
       />
       <section className="workspace-domains">
+        {data.can_manage && (
+          <WorkspaceDomainForm
+            key={id}
+            path={path}
+            onAdded={async (domain, policy) => {
+              await refresh();
+              setEditing(policy === "all" ? "" : domain.id);
+            }}
+          />
+        )}
         {data.domains.length ? (
-          <div className="panel table-panel">
+          <div className="panel table-panel workspace-domain-list">
             <table className="domain-table">
               <thead>
                 <tr>
                   <th>Domain</th>
                   <th>DNS</th>
-                  <th>Coverage and access</th>
+                  <th>Project access</th>
                   <th>Routes</th>
                   <th />
                 </tr>
@@ -73,7 +84,7 @@ export function WorkspaceDomainsView() {
                     <td>
                       <span className="domain-name">
                         <Icon name="globe" />
-                        {d.name}
+                        <span>{d.name}</span>
                       </span>
                       {!d.verified &&
                         d.verification_record &&
@@ -84,9 +95,11 @@ export function WorkspaceDomainsView() {
                           </div>
                         )}
                     </td>
-                    <td>{d.verified ? "Verified" : "Unverified"}</td>
-                    <td>
-                      <div className="chips">
+                    <td data-label="DNS">
+                      {d.verified ? "Verified" : "Unverified"}
+                    </td>
+                    <td data-label="Project access">
+                      <div className="workspace-domain-patterns">
                         {domainPatterns(d).map((p) => (
                           <code className="domain-pattern" key={p}>
                             {p}
@@ -113,10 +126,10 @@ export function WorkspaceDomainsView() {
                         ))}
                       </div>
                     </td>
-                    <td>{d.routes}</td>
+                    <td data-label="Routes">{d.routes}</td>
                     <td className="row-actions">
                       {data.can_manage && (
-                        <>
+                        <div className="workspace-domain-actions">
                           {!d.verified && (
                             <button
                               disabled={verifying === d.id}
@@ -132,7 +145,7 @@ export function WorkspaceDomainsView() {
                             }
                           >
                             {editing === d.id
-                              ? "Close policies"
+                              ? "Close access"
                               : "Manage access"}
                           </button>
                           <button
@@ -165,7 +178,7 @@ export function WorkspaceDomainsView() {
                             <Icon name="trash" />
                             Remove
                           </button>
-                        </>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -175,7 +188,9 @@ export function WorkspaceDomainsView() {
           </div>
         ) : (
           <Empty title="No domains yet">
-            A workspace administrator adds the domains projects can use.
+            {data.can_manage
+              ? "Add a domain above to make it available to your projects."
+              : "A workspace administrator adds the domains projects can use."}
           </Empty>
         )}
         {data.can_manage && current && (
@@ -188,46 +203,111 @@ export function WorkspaceDomainsView() {
             onChange={refresh}
           />
         )}
-        {data.can_manage && (
-          <AsyncForm
-            className="panel panel-pad domain-form"
-            onSubmit={async (form, element) => {
-              await request(domainMutationPath(path, form), {
-                name: text(form, "name"),
-                subdomains: form.has("subdomains"),
-              });
-              element.reset();
-              await refresh();
-              ui.notify("Domain added");
-            }}
-          >
-            <Field
-              label="Domain"
-              name="name"
-              required
-              placeholder="example.com or *.example.com"
-              autoComplete="off"
-            />
-            <label className="inline-check">
-              <input type="checkbox" name="subdomains" />
-              Include descendant coverage
-            </label>
-            <p className="small muted">
-              New coverage starts Restricted. Add assignments or change its
-              policy after registering.
-            </p>
-            <label className="inline-check">
-              <input type="checkbox" name="detach" />
-              Detach public routes that would no longer be allowed under this
-              more-specific domain
-            </label>
-            <button className="primary">
-              <Icon name="plus" />
-              Add domain
-            </button>
-          </AsyncForm>
-        )}
       </section>
     </>
+  );
+}
+
+function WorkspaceDomainForm({
+  path,
+  onAdded,
+}: {
+  path: string;
+  onAdded: (domain: WorkspaceDomain, policy: string) => Promise<void>;
+}) {
+  const ui = useUI();
+  const [name, setName] = useState("");
+  const [policy, setPolicy] = useState("restricted");
+  const [subdomains, setSubdomains] = useState(false);
+  const normalized = normalizeDomainName(name);
+  const wildcard = normalized.startsWith("*.");
+  return (
+    <AsyncForm
+      className="panel panel-pad workspace-domain-form"
+      clearErrorOnChange
+      onSubmit={async (form, element) => {
+        const domain = await request<WorkspaceDomain>(
+          domainMutationPath(path, form),
+          {
+            name: normalized,
+            subdomains: wildcard || subdomains,
+            policies: {
+              ...(!wildcard && { apex: policy }),
+              ...((wildcard || subdomains) && { descendants: policy }),
+            },
+          },
+        );
+        await onAdded(domain, policy);
+        element.reset();
+        setName("");
+        setSubdomains(false);
+        setPolicy("restricted");
+        ui.notify(
+          policy === "all"
+            ? "Domain added — available to all projects"
+            : "Domain added — assign project access below",
+        );
+      }}
+    >
+      <div className="workspace-domain-fields">
+        <div>
+          <Field
+            label="Domain"
+            name="name"
+            required
+            placeholder="example.com or *.example.com"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={() => setName(normalized)}
+          />
+          {!wildcard && (
+            <label className="inline-check workspace-domain-subdomains">
+              <input
+                type="checkbox"
+                checked={subdomains}
+                onChange={(event) => setSubdomains(event.target.checked)}
+              />
+              Also allow subdomains, such as app.example.com
+            </label>
+          )}
+          {wildcard && (
+            <p className="small muted">
+              Only subdomains are included. Add the root domain separately if
+              you need it.
+            </p>
+          )}
+        </div>
+        <div>
+          <ServicePicker
+            label="Project access"
+            value={policy}
+            options={policyOptions}
+            onChange={setPolicy}
+          />
+          <p className="small muted">
+            {policy === "all"
+              ? "Every project in this workspace can connect this domain."
+              : "Choose which projects can use this domain after adding it."}
+          </p>
+        </div>
+      </div>
+      <details>
+        <summary>Advanced options</summary>
+        <label className="inline-check">
+          <input type="checkbox" name="detach" />
+          Detach public routes that would no longer be allowed under this
+          more-specific domain
+        </label>
+      </details>
+      <div className="workspace-domain-submit">
+        <button className="primary">
+          <Icon name="plus" />
+          Add domain
+        </button>
+      </div>
+    </AsyncForm>
   );
 }
