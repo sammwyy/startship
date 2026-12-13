@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -128,6 +129,34 @@ func (f *flaky) Put(ctx context.Context, key string, r io.Reader) (int64, error)
 }
 
 type errReader struct{}
+
+type storageFaultReader struct{ err error }
+
+func (r storageFaultReader) Read([]byte) (int, error) { return 0, r.err }
+
+func TestLocalPutPreservesPublishedObjectOnStorageFault(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	st := Local{Dir: dir}
+	const key = "fixture/manifest.json"
+	if _, err := st.Put(ctx, key, strings.NewReader("previous")); err != nil {
+		t.Fatal(err)
+	}
+	for _, fault := range []error{syscall.ENOSPC, syscall.EACCES} {
+		input := io.MultiReader(strings.NewReader("partial"), storageFaultReader{fault})
+		if _, err := st.Put(ctx, key, input); !errors.Is(err, fault) {
+			t.Fatalf("storage fault %v: %v", fault, err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, key))
+		if err != nil || string(data) != "previous" {
+			t.Fatalf("published object corrupted: %q, %v", data, err)
+		}
+		names, err := os.ReadDir(filepath.Join(dir, "fixture"))
+		if err != nil || len(names) != 1 {
+			t.Fatalf("staging left after error: %v, %v", names, err)
+		}
+	}
+}
 
 func (errReader) Read([]byte) (int, error) { return 0, TransientError{errors.New("connection reset")} }
 

@@ -687,30 +687,31 @@ func (a *Server) updateProjectRuntime(id, ip, health string) error {
 		if err != nil {
 			return err
 		}
-		if health == "missing" {
-			d.Status = "failed"
-			appendDeploymentLog(&d, "container unavailable after restart\n")
-		} else {
-			d.IP = ip
-		}
-		if err := tx.Save(d); err != nil {
-			return err
-		}
-		if d.ReleaseID == "" {
-			return nil
-		}
-		var endpoints []store.OutputEndpoint
-		if ip != "" {
-			endpoints = []store.OutputEndpoint{{IP: ip, Port: d.Port}}
-		} else {
-			endpoints = []store.OutputEndpoint{}
-		}
-		value, err := json.Marshal(endpoints)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec("UPDATE deployment_outputs SET health=?,endpoints=? WHERE id=? AND deployment_id=?",
-			health, string(value), d.ID, d.ReleaseID)
-		return err
+		return writeProjectRuntime(tx, d, ip, health)
 	})
+}
+
+func writeProjectRuntime(tx *store.Tx, d Record, ip, health string) error {
+	if health == "missing" {
+		d.Status = "failed"
+		appendDeploymentLog(&d, "container unavailable after restart\n")
+	}
+	d.IP = ip
+	if err := tx.Save(d); err != nil {
+		return err
+	}
+	if d.ReleaseID == "" {
+		return nil
+	}
+	endpoints := []store.OutputEndpoint{}
+	if ip != "" {
+		endpoints = append(endpoints, store.OutputEndpoint{IP: ip, Port: d.Port})
+	}
+	value, err := json.Marshal(endpoints)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec("UPDATE deployment_outputs SET health=?,endpoints=? WHERE id=? AND deployment_id=?",
+		health, string(value), d.ID, d.ReleaseID)
+	return err
 }

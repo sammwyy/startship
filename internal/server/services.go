@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os/exec"
 	"path"
 	"regexp"
@@ -260,22 +261,40 @@ func (a *Server) reconcileServices() {
 		if s.NodeID != "" {
 			continue
 		}
-		if s.Status == "restoring" {
-			s.Status, s.LastError = "failed", "restore interrupted by a daemon restart"
-			a.saveService(s)
-			continue
-		}
 		if s.Status == "running" || s.Status == "pending" || s.Status == "pulling" || s.Status == "starting" {
-			go func(s Service) {
-				lock := serviceLock(s.ID)
+			go func(id string) {
+				lock := serviceLock(id)
 				lock.Lock()
 				defer lock.Unlock()
-				if _, err := a.serviceDocker("container", "inspect", serviceContainer(s.ID)); err != nil || s.Status != "running" {
+				s, err := getResource[Service](a, "services", id)
+				if err != nil || s.NodeID != "" {
+					return
+				}
+				switch s.Status {
+				case "running", "pending", "pulling", "starting":
+				default:
+					return
+				}
+				_, err = a.serviceDocker("container", "inspect", serviceContainer(s.ID))
+				if err != nil && !missingContainer(err) {
+					log.Printf("Service %s startup inspection: %v", s.ID, err)
+					return
+				}
+				if err != nil || s.Status != "running" {
 					a.serviceAction(s.ID, "recreate")
 				} else {
 					a.connectService(s)
 				}
-			}(s)
+			}(s.ID)
+		}
+	}
+}
+
+func (a *Server) reconcileInterruptedServices() {
+	for _, s := range listResources[Service](a, "services", "") {
+		if s.NodeID == "" && s.Status == "restoring" {
+			s.Status, s.LastError = "failed", "restore interrupted by a daemon restart"
+			a.saveService(s)
 		}
 	}
 }

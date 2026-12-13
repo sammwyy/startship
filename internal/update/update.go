@@ -250,6 +250,10 @@ func (c *Client) checksums(ctx context.Context, version string) (map[string]stri
 // least the first is required), verifies their SHA-256 checksums and atomically
 // replaces them. Nothing is replaced unless every download verifies.
 func (c *Client) Install(ctx context.Context, version, dir string, names []string) ([]string, error) {
+	return c.InstallAndActivate(ctx, version, dir, names, nil)
+}
+
+func (c *Client) InstallAndActivate(ctx context.Context, version, dir string, names []string, activate func() error) ([]string, error) {
 	if !ValidVersion(version) {
 		return nil, fmt.Errorf("invalid version %q", version)
 	}
@@ -287,12 +291,50 @@ func (c *Client) Install(ctx context.Context, version, dir string, names []strin
 		}
 		ready = append(ready, staged{tmp, dst})
 	}
+	if len(ready) == 0 {
+		return nil, nil
+	}
+	rollbackDir, err := os.MkdirTemp(dir, ".startship-rollback-")
+	if err != nil {
+		return nil, err
+	}
+	keepRollback := false
+	defer func() {
+		if !keepRollback {
+			os.RemoveAll(rollbackDir)
+		}
+	}()
+	backup := func(dst string) string { return filepath.Join(rollbackDir, filepath.Base(dst)) }
+	for _, s := range ready {
+		if err := os.Link(s.dst, backup(s.dst)); err != nil {
+			return nil, fmt.Errorf("keep previous binary %s: %w", s.dst, err)
+		}
+	}
 	var installed []string
+	rollback := func(cause error) ([]string, error) {
+		var failures []error
+		for i := len(installed) - 1; i >= 0; i-- {
+			dst := installed[i]
+			if err := os.Rename(backup(dst), dst); err != nil {
+				failures = append(failures, err)
+			}
+		}
+		if len(failures) > 0 {
+			keepRollback = true
+			return nil, errors.Join(cause, fmt.Errorf("could not restore binaries; remaining copies in %s: %w", rollbackDir, errors.Join(failures...)))
+		}
+		return nil, cause
+	}
 	for _, s := range ready {
 		if err := os.Rename(s.tmp, s.dst); err != nil {
-			return installed, err
+			return rollback(err)
 		}
 		installed = append(installed, s.dst)
+	}
+	if activate != nil {
+		if err := activate(); err != nil {
+			return rollback(err)
+		}
 	}
 	ready = nil
 	return installed, nil

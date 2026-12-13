@@ -384,6 +384,40 @@ func TestBackupRetryReconcileAndRetention(t *testing.T) {
 	}
 }
 
+func TestRestoreOntoCleanInstallation(t *testing.T) {
+	source := newBackupFixture(t)
+	s := source.service(t, `{"name":"db","engine":"postgresql"}`)
+	dest := decodeBody[backupDestination](t, accountRequest(t, source.h, "POST", source.ws("backup-destinations"), `{"name":"Disk","kind":"local"}`, source.alice, 201).Body.Bytes())
+	target := decodeBody[backupTarget](t, accountRequest(t, source.h, "POST", source.ws("backup-targets"), `{"resource_id":"`+s.ID+`"}`, source.alice, 200).Body.Bytes())
+	run := decodeBody[backupRun](t, accountRequest(t, source.h, "POST", source.ws("backup-targets/"+target.ID+"/runs"),
+		`{"destination_id":"`+dest.ID+`"}`, source.alice, 202).Body.Bytes())
+	waitFor(t, func() bool { return source.run(t, run.ID).State == "completed" })
+
+	clean := newBackupFixture(t)
+	t.Setenv("STARTSHIP_BACKUP_LOCAL_ROOTS", source.root)
+	empty := clean.service(t, `{"name":"empty","engine":"postgresql"}`)
+	local := decodeBody[backupDestination](t, accountRequest(t, clean.h, "POST", clean.ws("backup-destinations"),
+		`{"name":"Disk","kind":"local","config":`+string(dest.Config)+`}`, clean.alice, 201).Body.Bytes())
+	imported := decodeBody[importResult](t, accountRequest(t, clean.h, "POST", clean.ws("backup-imports"),
+		`{"destination_id":"`+local.ID+`"}`, clean.alice, 200).Body.Bytes())
+	runs, _, err := clean.a.backupRuns(clean.workspace.ID, "", 10, nil)
+	if err != nil || imported.Imported != 1 || len(runs) != 1 || runs[0].ID == run.ID {
+		t.Fatalf("clean import: %+v (%d runs), %v", imported, len(runs), err)
+	}
+	restore := decodeBody[restoreRun](t, accountRequest(t, clean.h, "POST", clean.ws("restores"),
+		`{"backup_id":"`+runs[0].ID+`","service_id":"`+empty.ID+`"}`, clean.alice, 202).Body.Bytes())
+	waitFor(t, func() bool {
+		r, _ := clean.a.restoreRun(clean.workspace.ID, restore.ID)
+		return r.State == "completed"
+	})
+	for name, want := range source.data {
+		if got := clean.restored()[name]; got != want {
+			t.Errorf("restored %s = %q, want %q", name, got, want)
+		}
+	}
+	accountRequest(t, clean.h, "POST", clean.ws("restores/"+restore.ID+"/confirm"), "", clean.alice, 200)
+}
+
 func TestBackupMCPRestrictions(t *testing.T) {
 	scope := &tokenScope{mcp: true, api: false}
 	ctx := context.WithValue(context.Background(), mcpCallKey{}, true)

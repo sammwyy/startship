@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"golang.org/x/crypto/acme"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -220,9 +221,10 @@ func (a *Server) startIssuance(id string) bool {
 			if err != nil {
 				c.Status = "failed"
 				c.LastError = err.Error()
-				a.saveCertificate(c)
-			} else {
-				a.saveCertificate(updated)
+				updated = c
+			}
+			if err := a.saveCertificate(updated); err != nil {
+				log.Printf("Persist certificate issuance result for %s: %v", id, err)
 			}
 		}
 		a.issuing.Delete(id)
@@ -358,17 +360,34 @@ func (a *Server) ensureDashboardCertificate() {
 	}
 }
 
-func (a *Server) watchCertificates(ctx context.Context) {
+func (a *Server) recoverCertificateIssuance(includePending bool) {
 	for _, c := range a.certificates("") {
-		if c.Status == "issuing" || c.Status == "pending" {
-			c.Status = "failed"
-			c.LastError = "issuance interrupted by restart"
-			a.saveCertificate(c)
-			if c.Source == "acme" {
-				a.startIssuance(c.ID)
-			}
+		if c.Status != "issuing" && !(includePending && c.Status == "pending") {
+			continue
+		}
+		a.certMu.Lock()
+		current, err := a.certificate(c.ID)
+		_, busy := a.issuing.Load(c.ID)
+		if err != nil || busy || current.Status != c.Status {
+			a.certMu.Unlock()
+			continue
+		}
+		current.Status = "failed"
+		current.LastError = "issuance interrupted before the result was recorded"
+		err = a.saveCertificate(current)
+		a.certMu.Unlock()
+		if err != nil {
+			log.Printf("Recover interrupted certificate issuance for %s: %v", c.ID, err)
+			continue
+		}
+		if current.Source == "acme" {
+			a.startIssuance(c.ID)
 		}
 	}
+}
+
+func (a *Server) watchCertificates(ctx context.Context) {
+	a.recoverCertificateIssuance(true)
 	a.ensureDashboardCertificate()
 	a.renewCertificates(time.Now())
 	ticker := time.NewTicker(time.Hour)
@@ -378,6 +397,7 @@ func (a *Server) watchCertificates(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			a.recoverCertificateIssuance(false)
 			a.renewCertificates(now)
 		}
 	}

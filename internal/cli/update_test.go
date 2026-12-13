@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -133,4 +134,65 @@ func TestApplyRequest(t *testing.T) {
 	if err := update.ReadJSON(status, &s); err != nil || s.State != "failed" || s.Error == "" {
 		t.Fatal(s, err)
 	}
+}
+
+func TestSelfUpdateKeepsDataAndRollsBackOnRestartError(t *testing.T) {
+	c, _, dir, _ := updateFixture(t)
+	state := t.TempDir()
+	data := filepath.Join(state, "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STARTSHIP_DATA", data)
+	const persisted = "existing installation state"
+	sentinel := filepath.Join(data, "startship.db")
+	if err := os.WriteFile(sentinel, []byte(persisted), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	req, status := filepath.Join(state, "request.json"), filepath.Join(state, "status.json")
+	t.Setenv("STARTSHIP_UPDATE_REQUEST", req)
+	t.Setenv("STARTSHIP_UPDATE_STATUS", status)
+	restartErr := errors.New("cannot restart service")
+	c.restart = func() (bool, error) {
+		var progress update.Status
+		if err := update.ReadJSON(status, &progress); err != nil || progress.State != "running" {
+			t.Fatalf("update was not running at restart: %+v %v", progress, err)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "startshipd"))
+		if err != nil || string(b) != "daemon v1.5.0" {
+			t.Fatalf("restart did not see new daemon: %q %v", b, err)
+		}
+		return false, restartErr
+	}
+	checkData := func() {
+		t.Helper()
+		if got, err := os.ReadFile(sentinel); err != nil || string(got) != persisted {
+			t.Fatalf("installation data changed: %q %v", got, err)
+		}
+	}
+	request := func() error {
+		t.Helper()
+		if err := update.WriteJSON(req, update.Request{Version: "v1.5.0"}, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		return c.run([]string{"update", "apply-request"})
+	}
+	if err := request(); !errors.Is(err, restartErr) {
+		t.Fatalf("apply restart failure: %v", err)
+	}
+	for _, name := range update.Binaries {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != "old" {
+			t.Fatalf("rollback of %s: %q %v", name, got, err)
+		}
+	}
+	var result update.Status
+	if err := update.ReadJSON(status, &result); err != nil || result.State != "failed" {
+		t.Fatalf("failed update status: %+v %v", result, err)
+	}
+	checkData()
+	c.restart = func() (bool, error) { return true, nil }
+	if err := request(); err != nil {
+		t.Fatal(err)
+	}
+	checkData()
 }
