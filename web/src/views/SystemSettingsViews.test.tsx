@@ -12,7 +12,7 @@ import type {
   RouterConfig,
   RouterSettings,
 } from "../services/types";
-import { NodeSettingsView } from "./NodeSettingsView";
+import { SystemNetworkView } from "./SystemSettingsViews";
 
 const session = vi.hoisted(() => ({ user: { platform_admin: true } }));
 vi.mock("../providers/SessionProvider", () => ({ useSession: () => session }));
@@ -34,7 +34,7 @@ function renderView(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const view = <NodeSettingsView />;
+  const view = <SystemNetworkView />;
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -109,7 +109,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps connection status and settings on General without update or firewall controls", async () => {
+it("keeps dashboard connection and router settings together without unrelated controls", async () => {
   const dashboard = renderView(false, "Dashboard");
   await dashboard.findByRole("button", {
     name: "Dashboard listen addresses interface",
@@ -117,8 +117,8 @@ it("keeps connection status and settings on General without update or firewall c
   expect(dashboard.getByText(/^Dashboard connection:/)).toBeVisible();
   expect(screen.getByRole("region", { name: "Router" })).toBeVisible();
   expect(
-    screen.getByRole("region", { name: "Dashboard appearance" }),
-  ).toBeVisible();
+    screen.queryByRole("region", { name: "Dashboard theme" }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("region", { name: "Startship node" }),
   ).not.toBeInTheDocument();

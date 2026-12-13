@@ -35,10 +35,33 @@ it("finds platform access pages under System with the appropriate permissions", 
       .map(({ id, context }) => [id, context]);
   expect(accessPages([])).toEqual([["/system/roles", "System"]]);
   expect(accessPages(["users.manage", "audit.view"])).toEqual([
-    ["/system/roles", "System"],
     ["/system/users", "System"],
+    ["/system/roles", "System"],
     ["/system/audit", "System"],
   ]);
+});
+
+it("distinguishes host filtering from the workspace WAF in search", () => {
+  const host = dashboardCommands(
+    [],
+    (permission) => permission === "network.firewall",
+    false,
+    false,
+    false,
+  );
+  expect(host.find(({ label }) => label === "Host firewall")).toMatchObject({
+    id: "/system/host-firewall",
+    keywords: expect.stringContaining("IP"),
+  });
+  const team = { ...workspace, permissions: ["firewall.view"] };
+  expect(
+    contextualCommands(team, undefined, can).find(
+      ({ label }) => label === "Workspace firewall",
+    ),
+  ).toMatchObject({
+    id: "/workspace/studio/firewall",
+    keywords: expect.stringContaining("WAF"),
+  });
 });
 
 it("keeps the project and its workspace configuration together without leaking other scopes", () => {
@@ -241,5 +264,5 @@ it("scopes deploy, runtime terminal and Files commands and never treats a volume
     dashboardCommands([workspace], can, false, false, false).map(
       ({ id }) => id,
     ),
-  ).not.toContain("/system/network-firewall");
+  ).not.toContain("/system/host-firewall");
 });

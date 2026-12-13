@@ -78,7 +78,7 @@ export function NetworkFirewallView() {
   return (
     <div className="firewall-page fw-network">
       {!allowed ? (
-        <Empty title="Network firewall access required">
+        <Empty title="Host firewall access required">
           This page requires the platform network.firewall permission.
         </Empty>
       ) : (
@@ -101,7 +101,7 @@ export function NetworkFirewallView() {
                         <h2>
                           {data.enabled
                             ? "Network protection"
-                            : "Network firewall is disabled"}
+                            : "Host firewall is disabled"}
                         </h2>
                         <p>
                           {data.enabled
@@ -268,7 +268,7 @@ export function NetworkFirewallView() {
                       <p>
                         {data.enabled
                           ? "Add an IP address, CIDR or country to block traffic."
-                          : "Enable the network firewall to add rules."}
+                          : "Enable the host firewall to add rules."}
                       </p>
                     </div>
                   )}

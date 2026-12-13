@@ -155,6 +155,19 @@ async function pick(label: string, value: string) {
   await userEvent.click(within(menu).getByRole("option", { name: value }));
 }
 describe("workspace firewall", () => {
+  it("distinguishes workspace HTTP filtering and links to host filtering", () => {
+    mount();
+    expect(
+      screen.getByRole("heading", { name: "Workspace firewall" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Filter HTTP requests to this workspace/),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Host firewall" })).toHaveAttribute(
+      "href",
+      "/system/host-firewall",
+    );
+  });
   it("renders live snapshots, subscribes without a policy GET, and replaces the cache", async () => {
     const { container, client } = mount();
     expect(screen.getByText("203.0.113.5")).toBeInTheDocument();
@@ -526,7 +539,7 @@ describe("network firewall", () => {
   it("explains the disabled state, requirements and installer configuration", async () => {
     const { container } = network();
     expect(
-      await screen.findByText("Network firewall is disabled"),
+      await screen.findByText("Host firewall is disabled"),
     ).toBeInTheDocument();
     expect(screen.getByText("network_firewall = true")).toBeInTheDocument();
     expect(
@@ -570,7 +583,7 @@ describe("network firewall", () => {
       error: "ipset list -n: Operation not permitted",
     });
     network();
-    await screen.findByText("Network firewall is disabled");
+    await screen.findByText("Host firewall is disabled");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(
       screen.queryByText(/Operation not permitted/),

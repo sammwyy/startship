@@ -7,9 +7,9 @@ export function SystemUpdateLink() {
   const { data } = useQuery(queries.updates());
   return (
     <NavLink
-      to="/system"
+      to="/system/overview"
       className="sidebar-selector"
-      title={data?.update_available ? "Update available" : "Node settings"}
+      title={data?.update_available ? "Update available" : "System settings"}
       aria-label={
         data?.update_available ? "System: update available" : "System"
       }

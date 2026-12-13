@@ -1,29 +1,47 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSession } from "../providers/SessionProvider";
 import { queries } from "../services/queries";
 import { AuditView } from "../views/access/AuditView";
 import { UsersView } from "../views/access/UsersView";
 import { SystemLayout, SystemPage } from "./SystemLayout";
+import { DashboardLayout } from "./DashboardLayout";
+import {
+  SystemAppearanceView,
+  SystemObservabilityView,
+} from "../views/SystemSettingsViews";
 
 vi.mock("../providers/SessionProvider", () => ({ useSession: vi.fn() }));
 vi.mock("../providers/UIProvider", () => ({
-  useUI: () => ({ openNavigation: vi.fn() }),
+  useUI: () => ({ openNavigation: vi.fn(), setNavigation: vi.fn() }),
 }));
 vi.mock("../views/access/ActivityView", () => ({
   ActivityFeed: () => <p>Platform audit feed</p>,
 }));
 
+const dialogClose = HTMLDialogElement.prototype.close;
+beforeEach(() => {
+  HTMLDialogElement.prototype.close = vi.fn();
+});
+afterEach(() => {
+  HTMLDialogElement.prototype.close = dialogClose;
+  localStorage.removeItem("workspace");
+});
+
 function renderSystem(path: string, permissions: string[] = []) {
   vi.mocked(useSession).mockReturnValue({
     ...useSessionDefaults,
+    user: { id: "member", username: "member" },
     can: (permission) => permissions.includes(permission),
   });
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity } },
   });
+  client.setQueryData(queries.workspaces().queryKey, [
+    { id: "studio", name: "Studio", permissions: ["firewall.view"] },
+  ]);
   client.setQueryData(queries.updates().queryKey, {
     current: "0.1.0",
     commit: "abc",
@@ -35,14 +53,26 @@ function renderSystem(path: string, permissions: string[] = []) {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/system" element={<SystemLayout />} />
-          <Route path="/system/updates" element={<SystemLayout />} />
-          <Route
-            path="/system/roles/:roleId"
-            element={<SystemPage title="Roles">Role details</SystemPage>}
-          />
-          <Route path="/system/users" element={<UsersView />} />
-          <Route path="/system/audit" element={<AuditView />} />
+          <Route element={<DashboardLayout />}>
+            <Route element={<SystemLayout />}>
+              <Route path="/system/updates" element={null} />
+              <Route path="/system/host-firewall" element={null} />
+              <Route
+                path="/system/appearance"
+                element={<SystemAppearanceView />}
+              />
+              <Route
+                path="/system/observability"
+                element={<SystemObservabilityView />}
+              />
+            </Route>
+            <Route
+              path="/system/roles/:roleId"
+              element={<SystemPage title="Roles">Role details</SystemPage>}
+            />
+            <Route path="/system/users" element={<UsersView />} />
+            <Route path="/system/audit" element={<AuditView />} />
+          </Route>
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -61,6 +91,56 @@ const useSessionDefaults: ReturnType<typeof useSession> = {
   user: null,
   error: null,
 };
+
+it("uses one grouped sidebar and keeps appearance separate from platform settings", () => {
+  const nav = renderSystem("/system/appearance");
+  expect(nav.getByText("Platform")).toBeVisible();
+  expect(nav.getByText("Preferences")).toBeVisible();
+  expect(nav.getByRole("link", { name: "Back to workspace" })).toHaveAttribute(
+    "href",
+    "/workspace/studio",
+  );
+  expect(
+    nav.getByRole("link", { name: "Appearance", current: "page" }),
+  ).toBeVisible();
+  expect(
+    nav.queryByRole("link", { name: "Observability" }),
+  ).not.toBeInTheDocument();
+  expect(nav.queryByText("Security")).not.toBeInTheDocument();
+  const main = within(screen.getByRole("main"));
+  expect(main.queryByRole("navigation")).not.toBeInTheDocument();
+  expect(
+    main.getByRole("button", { name: /Switch to .* theme/ }),
+  ).toBeVisible();
+  expect(
+    main.queryByRole("region", { name: "Router" }),
+  ).not.toBeInTheDocument();
+});
+
+it("cross-links the host firewall to the accessible workspace WAF", () => {
+  const nav = renderSystem("/system/host-firewall", [
+    "network.firewall",
+    "firewall.view",
+  ]);
+  expect(nav.getByText("Security")).toBeVisible();
+  expect(
+    screen.getByText(/on the server itself, across all workspaces/),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Workspace firewall" }),
+  ).toHaveAttribute("href", "/workspace/studio/firewall");
+});
+
+it("does not expose platform observability settings without permission", () => {
+  const nav = renderSystem("/system/observability");
+  expect(
+    nav.queryByRole("link", { name: "Observability" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText("Observability access required")).toBeVisible();
+  expect(
+    screen.queryByRole("region", { name: "Observability settings" }),
+  ).not.toBeInTheDocument();
+});
 
 it("identifies Updates as a dedicated System page", () => {
   const nav = renderSystem("/system/updates");
