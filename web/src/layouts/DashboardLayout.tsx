@@ -102,9 +102,22 @@ export function DashboardLayout() {
     ui.setNavigation(false);
   }, [location.pathname]); // Close mobile navigation after a route change.
   useEffect(() => {
-    if (ui.navigationOpen) drawer.current?.showModal();
-    else drawer.current?.close();
-  }, [ui.navigationOpen]);
+    if (!ui.navigationOpen) {
+      drawer.current?.close();
+      return;
+    }
+    const desktop = window.matchMedia?.("(min-width: 761px)");
+    if (desktop?.matches) {
+      ui.setNavigation(false);
+      return;
+    }
+    const closeOnDesktop = ({ matches }: MediaQueryListEvent) => {
+      if (matches) ui.setNavigation(false);
+    };
+    desktop?.addEventListener("change", closeOnDesktop);
+    drawer.current?.showModal();
+    return () => desktop?.removeEventListener("change", closeOnDesktop);
+  }, [ui.navigationOpen, ui.setNavigation]);
   function createWorkspace() {
     ui.dialog({
       title: "Create workspace",

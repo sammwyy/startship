@@ -7,6 +7,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { Heading } from "../components/Heading";
+import { UIProvider } from "../providers/UIProvider";
 import { request } from "../services/api";
 import { queries } from "../services/queries";
 import { DashboardLayout } from "./DashboardLayout";
@@ -19,17 +21,90 @@ vi.mock("../services/api", () => ({ request: vi.fn() }));
 vi.mock("../providers/SessionProvider", () => ({
   useSession: () => ({ user: { username: "member" }, can: () => false }),
 }));
-vi.mock("../providers/UIProvider", () => ({
-  useUI: () => ({ navigationOpen: false, setNavigation: vi.fn() }),
-}));
+vi.mock("../providers/UIProvider", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../providers/UIProvider")>();
+  return {
+    ...actual,
+    useUI: () =>
+      actual.useUI() ?? { navigationOpen: false, setNavigation: vi.fn() },
+  };
+});
 vi.mock("../providers/LiveProvider", () => ({
   useLiveStatus: () => "connected",
   useLiveSubscription: vi.fn(),
 }));
 
 const dialogClose = HTMLDialogElement.prototype.close;
+const dialogShowModal = HTMLDialogElement.prototype.showModal;
 afterEach(() => {
   HTMLDialogElement.prototype.close = dialogClose;
+  HTMLDialogElement.prototype.showModal = dialogShowModal;
+  vi.unstubAllGlobals();
+});
+
+it("closes an open mobile navigation drawer when the viewport becomes desktop", async () => {
+  const desktop = Object.assign(new EventTarget(), { matches: false });
+  const matchMedia = vi.fn(() => desktop);
+  vi.stubGlobal("matchMedia", matchMedia);
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  client.setQueryData(queries.workspaces().queryKey, []);
+  client.setQueryData(queries.updates().queryKey, {
+    current: "0.1.0",
+    commit: "abc",
+    development: false,
+    self_update: false,
+    update_available: false,
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <UIProvider>
+        <MemoryRouter initialEntries={["/workspaces"]}>
+          <Routes>
+            <Route element={<DashboardLayout />}>
+              <Route
+                path="/workspaces"
+                element={<Heading title="Workspaces" />}
+              />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </UIProvider>
+    </QueryClientProvider>,
+  );
+
+  const keyboard = userEvent.setup();
+  const openNavigation = screen.getByRole("button", {
+    name: "Open navigation",
+  });
+  await keyboard.click(openNavigation);
+  const drawer = screen.getByRole("dialog", { name: "Navigation" });
+  expect(drawer).toHaveAttribute("open");
+  expect(matchMedia).toHaveBeenCalledWith("(min-width: 761px)");
+
+  function resize(matches: boolean) {
+    act(() => {
+      desktop.matches = matches;
+      desktop.dispatchEvent(Object.assign(new Event("change"), { matches }));
+    });
+  }
+  resize(true);
+  expect(drawer).not.toHaveAttribute("open");
+  expect(drawer).toBeEmptyDOMElement();
+
+  resize(false);
+  expect(drawer).not.toHaveAttribute("open");
+  await keyboard.click(openNavigation);
+  expect(drawer).toHaveAttribute("open");
 });
 
 it("shows workspaces skeletons instead of an empty state until the list resolves", async () => {
