@@ -305,7 +305,31 @@ func (a *Server) refreshLocked() error {
 	if err != nil {
 		return err
 	}
-	a.publicRouter().Update(router.Snapshot{Targets: targets, RouteWorkspace: routeWorkspace, Policies: policies, Asleep: asleep, Maintenance: maintenance, Protection: protection, Canaries: canaries})
+	configured, err := a.store.AllEnvironmentRoutingRules()
+	if err != nil {
+		return err
+	}
+	byEnvironment := make(map[string]*router.RoutingRules, len(configured))
+	for id, raw := range configured {
+		view, err := decodeRoutingRules(raw)
+		if err != nil {
+			return err
+		}
+		byEnvironment[id], err = router.CompileRoutingRules(view.Rules)
+		if err != nil {
+			return err
+		}
+	}
+	var routingRules map[string]*router.RoutingRules
+	for id, scope := range protection {
+		if rules := byEnvironment[scope.Environment]; rules != nil {
+			if routingRules == nil {
+				routingRules = make(map[string]*router.RoutingRules)
+			}
+			routingRules[id] = rules
+		}
+	}
+	a.publicRouter().Update(router.Snapshot{Targets: targets, RouteWorkspace: routeWorkspace, Policies: policies, Asleep: asleep, Maintenance: maintenance, Protection: protection, Canaries: canaries, RoutingRules: routingRules})
 	for id, values := range addresses {
 		p, err := a.store.Get(id)
 		if err != nil || slices.Equal(p.Addresses, values) {

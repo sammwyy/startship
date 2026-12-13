@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useProject } from "../../layouts/ProjectLayout";
 import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
@@ -16,6 +16,7 @@ import { Icon } from "../../components/Icon";
 import { useDashboard } from "../../layouts/DashboardLayout";
 import { useCertificates } from "../../services/certificates";
 import { ErrorMessage } from "../../components/ui";
+import { RoutingRulesPanel } from "./RoutingRulesPanel";
 
 function eligibleOptions(entries: EligibleDomain[]): WorkspaceDomain[] {
   const result = new Map<string, WorkspaceDomain>();
@@ -42,6 +43,53 @@ function eligibleOptions(entries: EligibleDomain[]): WorkspaceDomain[] {
 }
 
 export function DomainsView() {
+  const [search] = useSearchParams();
+  const { environment, environmentsPending, project } = useProject();
+  const routing = search.get("tab") === "routing-rules";
+  const navigation = (
+    <nav
+      className="settings-navigation scoped-activity-tabs"
+      aria-label="Domains"
+    >
+      {[false, true].map((value) => {
+        const params = new URLSearchParams(search);
+        if (value) params.set("tab", "routing-rules");
+        else params.delete("tab");
+        return (
+          <Link
+            key={String(value)}
+            to={{ search: params.toString() }}
+            aria-current={routing === value ? "page" : undefined}
+          >
+            {value ? "Routing Rules" : "Domains"}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+  if (!routing) return <DomainRoutes navigation={navigation} />;
+  return (
+    <>
+      <ProjectHeading title="Domains" />
+      {navigation}
+      {environment ? (
+        <RoutingRulesPanel
+          key={environment.id}
+          projectId={project.id}
+          environment={environment}
+        />
+      ) : (
+        <p className="note">
+          {environmentsPending
+            ? "Loading environments…"
+            : "No environment is available."}
+        </p>
+      )}
+    </>
+  );
+}
+
+function DomainRoutes({ navigation }: { navigation: ReactNode }) {
   const { project, environment, containers, routes, refresh } = useProject(),
     { user, can } = useSession(),
     ui = useUI();
@@ -106,6 +154,7 @@ export function DomainsView() {
           </button>
         }
       />
+      {navigation}
       <ErrorMessage error={certificates.error || certificates.liveError} />
       {editor && (
         <>

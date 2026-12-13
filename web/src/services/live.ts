@@ -43,6 +43,7 @@ export type LiveSubscription =
   | { topic: "integrations"; workspace_id: string }
   | { topic: "project"; project_id: string }
   | { topic: "environments"; project_id: string }
+  | { topic: "routing_rules"; project_id: string; environment_id: string }
   | { topic: "canary"; project_id: string; environment_id: string }
   | { topic: "oom"; project_id: string }
   | {
@@ -350,6 +351,12 @@ export function applyLiveMessage(
     event.type === "snapshot"
   ) {
     const queryKey = [`workspaces/${spec.workspace_id}/${spec.topic}`];
+    void client.cancelQueries({ queryKey, exact: true });
+    client.setQueryData(queryKey, event.data);
+  } else if (spec.topic === "routing_rules" && event.type === "snapshot") {
+    const queryKey = [
+      `projects/${spec.project_id}/environments/${spec.environment_id}/routing-rules`,
+    ];
     void client.cancelQueries({ queryKey, exact: true });
     client.setQueryData(queryKey, event.data);
   } else if (spec.topic === "environments") {

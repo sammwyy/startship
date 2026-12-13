@@ -389,6 +389,13 @@ const usage = `startship [--json] COMMAND
   env-groups link|unlink WORKSPACE GROUP PROJECT ENVIRONMENT
   env diff PROJECT SOURCE TARGET [--sync-missing]
   canary status|start|configure|set-weight|promote|abort PROJECT [--environment ENV]
+  routing list PROJECT [--environment ENV]
+  routing add-redirect PROJECT --path PATH --target TARGET [--match exact|prefix|wildcard] [--status 302] [--preserve-query]
+  routing add-rewrite PROJECT --path PATH --target TARGET [--match exact|prefix|wildcard]
+  routing add-header PROJECT --path PATH --name NAME [--action set|append|remove] [--value VALUE]
+  routing remove PROJECT --index INDEX
+  routing test PROJECT --path PATH [--method GET]
+                                 All routing commands accept --environment ENV and --json.
     --weight 0..100 --sticky[=false] --header-override[=false] --source RELEASE
     --max-5xx PERCENT --min-requests COUNT | --no-guardrail
   environment create PROJECT JSON | environment update PROJECT ENVIRONMENT JSON
@@ -599,6 +606,9 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "canary" {
 		return c.runCanary(a)
+	}
+	if cmd == "routing" {
+		return c.runRouting(a)
 	}
 	if cmd == "maintenance" {
 		return c.runMaintenance(a)
