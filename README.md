@@ -5,8 +5,8 @@
 <p align="center"><strong>Deploy from Git or ZIP. Run it on your own server.</strong></p>
 
 <p align="center">
-  <a href="https://startship.sh">Website</a> ·
-  <a href="https://docs.startship.sh">Documentation</a> ·
+  <a href="https://startship.sh/">Startship website</a> ·
+  <a href="https://docs.startship.sh/">Startship documentation</a> ·
   <a href="https://github.com/sponsors/sammwyy">Sponsor Startship</a>
 </p>
 
@@ -37,12 +37,12 @@ curl -fsSL https://raw.githubusercontent.com/sammwyy/startship/main/install.sh -
 On a first install from a terminal, the installer starts the `startship setup` wizard unless you specify a dashboard listener or domain or pass `--no-setup`. It detects Tailscale, Cloudflare Tunnel, WireGuard and public interfaces, recommends how to expose the dashboard, and sets Git source and domain policies. Use `--setup-mode solo|team` for unattended first-run setup, or `sudo startship setup` to change the answers later.
 
 1. Find the temporary administrator credentials with `sudo journalctl -u startshipd`. Open `http://localhost:9000` on the host or through a private tunnel, sign in, and change the temporary password. Keep the dashboard listener private.
-2. In a workspace, open **Projects → New project**. Enter a **Git** URL and branch or upload a **ZIP file**. If you've [connected GitHub](docs/getting-started.md#connect-a-github-account) using a dashboard URL reachable by GitHub over HTTPS, you can also pick a repository from your GitHub App installation. Review the stages under **Pipeline**.
+2. In a workspace, open **Projects → New project**. Enter a **Git** URL and branch or upload a **ZIP file**. If you've [connected GitHub](https://docs.startship.sh/start/first-deployment/#connect-a-github-account) using a dashboard URL reachable by GitHub over HTTPS, you can also pick a repository from your GitHub App installation. Review the stages under **Pipeline**.
 3. Open **Deployments → Deploy** to start a release and follow its build output. Once it's ready, connect a hostname and path under **Domains** to serve it through the application router, not the dashboard listener.
 
-See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-compose), [source builds](INSTALL.md#build-from-source), and remote access. The [first deployment guide](docs/getting-started.md) walks through routing, certificates, and services.
+See the [installation guide](https://docs.startship.sh/start/installation/) for [Docker Compose](https://docs.startship.sh/start/installation/#docker-compose), [source builds](https://docs.startship.sh/start/installation/#build-from-source), and remote access. The [first deployment guide](https://docs.startship.sh/start/first-deployment/) walks through routing, certificates, and services.
 
-**Upgrading from before v0.24.0?** Startship now uses PostgreSQL and does not automatically migrate the old SQLite file. Follow the [upgrade instructions](INSTALL.md#upgrade) before replacing your binaries.
+**Upgrading from before v0.24.0?** Startship now uses PostgreSQL and does not automatically migrate the old SQLite file. Follow the [upgrade instructions](https://docs.startship.sh/start/installation/#upgrade) before replacing your binaries.
 
 ## What you can do
 
@@ -50,15 +50,15 @@ See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-
 
 | Feature | What it does |
 | --- | --- |
-| **Git and ZIP sources** | Use a Git URL with an optional repository token, select a public or private repository through the [GitHub App connection](docs/getting-started.md#connect-a-github-account), or upload a ZIP. Replace ZIP sources manually; they don't receive Git webhooks. |
+| **Git and ZIP sources** | Use a Git URL with an optional repository token, select a public or private repository through the [GitHub App connection](https://docs.startship.sh/start/first-deployment/#connect-a-github-account), or upload a ZIP. Replace ZIP sources manually; they don't receive Git webhooks. |
 | **Build, test, and deploy** | Auto-detect application roots, pick a template, or customize pipeline stages. Build with Docker (including a source Dockerfile), Nixpacks, or Buildpacks (Linux amd64). Serve static artifacts directly, run an app in Docker, or deploy multiple detected components in one release. |
-| **Docker Compose** | Deploy a [Compose project](docs/environments.md#docker-compose) with isolated resources per environment and route HTTP to a selected service. Requires the Docker Compose plugin. |
-| **Environments and previews** | Keep independent release histories for Production, Staging, and other [persistent environments](docs/environments.md). Configure source refs, variables, versioned secrets, and access restrictions per target. Share variables with [Env Groups](docs/environments.md#workspace-env-groups-and-environment-diff) and compare environments before copying missing keys. Keep temporary branch previews separate. |
+| **Docker Compose** | Deploy a [Compose project](https://docs.startship.sh/guides/environments/#docker-compose) with isolated resources per environment and route HTTP to a selected service. Requires the Docker Compose plugin. |
+| **Environments and previews** | Keep independent release histories for Production, Staging, and other [persistent environments](https://docs.startship.sh/guides/environments/). Configure source refs, variables, versioned secrets, and access restrictions per target. Share variables with [Env Groups](https://docs.startship.sh/guides/environments/#workspace-env-groups-and-environment-diff) and compare environments before copying missing keys. Keep temporary branch previews separate. |
 | **Release and roll back** | Configure TCP or HTTP readiness checks and keep the previous release serving if a build, test, or readiness check fails. Build without cache or redeploy a successful release from retained artifacts without rebuilding. |
-| **Promotions, hooks, and canaries** | [Promote retained artifacts](docs/environments.md#promotion-and-configuration-sync) between compatible environments, configure [lifecycle hooks](docs/environments.md#deployment-lifecycle-hooks), and try [canary traffic splitting](docs/environments.md#canary-rollouts-prototype) with optional automatic rollback for supported local deployments. |
+| **Promotions, hooks, and canaries** | [Promote retained artifacts](https://docs.startship.sh/guides/environments/#promotion-and-configuration-sync) between compatible environments, configure [lifecycle hooks](https://docs.startship.sh/guides/environments/#deployment-lifecycle-hooks), and try [canary traffic splitting](https://docs.startship.sh/guides/environments/#canary-rollouts-prototype) with optional automatic rollback for supported local deployments. |
 | **Automate deploys and previews** | Use the GitHub App's signed events or configure a signed GitHub webhook manually. Filter pushes by branch, changed paths, or skip markers. Deploy the configured branch and opt into preview releases for other branches, cleaned up on branch deletion or pull request closure. |
 | **Route traffic with HTTPS** | Claim domains for a workspace, optionally including subdomains, and route by hostname and path. Issue Let's Encrypt certificates or upload your own when connecting a route, and optionally redirect HTTP to HTTPS. |
-| **Edge routing rules** | Configure path redirects, rewrites, and response headers per environment. Preview the effect of saved rules with the [rule tester](docs/environments.md#edge-routing-rules). |
+| **Edge routing rules** | Configure path redirects, rewrites, and response headers per environment. Preview the effect of saved rules with the [rule tester](https://docs.startship.sh/guides/environments/#edge-routing-rules). |
 | **Deployment protection and maintenance** | Gate routed environments or previews with a password or Startship login. Put an environment into maintenance mode to serve an optional branded 503 page. |
 | **Sleep idle projects** | Stop runtime containers after a configurable idle period and wake them on the next allowed request. You can also sleep and wake projects manually. |
 | **Organize workloads** | Group resources in workspaces. Give projects a custom symbol or use a favicon from a running HTTP container. Move or copy projects, installed apps, services, and eligible volumes between workspaces. |
@@ -72,9 +72,9 @@ See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-
 | Feature | What it does |
 | --- | --- |
 | **Managed services** | Run engines such as PostgreSQL, Redis, and S3-compatible SeaweedFS. Link projects, apps and services through **Connections** (one private network per link, internal DNS and env vars), or group them in workspace **Networks**. |
-| **Volumes and backups** | Mount persistent volumes, including in project containers that run as non-root. Schedule [service backups](docs/backups.md) to S3-compatible storage or an allowed local directory, and import and restore them on a fresh host. |
-| **Execution agents** | Place supported Dockerfile deployments and managed services on [optional Linux agents](docs/agents.md) while the control plane continues to handle routing and TLS. |
-| **Portable blueprints and GitOps** | Export workspace configuration as [`startship.yaml`](docs/blueprints.md). Preview changes before importing or syncing, or use [continuous GitOps](docs/blueprints.md#continuous-gitops) to detect or apply changes from Git. Blueprints do not include secret values or workload data. |
+| **Volumes and backups** | Mount persistent volumes, including in project containers that run as non-root. Schedule [service backups](https://docs.startship.sh/guides/backups/) to S3-compatible storage or an allowed local directory, and import and restore them on a fresh host. |
+| **Execution agents** | Place supported Dockerfile deployments and managed services on [optional Linux agents](https://docs.startship.sh/guides/agents/) while the control plane continues to handle routing and TLS. |
+| **Portable blueprints and GitOps** | Export workspace configuration as [`startship.yaml`](https://docs.startship.sh/guides/blueprints/). Preview changes before importing or syncing, or use [continuous GitOps](https://docs.startship.sh/guides/blueprints/#continuous-gitops) to detect or apply changes from Git. Blueprints do not include secret values or workload data. |
 | **App recipes** | Browse the **App marketplace** and install [self-hosted apps](#self-hosted-apps) such as Jellyfin, Gitea, Minecraft, or TeamSpeak. Each installation has its own Docker network, volumes, and configuration. Use built-in or remote catalogs for recipes and service engines. |
 | **Migration** | Platform Admins can import selected resources from Openship, Dokploy, or Coolify installations on the same host without modifying the source. Supported data varies by source and can include projects, services, volumes, domains, and logs. |
 
@@ -83,19 +83,19 @@ See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-
 | Feature | What it does |
 | --- | --- |
 | **Live dashboard** | Follow build and test output in **Deployments**, container output in **Logs**, and routed requests in **Traffic**. Search the workspace **Map** to explore resource relationships, jump between resources with the command palette (**Ctrl+K** / **⌘K**), and choose your theme and accent color. |
-| **Observability** | Explore [historical traffic and resource metrics](docs/observability.md), search and filter structured logs, inspect and replay eligible HTTP requests in **Requests**, and opt in to runtime log retention or OTLP export. |
+| **Observability** | Explore [historical traffic and resource metrics](https://docs.startship.sh/guides/observability/), search and filter structured logs, inspect and replay eligible HTTP requests in **Requests**, and opt in to runtime log retention or OTLP export. |
 | **Host telemetry and Docker cleanup** | Platform Admins can see host CPU, memory, and disk usage, Docker storage, and resource use by running Startship workloads under **System → General**. Prune eligible dangling images and build caches after confirming. |
 | **Uptime and alerts** | Opt projects into uptime checks, publish selected projects on a workspace status page, and send deployment or uptime notifications to Slack, Discord, or an HTTP webhook. |
 | **Traffic policies** | Monitor or block requests with workspace Firewall and WAF rules. Native Linux deployments can opt in to the host-wide network firewall. |
 | **Listener interfaces** | Platform Admins can change the interface or port from the dashboard or CLI. Saved listener addresses take precedence over startup defaults. |
 | **Roles and audit history** | Assign built-in or custom roles at workspace and project scope. Follow workspace and project activity and review the audit log. |
 | **Account and sessions** | Edit your profile, review personal activity, and revoke individual sign-in sessions. |
-| **Automation and MCP** | Use scoped personal access tokens with the API, CLI, or built-in [MCP server](docs/mcp.md). MCP tools use the same permissions and audit trail as the API. |
+| **Automation and MCP** | Use scoped personal access tokens with the API, CLI, or built-in [MCP server](https://docs.startship.sh/api/mcp/). MCP tools use the same permissions and audit trail as the API. |
 | **Updates** | Systemd installs with the update helper can update the daemon from the dashboard or CLI. |
 
 ### Build without deploying
 
-[Build Bot](docs/build-bot.md) runs repository or dashboard-defined build jobs in isolated Docker containers. Trigger jobs manually or from GitHub pushes and tags, publish immutable, versioned artifacts with checksums, and optionally attach artifacts to a GitHub Release.
+[Build Bot](https://docs.startship.sh/guides/build-bot/) runs repository or dashboard-defined build jobs in isolated Docker containers. Trigger jobs manually or from GitHub pushes and tags, publish immutable, versioned artifacts with checksums, and optionally attach artifacts to a GitHub Release.
 
 ## CLI
 
@@ -114,7 +114,7 @@ startship deploy website --wait
 startship logs website
 ```
 
-Run `startship --help` or see the [CLI guide](docs/cli.md) for more commands.
+Run `startship --help` or see the [CLI guide](https://docs.startship.sh/cli/commands/) for more commands.
 
 ## File explorer
 
@@ -172,7 +172,7 @@ startship apps domains add WORKSPACE git web git.example.com
 startship apps ls WORKSPACE
 ```
 
-See [the recipe format](docs/recipes.md) and [catalog refresh and remote registry setup](docs/catalogs.md).
+See [the recipe format](https://docs.startship.sh/guides/recipes/) and [catalog refresh and remote registry setup](https://docs.startship.sh/guides/catalogs/).
 
 ## How it fits together
 
@@ -183,27 +183,27 @@ See [the recipe format](docs/recipes.md) and [catalog refresh and remote registr
 
 ## Documentation
 
-Browse the [Startship documentation site](https://docs.startship.sh) or use the guides in this repository:
+Visit [docs.startship.sh](https://docs.startship.sh/) for the canonical documentation. The [in-repo guides](docs/README.md) remain available alongside the source.
 
 | I want to… | Read |
 | --- | --- |
-| Install, upgrade, or uninstall Startship | [Installation](INSTALL.md) |
-| Deploy a project, add a domain, or connect GitHub | [First deployment](docs/getting-started.md) |
-| Configure listeners, storage, and certificates | [Daemon configuration](docs/configuration.md) |
-| Manage Startship from a terminal | [CLI guide](docs/cli.md) |
-| Connect AI assistants or automation with tokens | [Access tokens and MCP](docs/mcp.md) |
-| Customize build, test, or deploy stages | [Project pipelines](docs/pipelines.md) |
-| Configure environments, protections, or rollouts | [Environments and deployment history](docs/environments.md) |
-| Publish artifacts without deploying an app | [Build Bot](docs/build-bot.md) |
-| Back up services or copy workspace configuration | [Backups](docs/backups.md) · [Portable blueprints](docs/blueprints.md) |
-| Recover after a restart, outage, or failed upgrade | [Recovery runbook](docs/recovery.md) |
-| Place workloads on another host | [Execution agents](docs/agents.md) |
-| Configure metrics, retained logs, or export | [Observability](docs/observability.md) |
-| Deploy using Vercel, Railway, Render, or Fly.io config | [External configuration](docs/external-configuration.md) |
-| Write an app recipe or configure external catalogs | [App recipes](docs/recipes.md) · [Catalogs](docs/catalogs.md) |
-| Configure WAF rules or the optional network firewall | [Firewall and WAF](docs/firewall.md) |
-| Integrate with dashboard live updates | [Live API](docs/live-api.md) |
-| Build and test a change locally | [Development](docs/development.md) |
+| Install, upgrade, or uninstall Startship | [Installation](https://docs.startship.sh/start/installation/) |
+| Deploy a project, add a domain, or connect GitHub | [First deployment](https://docs.startship.sh/start/first-deployment/) |
+| Configure listeners, storage, and certificates | [Daemon configuration](https://docs.startship.sh/reference/configuration/) |
+| Manage Startship from a terminal | [CLI guide](https://docs.startship.sh/cli/commands/) |
+| Connect AI assistants or automation with tokens | [Access tokens and MCP](https://docs.startship.sh/api/mcp/) |
+| Customize build, test, or deploy stages | [Project pipelines](https://docs.startship.sh/guides/pipelines/) |
+| Configure environments, protections, or rollouts | [Environments and deployment history](https://docs.startship.sh/guides/environments/) |
+| Publish artifacts without deploying an app | [Build Bot](https://docs.startship.sh/guides/build-bot/) |
+| Back up services or copy workspace configuration | [Backups](https://docs.startship.sh/guides/backups/) · [Portable blueprints](https://docs.startship.sh/guides/blueprints/) |
+| Recover after a restart, outage, or failed upgrade | [Recovery runbook](https://docs.startship.sh/guides/recovery/) |
+| Place workloads on another host | [Execution agents](https://docs.startship.sh/guides/agents/) |
+| Configure metrics, retained logs, or export | [Observability](https://docs.startship.sh/guides/observability/) |
+| Deploy using Vercel, Railway, Render, or Fly.io config | [External configuration](https://docs.startship.sh/guides/external-configuration/) |
+| Write an app recipe or configure external catalogs | [App recipes](https://docs.startship.sh/guides/recipes/) · [Catalogs](https://docs.startship.sh/guides/catalogs/) |
+| Configure WAF rules or the optional network firewall | [Firewall and WAF](https://docs.startship.sh/guides/firewall/) |
+| Integrate with dashboard live updates | [Live API](https://docs.startship.sh/api/live-updates/) |
+| Build and test a change locally | [Development](https://docs.startship.sh/development/local-build/) |
 
 ## License
 

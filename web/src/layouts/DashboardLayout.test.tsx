@@ -223,6 +223,11 @@ it("omits the live connection footer but shows workspace selection and update av
     "true",
   );
   expect(screen.getByText("System: update available")).toBeVisible();
+  expect(
+    within(
+      screen.getByRole("complementary", { name: "Dashboard sidebar" }),
+    ).getByRole("link", { name: "Documentation" }),
+  ).toHaveAttribute("href", "https://docs.startship.sh/");
 });
 
 it("renders the synced GitHub avatar for a workspace and falls back to initial on error", () => {
