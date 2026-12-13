@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useDashboard } from "../layouts/DashboardLayout";
 import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
@@ -7,12 +8,24 @@ import { request } from "../services/api";
 import { queries } from "../services/queries";
 import { text } from "../lib/project";
 import { Heading } from "../components/Heading";
+import { Icon } from "../components/Icon";
 import { ObservabilitySettings } from "../components/ObservabilitySettings";
 import { AsyncForm, ErrorMessage, Field, Loading } from "../components/ui";
 import { useLiveFeed, useLiveSubscription } from "../providers/LiveProvider";
 import type { Project } from "../services/types";
 import { NotificationSettings } from "./workspace/NotificationSettings";
 import { GitOpsSettings } from "./workspace/GitOpsSettings";
+import "./WorkspaceSettingsView.css";
+
+const sections = [
+  { id: "general", label: "General", icon: "settings" },
+  { id: "observability", label: "Observability", icon: "activity" },
+  { id: "status-page", label: "Status page", icon: "uptime" },
+  { id: "notifications", label: "Notifications", icon: "bell" },
+  { id: "gitops", label: "GitOps", icon: "branch" },
+] as const;
+
+type Section = (typeof sections)[number]["id"];
 
 interface StatusSettings {
   enabled: boolean;
@@ -144,78 +157,132 @@ function StatusPageSettings({ id }: { id: string }) {
 }
 
 export function WorkspaceSettingsView() {
-  const id = useParams().workspaceId!,
-    { workspace } = useDashboard(),
+  const id = useParams().workspaceId!;
+  return <WorkspaceSettings key={id} id={id} />;
+}
+
+function WorkspaceSettings({ id }: { id: string }) {
+  const { workspace } = useDashboard(),
     { can } = useSession(),
     ui = useUI(),
     client = useQueryClient();
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
   const manage = can("workspace.manage", workspace);
-  const gitops = manage && search.get("section") === "gitops";
+  const available = sections.filter(({ id: section }) =>
+    section === "general"
+      ? true
+      : section === "observability"
+        ? can("observability.manage", workspace)
+        : manage,
+  );
+  const active =
+    available.find(({ id: section }) => section === search.get("section")) ??
+    available[0];
+  const [visited, setVisited] = useState<Section[]>([active.id]);
+  useEffect(() => {
+    setVisited((previous) =>
+      previous.includes(active.id) ? previous : [...previous, active.id],
+    );
+  }, [active.id]);
+
+  function sectionLink(section: Section) {
+    const next = new URLSearchParams(search);
+    if (section === "general") next.delete("section");
+    else next.set("section", section);
+    return { search: next.toString() };
+  }
+
   return (
     <>
       <Heading
         kicker="Workspace"
         title="Workspace settings"
-        subtitle="A shared home for your projects."
+        subtitle={`Manage settings for ${workspace?.name || "this workspace"}.`}
       />
-      {manage && (
-        <nav className="service-tabs" aria-label="Workspace settings sections">
-          <button
-            type="button"
-            aria-current={gitops ? undefined : "page"}
-            className={gitops ? "" : "active"}
-            onClick={() => setSearch({})}
-          >
-            General
-          </button>
-          <button
-            type="button"
-            aria-current={gitops ? "page" : undefined}
-            className={gitops ? "active" : ""}
-            onClick={() => setSearch({ section: "gitops" })}
-          >
-            GitOps
-          </button>
+      <div className="workspace-settings-layout">
+        <nav
+          className="workspace-settings-nav"
+          aria-label="Workspace settings sections"
+        >
+          {available.map((section) => (
+            <Link
+              key={section.id}
+              to={sectionLink(section.id)}
+              aria-current={active.id === section.id ? "page" : undefined}
+            >
+              <Icon name={section.icon} />
+              {section.label}
+            </Link>
+          ))}
         </nav>
-      )}
-      {gitops ? (
-        <GitOpsSettings id={id} github={can("integrations.view", workspace)} />
-      ) : (
-        <div className="settings-stack">
-          <AsyncForm
-            key={workspace?.id + (workspace?.name || "")}
-            className="panel panel-pad workspace-settings"
-            disabled={!can("workspace.manage", workspace)}
-            onSubmit={async (form) => {
-              await request(
-                `workspaces/${id}`,
-                { name: text(form, "name") },
-                "PATCH",
-              );
-              await client.invalidateQueries(queries.workspaces());
-              ui.notify("Workspace saved");
-            }}
-          >
-            <Field
-              label="Workspace name"
-              name="name"
-              defaultValue={workspace?.name}
-              required
-            />
-            <button className="primary">Save changes</button>
-          </AsyncForm>
-          {can("observability.manage", workspace) && (
-            <ObservabilitySettings workspace={id} />
-          )}
-          {can("workspace.manage", workspace) && (
-            <>
-              <StatusPageSettings id={id} />
-              <NotificationSettings id={id} />
-            </>
-          )}
+        <div className="workspace-settings-content">
+          {available
+            .filter(
+              (section) =>
+                section.id === active.id || visited.includes(section.id),
+            )
+            .map((section) => (
+              <section
+                key={section.id}
+                className="workspace-settings-section"
+                aria-label={`${section.label} settings`}
+                hidden={section.id !== active.id}
+              >
+                {section.id === "general" && (
+                  <AsyncForm
+                    key={workspace?.id + (workspace?.name || "")}
+                    className="panel panel-pad workspace-settings workspace-details"
+                    disabled={!manage}
+                    onSubmit={async (form) => {
+                      await request(
+                        `workspaces/${id}`,
+                        { name: text(form, "name") },
+                        "PATCH",
+                      );
+                      await client.invalidateQueries(queries.workspaces());
+                      ui.notify("Workspace saved");
+                    }}
+                  >
+                    <div>
+                      <h2>Workspace details</h2>
+                      <p className="small muted">
+                        The name shown in the workspace switcher and across your
+                        projects.
+                      </p>
+                    </div>
+                    <Field
+                      label="Workspace name"
+                      name="name"
+                      defaultValue={workspace?.name}
+                      required
+                    />
+                    <div className="workspace-details-actions">
+                      <button className="primary">Save changes</button>
+                    </div>
+                  </AsyncForm>
+                )}
+                {section.id === "general" && !manage && (
+                  <p className="small muted">
+                    Only workspace managers can change these details.
+                  </p>
+                )}
+                {section.id === "observability" && (
+                  <ObservabilitySettings workspace={id} />
+                )}
+                {section.id === "status-page" && <StatusPageSettings id={id} />}
+                {section.id === "notifications" && (
+                  <NotificationSettings id={id} />
+                )}
+                {section.id === "gitops" && (
+                  <GitOpsSettings
+                    id={id}
+                    github={can("integrations.view", workspace)}
+                  />
+                )}
+              </section>
+            ))}
         </div>
-      )}
+      </div>
     </>
   );
 }
