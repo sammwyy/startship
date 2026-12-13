@@ -18,7 +18,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -321,15 +320,16 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.StaticDir != "" {
 		clean := path.Clean("/" + r.URL.Path)
-		file := filepath.Join(d.StaticDir, filepath.FromSlash(clean))
-		resolved, err := filepath.EvalSymlinks(file)
-		if err == nil {
-			rel, e := filepath.Rel(d.StaticDir, resolved)
-			if e != nil || !safeRoot(rel) {
-				http.Error(w, "Forbidden", 403)
-				return
-			}
+		file := strings.TrimPrefix(clean, "/")
+		if file == "" {
+			file = "."
 		}
+		root, err := os.OpenRoot(d.StaticDir)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer root.Close()
 		if w.Header().Get("Cache-Control") == "" {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
@@ -339,7 +339,7 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			mutateResponseHeaders(w.Header(), w.Header(), ruleResult.Headers, w.Header().Get("Cache-Control") == "private, no-store")
 		}
 		if ruleResult.upstream != nil {
-			f, err := os.Open(file)
+			f, err := root.Open(file)
 			if err == nil {
 				defer f.Close()
 				if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
@@ -348,11 +348,14 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if _, err = os.Stat(file); os.IsNotExist(err) {
-			http.ServeFile(w, r, filepath.Join(d.StaticDir, "index.html"))
+		if _, err := root.Stat(file); os.IsNotExist(err) {
+			http.ServeFileFS(w, r, root.FS(), "index.html")
+			return
+		} else if err != nil {
+			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		http.FileServer(http.Dir(d.StaticDir)).ServeHTTP(w, r)
+		http.FileServerFS(root.FS()).ServeHTTP(w, r)
 		return
 	}
 	if d.IP == "" && d.RemoteRuntime == "" {
@@ -430,10 +433,6 @@ func targetEnvironment(target Target) string {
 		return target.Route.EnvironmentID
 	}
 	return target.Deployment.EnvironmentID
-}
-
-func safeRoot(root string) bool {
-	return !filepath.IsAbs(root) && root != ".." && !strings.HasPrefix(filepath.Clean(root), ".."+string(filepath.Separator))
 }
 
 type responseWriter struct {

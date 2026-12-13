@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +23,37 @@ import (
 	"github.com/sammwyy/startship/internal/firewall"
 	"github.com/sammwyy/startship/internal/store"
 )
+
+func TestStaticDeploymentConfinesFilesAndFallback(t *testing.T) {
+	r, _, snapshot := setup(t, activePolicy(), Hooks{}, nil)
+	root := t.TempDir()
+	index := filepath.Join(root, "index.html")
+	if err := os.WriteFile(index, []byte("static index"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Targets[0].Deployment.StaticDir = root
+	r.Update(snapshot)
+	for _, p := range []string{"/", "/client/route"} {
+		if w := request(r, "GET", p, "", ""); w.Code != 200 || w.Body.String() != "static index" {
+			t.Fatalf("%s: %d %q", p, w.Code, w.Body.String())
+		}
+	}
+	outside := filepath.Join(t.TempDir(), "outside.html")
+	if err := os.WriteFile(outside, []byte("outside web root"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(index); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, index); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/", "/client/route", "/index.html"} {
+		if w := request(r, "GET", p, "", ""); (p != "/" && w.Code < 400) || strings.Contains(w.Body.String(), "outside web root") {
+			t.Fatalf("%s: %d %q", p, w.Code, w.Body.String())
+		}
+	}
+}
 
 func TestWakeProject(t *testing.T) {
 	for _, wakeError := range []bool{false, true} {

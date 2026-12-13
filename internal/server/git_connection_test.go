@@ -78,6 +78,13 @@ func TestGitSourceConnectionRejectsBlockedOrMissingAddresses(t *testing.T) {
 	if _, err := a.gitSourceConnection("https://git.example.com/org/repo.git"); err == nil {
 		t.Fatal("expected a host without addresses to be rejected")
 	}
+	const translatedRange = "64:ff9b::1"
+	fakeGitLookup(a, translatedRange)
+	for _, source := range []string{"https://git.example.com/org/repo.git", "https://[" + translatedRange + "]/org/repo.git"} {
+		if _, err := a.gitSourceConnection(source); err == nil {
+			t.Fatalf("expected reserved translation range to be rejected for %s", source)
+		}
+	}
 }
 
 func TestGitSourceConnectionKeepsPermissivePolicyUnpinned(t *testing.T) {

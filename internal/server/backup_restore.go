@@ -2,12 +2,11 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -168,7 +167,7 @@ func (a *Server) executeRestore(id string) {
 	}
 	a.setRestoreState(id, "verifying")
 	a.restoresChanged(x.WorkspaceID)
-	if err := a.checkBackupRun(b, true); err != nil {
+	if err := a.checkBackupRun(b, false); err != nil {
 		a.failRestore(x, "verify_failed", errors.New("backup failed verification: "+err.Error()))
 		return
 	}
@@ -181,6 +180,24 @@ func (a *Server) executeRestore(id string) {
 		a.executeAgentRestore(ctx, x, b, s)
 		return
 	}
+	st, prefix, err := a.runStore(b)
+	if err != nil {
+		a.failRestore(x, "download", err)
+		return
+	}
+	r, err := st.Get(ctx, backup.ArchiveKey(prefix, b.Manifest.BackupID))
+	if err != nil {
+		a.failRestore(x, "download", err)
+		return
+	}
+	archive, err := stageRestoreArchive(a.data, *b.Manifest, r)
+	r.Close()
+	if err != nil {
+		a.failRestore(x, "verify_failed", err)
+		return
+	}
+	defer os.Remove(archive.Name())
+	defer archive.Close()
 	if err := a.ensureBackupImage(); err != nil {
 		a.failRestore(x, "image", err)
 		return
@@ -194,23 +211,7 @@ func (a *Server) executeRestore(id string) {
 	}
 	a.saveVolume(scratch)
 	a.store.DB.Exec("UPDATE restore_runs SET scratch_volume_id=? WHERE id=?", scratch.ID, id)
-	st, prefix, err := a.runStore(b)
-	var r io.ReadCloser
-	if err == nil {
-		r, err = st.Get(ctx, backup.ArchiveKey(prefix, b.Manifest.BackupID))
-	}
-	if err != nil {
-		a.removeScratchVolume(scratch.ID)
-		a.failRestore(x, "download", err)
-		return
-	}
-	digest := sha256.New()
-	err = a.dockerWithInput(ctx, io.TeeReader(r, digest), "run", "--rm", "-i", "--label", "startship.managed=true", "--network", "none", "-v", volumeName(scratch.ID)+":/data", backupImage(), "tar", "-xzf", "-", "-C", "/data")
-	io.Copy(digest, r)
-	r.Close()
-	if err == nil && "sha256:"+hex.EncodeToString(digest.Sum(nil)) != b.Manifest.Archive.Digest {
-		err = errors.New("archive changed while restoring")
-	}
+	err = a.dockerWithInput(ctx, archive, "run", "--rm", "-i", "--label", "startship.managed=true", "--network", "none", "-v", volumeName(scratch.ID)+":/data", backupImage(), "tar", "-xzf", "-", "-C", "/data")
 	if err != nil {
 		a.removeScratchVolume(scratch.ID)
 		a.failRestore(x, "extract", err)
@@ -254,6 +255,22 @@ func (a *Server) executeRestore(id string) {
 	a.store.DB.Exec("UPDATE restore_runs SET state='completed', finished_at=?, lease_until=NULL WHERE id=?", time.Now().Unix(), id)
 	a.audit(context.Background(), x.Actor, "restore.completed", s.Name, scopeWorkspace, x.WorkspaceID, map[string]string{"restore_id": id, "backup_id": b.ID, "previous_volume_id": old, "volume_id": scratch.ID})
 	a.dispatchWorkspaceNotification(x.WorkspaceID, restoreCompleted, s.Name+": restore completed; confirm it to remove the previous data")
+}
+
+func stageRestoreArchive(dir string, m backup.Manifest, archive io.Reader) (*os.File, error) {
+	f, err := os.CreateTemp(dir, ".startship-restore-")
+	if err != nil {
+		return nil, err
+	}
+	if _, err = backup.VerifyArchive(m, io.TeeReader(archive, f), backup.DefaultLimits); err == nil {
+		_, err = f.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return nil, err
+	}
+	return f, nil
 }
 
 func missingContainer(err error) bool {

@@ -24,6 +24,8 @@ A policy sets the destination, a cron schedule and timezone, retention (keep at 
 
 A restore verifies the archive, unpacks it into a **new** volume, attaches it to the service and checks the service starts. The previous volume is kept until you **Keep** the restored data or **Roll back**. Restores require the same engine and version as the backup.
 
+The host performing the restore needs temporary disk space for the compressed archive in addition to Docker volume space. For a local restore, the archive is staged and verified in the daemon's data directory before Docker extracts it.
+
 ## Recovering on a fresh host
 
 1. Install Startship and create the workspace and an empty service with the same engine and version.
@@ -31,6 +33,8 @@ A restore verifies the archive, unpacks it into a **new** volume, attaches it to
 3. Restore the imported backup into the new service.
 
 Without any Startship server, `startship backups inspect FILE` verifies a downloaded bundle (or a directory holding `manifest.json` and `data.tar.gz`) and `startship backups unpack FILE DIR` extracts it safely: absolute paths, `..`, links escaping the target and oversized expansion are rejected.
+
+Service backups are not control-plane backups. If you back up the control plane, preserve the data directory's `secrets.key` alongside its matching database snapshot. Keep the key in a protected, encrypted backup with access separate from the database backup. Restore the key with owner-only permissions before starting the daemon. Startship cannot recover encrypted credentials from a database snapshot without its original key, and replacing the key is not a supported rotation procedure.
 
 ## Permissions
 

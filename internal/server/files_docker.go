@@ -84,13 +84,16 @@ func (t fileTarget) open(ctx context.Context, write bool) (fileDocker, func(), e
 	var result []struct {
 		ID         string
 		State      struct{ Running bool }
-		HostConfig struct{ ReadonlyRootfs bool }
+		HostConfig dockerHostConfig
 		Mounts     []struct{ Type string }
 	}
 	if json.Unmarshal(b, &result) != nil || len(result) != 1 || result[0].ID == "" {
 		return fs, noop, errors.New("could not inspect container")
 	}
 	c := result[0]
+	if c.HostConfig.sharesHost() {
+		return fs, noop, errors.New("file access is unavailable on containers with host privileges")
+	}
 	for _, m := range c.Mounts {
 		if m.Type != "volume" && m.Type != "tmpfs" {
 			return fs, noop, errors.New("file access is unavailable on containers with host mounts")
