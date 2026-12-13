@@ -48,6 +48,7 @@
 }
 
 .workspace-details .form-fields {
+  display: grid;
   gap: 24px;
 }
 
