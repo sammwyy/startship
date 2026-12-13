@@ -257,3 +257,25 @@ func TestDetachReleasesClaimWithoutRoutes(t *testing.T) {
 		t.Fatalf("hostname not reusable after detach: %+v", route)
 	}
 }
+
+func TestDomainCoverageAddedToExistingName(t *testing.T) {
+	f := newRBACFixture(t)
+	if err := f.a.store.Save(Record{ID: f.project.ID + "-web", Kind: "apps", Owner: f.project.Owner, Parent: f.project.ID, ProjectID: f.project.ID}); err != nil {
+		t.Fatal(err)
+	}
+	domains := "workspaces/" + f.workspace.ID + "/domains"
+	wildcard := decodeBody[WorkspaceDomain](t, accountRequest(t, f.h, "POST", domains, `{"name":"*.startship.sh","policies":{"descendants":"all"}}`, f.alice, 201).Body.Bytes())
+	body := fmt.Sprintf(`{"project_id":%q,"container_id":%q,"host":"startship.sh","path_prefix":"/"}`, f.project.ID, f.project.ID+"-web")
+	accountRequest(t, f.h, "POST", "routes", body, f.alice, 403)
+
+	merged := decodeBody[WorkspaceDomain](t, accountRequest(t, f.h, "POST", domains, `{"name":"startship.sh","policies":{"apex":"all"}}`, f.alice, 200).Body.Bytes())
+	if merged.ID != wildcard.ID || !merged.Apex || !merged.Subdomains || merged.Policies[coverageApex] != policyAll || merged.Policies[coverageDescendants] != policyAll {
+		t.Fatalf("apex not added to the existing domain: %+v", merged)
+	}
+	if n := len(f.a.domains(f.workspace.ID)); n != 1 {
+		t.Fatalf("domains = %d, want 1", n)
+	}
+	accountRequest(t, f.h, "POST", "routes", body, f.alice, 200)
+	accountRequest(t, f.h, "POST", domains, `{"name":"startship.sh"}`, f.alice, 409)
+	accountRequest(t, f.h, "POST", domains, `{"name":"*.startship.sh"}`, f.alice, 409)
+}

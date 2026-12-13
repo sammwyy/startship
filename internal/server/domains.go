@@ -181,6 +181,43 @@ func (a *Server) insertDomain(tx *store.Tx, d WorkspaceDomain) error {
 	return nil
 }
 
+// addDomainCoverage adds the coverage zones a workspace does not have yet to an
+// existing domain, so registering example.com after *.example.com (or the other
+// way round) extends the same domain instead of failing.
+func (a *Server) addDomainCoverage(tx *store.Tx, d WorkspaceDomain, policies map[string]string) (WorkspaceDomain, error) {
+	merged := d
+	merged.Policies = map[string]string{}
+	for coverage, policy := range d.Policies {
+		merged.Policies[coverage] = policy
+	}
+	var added bool
+	for coverage, policy := range policies {
+		if merged.policy(coverage) != "" {
+			continue
+		}
+		merged.Policies[coverage], added = policy, true
+	}
+	if !added {
+		return d, domainFailure(409, d.Name+" is already in this workspace")
+	}
+	merged.Apex, merged.Subdomains = merged.policy(coverageApex) != "", merged.policy(coverageDescendants) != ""
+	if merged.Subdomains && len(merged.Name) > 251 {
+		return d, domainFailure(400, "enter a domain like example.com or *.example.com")
+	}
+	if err := a.checkDomainCoverage(tx, merged); err != nil {
+		return d, err
+	}
+	for coverage, policy := range merged.Policies {
+		if d.policy(coverage) != "" {
+			continue
+		}
+		if _, err := tx.Exec("INSERT INTO domain_policies(domain_id,coverage,policy) VALUES(?,?,?)", d.ID, coverage, policy); err != nil {
+			return d, err
+		}
+	}
+	return merged, nil
+}
+
 type hostnameClaim struct {
 	host, workspace, kind, target string
 	adminBypass                   bool
@@ -365,6 +402,23 @@ func (a *Server) domainsAPI(w http.ResponseWriter, r *http.Request, p []string, 
 					return domainFailure(400, "invalid coverage policy")
 				}
 				d.Policies[coverage] = policy
+			}
+			existing, err := readDomains(tx, ws.ID)
+			if err != nil {
+				return err
+			}
+			for _, current := range existing {
+				if current.Name == d.Name {
+					merged, err := a.addDomainCoverage(tx, current, d.Policies)
+					if err != nil {
+						return err
+					}
+					d, action, detail, result = merged, "domain.policy", merged.Policies, merged
+					break
+				}
+			}
+			if action != "" {
+				break
 			}
 			d.ID, d.WorkspaceID, d.Created, d.CreatedBy = randomID(), ws.ID, nowStamp(), uid
 			d.VerificationToken = "startship-verify=" + randomID()[:24]
