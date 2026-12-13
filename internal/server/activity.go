@@ -221,7 +221,7 @@ func (a *Server) activityLive(uid string, s *liveSub) (any, error) {
 
 func (s *liveSub) activityKey(uid string) string {
 	switch s.Topic {
-	case "account_sessions", "account_activity", "account_tokens":
+	case "account_sessions", "account_activity", "account_tokens", "account_preferences":
 		return s.Topic + ":" + uid
 	case "workspace_activity":
 		return s.Topic + ":" + s.WorkspaceID

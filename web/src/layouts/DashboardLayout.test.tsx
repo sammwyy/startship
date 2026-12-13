@@ -389,3 +389,139 @@ it("renders the synced GitHub avatar for a workspace and falls back to initial o
     container.querySelector(".workspace-selector .workspace-initial"),
   ).toHaveTextContent("S");
 });
+
+function renderSidebar(
+  path: string,
+  sidebar: { favorites: string[]; hidden: string[] },
+) {
+  HTMLDialogElement.prototype.close = vi.fn();
+  vi.mocked(request).mockReset().mockResolvedValue({ sidebar });
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  client.setQueryData(queries.workspaces().queryKey, [
+    { id: "studio", name: "Studio" },
+  ]);
+  client.setQueryData(queries.project("api").queryKey, {
+    id: "api",
+    name: "API",
+    workspace_id: "studio",
+  } as Project);
+  client.setQueryData(queries.preferences().queryKey, { sidebar });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <DashboardLayout />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return within(
+    screen.getByRole("complementary", { name: "Dashboard sidebar" }),
+  );
+}
+
+const linkNames = (nav: HTMLElement) =>
+  within(nav)
+    .getAllByRole("link")
+    .flatMap((link) => link.getAttribute("aria-label") ?? []);
+
+it("pins favorites, reorders them and hides items from the context menu", async () => {
+  const sidebar = renderSidebar("/workspace/studio", {
+    favorites: ["workspace:volumes", "project:logs", "workspace:map"],
+    hidden: ["workspace:backups"],
+  });
+  const nav = sidebar.getByRole("navigation", { name: "Workspace navigation" });
+  expect(
+    within(nav)
+      .getAllByText(/^(Favorites|Workspace)$/)
+      .map((n) => n.textContent),
+  ).toEqual(["Favorites", "Workspace"]);
+  expect(linkNames(nav).slice(0, 3)).toEqual(["Volumes", "Map", "Projects"]);
+  expect(within(nav).queryByRole("link", { name: "Backups" })).toBeNull();
+  expect(sidebar.getByText("Hidden items")).toBeInTheDocument();
+
+  fireEvent.contextMenu(within(nav).getByRole("link", { name: "Map" }), {
+    clientX: 40,
+    clientY: 80,
+  });
+  const menu = within(sidebar.getByRole("menu", { name: "Map options" }));
+  expect(
+    menu.getByRole("menuitem", { name: "Open in new tab" }),
+  ).toHaveAttribute("href", "/workspace/studio/map");
+  expect(
+    menu.getByRole("menuitem", { name: "Open in new tab" }),
+  ).toHaveAttribute("target", "_blank");
+  expect(menu.getByRole("menuitem", { name: "Move down" })).toBeDisabled();
+  fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+  expect(request).toHaveBeenLastCalledWith(
+    "me/preferences",
+    {
+      sidebar: {
+        favorites: ["workspace:map", "project:logs", "workspace:volumes"],
+        hidden: ["workspace:backups"],
+      },
+    },
+    "PUT",
+  );
+  expect(linkNames(nav).slice(0, 2)).toEqual(["Map", "Volumes"]);
+  expect(sidebar.queryByRole("menu")).toBeNull();
+
+  fireEvent.contextMenu(within(nav).getByRole("link", { name: "Apps" }));
+  fireEvent.click(sidebar.getByRole("menuitem", { name: "Hide from sidebar" }));
+  expect(within(nav).queryByRole("link", { name: "Apps" })).toBeNull();
+  fireEvent.click(sidebar.getByRole("button", { name: "Show Backups" }));
+  expect(request).toHaveBeenLastCalledWith(
+    "me/preferences",
+    {
+      sidebar: {
+        favorites: ["workspace:map", "project:logs", "workspace:volumes"],
+        hidden: ["workspace:apps"],
+      },
+    },
+    "PUT",
+  );
+  expect(
+    await within(nav).findByRole("link", { name: "Backups" }),
+  ).toBeInTheDocument();
+});
+
+it("opens the item menu with a long press and shows project favorites", () => {
+  vi.useFakeTimers();
+  try {
+    const sidebar = renderSidebar("/project/api/overview", {
+      favorites: ["workspace:map", "project:logs"],
+      hidden: [],
+    });
+    const nav = sidebar.getByRole("navigation", { name: "Project navigation" });
+    expect(linkNames(nav).slice(0, 2)).toEqual(["Back to workspace", "Logs"]);
+    expect(sidebar.queryByText("Hidden items")).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Map" })).toBeNull();
+
+    const deployments = within(nav).getByRole("link", { name: "Deployments" });
+    fireEvent.touchStart(deployments, {
+      touches: [{ clientX: 20, clientY: 30 }],
+    });
+    act(() => vi.advanceTimersByTime(500));
+    expect(fireEvent.click(deployments)).toBe(false);
+    fireEvent.click(
+      sidebar.getByRole("menuitem", { name: "Add to favorites" }),
+    );
+    expect(request).toHaveBeenLastCalledWith(
+      "me/preferences",
+      {
+        sidebar: {
+          favorites: ["workspace:map", "project:logs", "project:deployments"],
+          hidden: [],
+        },
+      },
+      "PUT",
+    );
+    expect(linkNames(nav).slice(0, 3)).toEqual([
+      "Back to workspace",
+      "Logs",
+      "Deployments",
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

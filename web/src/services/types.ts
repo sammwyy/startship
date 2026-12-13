@@ -534,6 +534,13 @@ export interface EligibleDomain {
   policy: DomainPolicy;
   grants?: DomainGrant[];
 }
+export interface SidebarPreferences {
+  favorites: string[];
+  hidden: string[];
+}
+export interface UserPreferences {
+  sidebar: SidebarPreferences;
+}
 export interface User extends Scoped {
   id: string;
   username: string;

@@ -357,6 +357,19 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
 .sidebar-menu { position: fixed; inset: auto; margin: 0; padding: 6px; width: 256px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 24px); overflow-y: auto; color: var(--text); background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 16px 50px #0004; }
 .sidebar-menu:popover-open { display: block; }
 .sidebar-menu, .workspace-options { overscroll-behavior: contain; }
+.sidebar-nav a { -webkit-touch-callout: none; }
+.sidebar-context-menu { width: 220px; z-index: 30; }
+.sidebar-context-menu button:disabled { opacity: .45; cursor: default; background: none; }
+.sidebar-hidden { margin-top: auto; padding-top: 12px; }
+.sidebar-hidden > summary { display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 5px 10px; color: var(--faint); font-size: 11px; border-radius: 6px; cursor: pointer; list-style: none; }
+.sidebar-hidden > summary::-webkit-details-marker { display: none; }
+.sidebar-hidden > summary:hover { color: var(--text); background: var(--raised); }
+.sidebar-hidden > summary .icon, .sidebar-restore .icon { width: 14px; height: 14px; }
+.sidebar-hidden-count { margin-left: auto; font-size: 10px; }
+.sidebar-hidden-item { display: flex; align-items: center; gap: 2px; }
+.sidebar-hidden-item a { flex: 1; min-width: 0; opacity: .7; }
+.sidebar-restore { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; color: var(--faint); background: transparent; border: 0; border-radius: 6px; }
+.sidebar-restore:hover { color: var(--text); background: var(--raised); }
 :root:has(#navigation-drawer[open]) { overflow: hidden; }
 .sidebar-menu a, .sidebar-menu button { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; padding: 9px 10px; min-height: 36px; border: 0; border-radius: 7px; font-size: 11px; text-align: left; white-space: normal; }
 .sidebar-menu a:hover, .sidebar-menu button:hover, .sidebar-menu a[aria-current] { background: var(--raised); }
@@ -413,6 +426,8 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
   .sidebar-collapsed .workspace-selector .workspace-initial { display: grid; }
   .sidebar-collapsed .sidebar-nav a { min-height: 36px; }
   .sidebar-collapsed .sidebar-nav a:has(+ .sidebar-caption) { margin-bottom: 12px; }
+  .sidebar-collapsed #desktop-sidebar .sidebar-hidden summary > span, .sidebar-collapsed #desktop-sidebar .sidebar-restore { display: none; }
+  .sidebar-collapsed #desktop-sidebar .sidebar-hidden summary { justify-content: center; }
   .sidebar-collapsed .mobile-project-name { display: block; font-size: 10px; color: var(--muted); margin-bottom: 4px; }
 }
 @media (hover: hover) {
