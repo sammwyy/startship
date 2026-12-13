@@ -4,6 +4,7 @@ import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { useLiveFeed } from "../providers/LiveProvider";
 import { ErrorMessage, Field, Loading } from "../components/ui";
+import { AgentListenerForm } from "../components/AgentListenerForm";
 import { request } from "../services/api";
 import { queries } from "../services/queries";
 
@@ -26,6 +27,12 @@ interface Inventory {
   enrollment_enabled: boolean;
 }
 
+interface Invitation {
+  command: string;
+  invitation: string;
+  expires_at: number;
+}
+
 export function NodesView() {
   const { can } = useSession();
   const manage = can("nodes.manage");
@@ -39,7 +46,9 @@ export function NodesView() {
     enabled: can("nodes.view"),
   });
   const teams = useQuery({ ...queries.workspaces(), enabled: manage });
-  const [edit, setEdit] = useState<Node | "new" | null>(null);
+  const [edit, setEdit] = useState<Node | "new" | "manual" | null>(null);
+  const [listener, setListener] = useState(false);
+  const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [enrollment, setEnrollment] = useState("");
   const [extra, setExtra] = useState<Inventory | null>(null);
   const page = live.data || initial.data;
@@ -78,16 +87,35 @@ export function NodesView() {
               make it available for placement.
             </p>
           </div>
-          {manage && page.enrollment_enabled && (
-            <button
-              className="button primary"
-              onClick={() => {
-                setEnrollment("");
-                setEdit("new");
-              }}
-            >
-              Enroll agent
-            </button>
+          {manage && (
+            <div className="row">
+              <button onClick={() => setListener(!listener)}>
+                Agent listener
+              </button>
+              {page.enrollment_enabled && (
+                <>
+                  <button
+                    onClick={() => {
+                      setInvitation(null);
+                      setEnrollment("");
+                      setEdit("manual");
+                    }}
+                  >
+                    Enroll agent
+                  </button>
+                  <button
+                    className="button primary"
+                    onClick={() => {
+                      setInvitation(null);
+                      setEnrollment("");
+                      setEdit("new");
+                    }}
+                  >
+                    Add node
+                  </button>
+                </>
+              )}
+            </div>
           )}
         </div>
         {!page.enrollment_enabled && (
@@ -102,13 +130,24 @@ export function NodesView() {
         )}
         {live.error && <ErrorMessage error={live.error} />}
       </section>
+      {listener && (
+        <AgentListenerForm
+          onSaved={() => {
+            if (live.status !== "connected") void initial.refetch();
+          }}
+        />
+      )}
       {edit && (
         <section className="panel panel-pad" aria-labelledby="node-edit-title">
           <h2 id="node-edit-title">
-            {edit === "new" ? "Enroll an agent" : `Edit ${edit.name}`}
+            {edit === "new"
+              ? "Add node"
+              : edit === "manual"
+                ? "Enroll an agent"
+                : `Edit ${edit.name}`}
           </h2>
           <form
-            key={edit === "new" ? "new" : edit.id}
+            key={typeof edit === "string" ? edit : edit.id}
             onSubmit={(event) => {
               event.preventDefault();
               const form = new FormData(event.currentTarget);
@@ -118,6 +157,10 @@ export function NodesView() {
                   workspaces: form.getAll("workspace").map(String),
                 };
                 if (edit === "new") {
+                  setInvitation(
+                    await request<Invitation>("system/nodes/invitations", data),
+                  );
+                } else if (edit === "manual") {
                   const bundle = await request<unknown>(
                     "system/nodes/enrollments",
                     data,
@@ -136,7 +179,7 @@ export function NodesView() {
               name="name"
               required
               maxLength={80}
-              defaultValue={edit === "new" ? "" : edit.name}
+              defaultValue={typeof edit === "string" ? "" : edit.name}
             />
             <fieldset>
               <legend>Allowed workspaces</legend>
@@ -147,7 +190,8 @@ export function NodesView() {
                     name="workspace"
                     value={workspace.id}
                     defaultChecked={
-                      edit !== "new" && edit.workspaces?.includes(workspace.id)
+                      typeof edit !== "string" &&
+                      edit.workspaces?.includes(workspace.id)
                     }
                   />
                   {workspace.name}
@@ -159,10 +203,59 @@ export function NodesView() {
                 Cancel
               </button>
               <button className="button primary" type="submit">
-                {edit === "new" ? "Create enrollment" : "Save node"}
+                {edit === "new"
+                  ? "Create invitation"
+                  : edit === "manual"
+                    ? "Create enrollment"
+                    : "Save node"}
               </button>
             </div>
           </form>
+        </section>
+      )}
+      {invitation && (
+        <section
+          className="panel panel-pad"
+          aria-labelledby="agent-invitation-title"
+        >
+          <div className="section-head">
+            <h2 id="agent-invitation-title">Join from the worker</h2>
+            <button onClick={() => setInvitation(null)}>Dismiss</button>
+          </div>
+          <p className="small muted">
+            Run this command in a root shell on the worker, then paste the
+            invitation into its hidden prompt, not into the shell. The
+            invitation works once and expires at{" "}
+            {new Date(invitation.expires_at * 1000).toLocaleTimeString()}.
+          </p>
+          <textarea
+            aria-label="Worker command"
+            readOnly
+            value={invitation.command}
+            rows={3}
+          />
+          <div className="row">
+            <button
+              onClick={() =>
+                ui.run(async () => {
+                  await navigator.clipboard.writeText(invitation.command);
+                  ui.notify("Worker command copied");
+                })
+              }
+            >
+              Copy command
+            </button>
+            <button
+              onClick={() =>
+                ui.run(async () => {
+                  await navigator.clipboard.writeText(invitation.invitation);
+                  ui.notify("Invitation copied");
+                })
+              }
+            >
+              Copy invitation
+            </button>
+          </div>
         </section>
       )}
       {enrollment && (

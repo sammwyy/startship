@@ -55,7 +55,7 @@ func (a *Server) buildRemoteProject(job Record, intent store.Deployment, nodeID 
 }
 
 func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeID string, logger io.Writer) error {
-	if a.agents == nil {
+	if !a.agents.available() {
 		return errors.New("agent transport is disabled")
 	}
 	if len(job.ComposeConfig) > 0 || job.PreviewID != "" || job.RedeployOf != "" || intent.ArtifactID != nil ||

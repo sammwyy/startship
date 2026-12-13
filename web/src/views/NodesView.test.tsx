@@ -96,3 +96,66 @@ it("enrolls a named node for only the chosen workspace and shows the bundle once
     screen.queryByRole("textbox", { name: "Enrollment JSON" }),
   ).not.toBeInTheDocument();
 });
+
+it("keeps the private invitation separate from the worker command", async () => {
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path === "workspaces") return [{ id: "team", name: "Team" }];
+    if (path === "system/nodes/invitations")
+      return {
+        command: "verified-worker-command",
+        invitation: "private-value",
+        expires_at: 2000000000,
+      };
+    return { enrollment_enabled: true, nodes: [] };
+  });
+  renderInventory();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Add node" }),
+  );
+  await userEvent.type(screen.getByLabelText("Node name"), "Worker");
+  await userEvent.click(screen.getByRole("checkbox", { name: "Team" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Create invitation" }),
+  );
+  expect(
+    await screen.findByRole("textbox", { name: "Worker command" }),
+  ).toHaveValue("verified-worker-command");
+  expect(screen.queryByText("private-value")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Copy invitation" }),
+  ).toBeInTheDocument();
+  expect(request).toHaveBeenCalledWith("system/nodes/invitations", {
+    name: "Worker",
+    workspaces: ["team"],
+  });
+});
+
+it("does not offer a public fallback when Tailscale is absent", async () => {
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path === "workspaces") return [];
+    if (path === "system/nodes/listener")
+      return {
+        enabled: false,
+        active: false,
+        addr: "",
+        url: "",
+        tailscale_only: false,
+        tailscale: {},
+      };
+    return { enrollment_enabled: false, nodes: [] };
+  });
+  renderInventory();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Agent listener" }),
+  );
+  expect(
+    await screen.findByText(/no public endpoint will be used/i),
+  ).toBeInTheDocument();
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: "Enable agent listener" }),
+  );
+  expect(screen.getByRole("button", { name: "Save listener" })).toBeDisabled();
+  expect(
+    screen.queryByLabelText("Advertised HTTPS URL"),
+  ).not.toBeInTheDocument();
+});

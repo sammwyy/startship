@@ -105,10 +105,7 @@ func Run(settings config.Daemon) {
 	}
 	metricsContext, stopMetrics := context.WithCancel(context.Background())
 	defer stopMetrics()
-	nodeServer, e := a.startNodeTransport(metricsContext, os.Getenv("STARTSHIP_AGENT_ADDR"), os.Getenv("STARTSHIP_AGENT_URL"))
-	if e != nil {
-		log.Fatal(e)
-	}
+	a.initNodeTransport(metricsContext, settings)
 	pending := a.restore()
 	a.reconcileInterruptedServices()
 	reconcileDocker := func() {
@@ -160,9 +157,7 @@ func Run(settings config.Daemon) {
 	defer cancel()
 	a.stopRouterListeners()
 	socket.Shutdown(ctx)
-	if nodeServer != nil {
-		nodeServer.Shutdown(ctx)
-	}
+	a.stopNodeTransport()
 	stopMetrics()
 	<-metricsDone
 }

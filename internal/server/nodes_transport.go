@@ -6,14 +6,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net"
 	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sammwyy/startship/internal/agent"
@@ -24,47 +20,16 @@ const nodeStaleAfter = 25 * time.Second
 const nodeOfflineAfter = time.Minute
 
 type nodeTransport struct {
-	url      string
-	ca       *agent.Authority
-	payloads sync.Map
-	tunnels  nodeTunnels
-	archives sync.Map
-}
-
-func (a *Server) startNodeTransport(ctx context.Context, listenAddr, publicURL string) (*http.Server, error) {
-	if listenAddr == "" && publicURL == "" {
-		return nil, nil
-	}
-	u, err := url.Parse(publicURL)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
-		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Path != "" || listenAddr == "" {
-		return nil, errors.New("STARTSHIP_AGENT_ADDR and a bare HTTPS STARTSHIP_AGENT_URL are both required")
-	}
-	dir := filepath.Join(a.data, "agents")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
-	}
-	ca, err := agent.OpenAuthority(dir)
-	if err != nil {
-		return nil, err
-	}
-	tlsConfig, err := ca.ServerTLS(u.Hostname(), time.Now())
-	if err != nil {
-		return nil, err
-	}
-	l, err := net.Listen("tcp", listenAddr)
-	if err != nil {
-		return nil, fmt.Errorf("listen for Startship agents: %w", err)
-	}
-	a.agents = &nodeTransport{url: publicURL, ca: ca}
-	srv := &http.Server{
-		Handler: http.HandlerFunc(a.nodeTransportAPI), TLSConfig: tlsConfig,
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second,
-		IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10,
-	}
-	go srv.ServeTLS(l, "", "")
-	go a.watchNodes(ctx)
-	return srv, nil
+	authority  atomic.Pointer[agent.Authority]
+	listener   atomic.Pointer[agentListener]
+	mu         sync.Mutex
+	configPath string
+	settings   agentListenerSettings
+	assetsMu   sync.Mutex
+	assets     map[string][]byte
+	payloads   sync.Map
+	tunnels    nodeTunnels
+	archives   sync.Map
 }
 
 func (a *Server) watchNodes(ctx context.Context) {
@@ -75,6 +40,9 @@ func (a *Server) watchNodes(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			if a.agents.authority.Load() == nil {
+				continue
+			}
 			var changed bool
 			if err := a.store.Tx(func(tx *store.Tx) error {
 				var err error
@@ -95,6 +63,10 @@ func authenticatedNode(tx *store.Tx, cert *x509.Certificate) (store.Node, bool) 
 }
 
 func (a *Server) nodeTransportAPI(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/join/") {
+		a.joinTransport(w, r)
+		return
+	}
 	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/tunnel/") {
 		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 {
 			fail(w, 401, "node certificate required")
@@ -141,12 +113,30 @@ func (a *Server) nodeTransportAPI(w http.ResponseWriter, r *http.Request) {
 var errNodeAuth = errors.New("node authentication failed")
 
 func (a *Server) enrollAgent(w http.ResponseWriter, r *http.Request) {
+	a.issueAgentCertificate(w, r, false)
+}
+
+func (a *Server) issueAgentCertificate(w http.ResponseWriter, r *http.Request, joining bool) {
 	var req agent.CertificateRequest
-	if r.TLS == nil || agent.Decode(w, r, &req) != nil || !agent.ValidID(req.Token) || len(req.CSR) > 4096 {
+	if r.TLS == nil || agent.Decode(w, r, &req) != nil || len(req.CSR) > 4096 {
 		fail(w, 400, "invalid enrollment request")
 		return
 	}
 	now := time.Now()
+	var expectedNode string
+	ca := a.agents.authority.Load()
+	if joining {
+		endpoint, peer := a.agents.endpoint()
+		claims, ok := verifyJoin(ca, req.Token, endpoint, peer, now)
+		if !ok {
+			fail(w, 401, "invalid or expired join invitation")
+			return
+		}
+		expectedNode = claims.Node
+	} else if !agent.ValidID(req.Token) {
+		fail(w, 400, "invalid enrollment request")
+		return
+	}
 	digest := agent.Digest([]byte(req.Token))
 	var response agent.CertificateResponse
 	err := a.store.Tx(func(tx *store.Tx) error {
@@ -157,7 +147,10 @@ func (a *Server) enrollAgent(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		der, fingerprint, expiry, err := a.agents.ca.IssueNode(id, req.CSR, now)
+		if joining && id != expectedNode {
+			return errNodeAuth
+		}
+		der, fingerprint, expiry, err := ca.IssueNode(id, req.CSR, now)
 		if err != nil {
 			return errNodeAuth
 		}
@@ -191,7 +184,7 @@ func (a *Server) renewAgent(w http.ResponseWriter, r *http.Request, cert *x509.C
 		if time.Until(cert.NotAfter) > agent.CertificateLifetime/2 {
 			return store.ErrConflict
 		}
-		der, fingerprint, expiry, err := a.agents.ca.IssueNode(n.ID, req.CSR, now)
+		der, fingerprint, expiry, err := a.agents.authority.Load().IssueNode(n.ID, req.CSR, now)
 		if err != nil || fingerprint != n.Fingerprint {
 			return errNodeAuth
 		}

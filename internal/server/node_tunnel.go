@@ -47,7 +47,7 @@ func (t *nodeTunnels) cancelNode(node string) {
 }
 
 func (a *Server) remoteTransport(d Record, port int) http.RoundTripper {
-	if a.agents == nil || port != d.Port || port < 1 || !agent.ValidID(d.RemoteRuntime) || d.RemoteRuntime != d.ReleaseID {
+	if !a.agents.available() || port != d.Port || port < 1 || !agent.ValidID(d.RemoteRuntime) || d.RemoteRuntime != d.ReleaseID {
 		return nil
 	}
 	return &http.Transport{

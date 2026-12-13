@@ -30,9 +30,22 @@ func (c *cli) runNodes(args []string) error {
 			return errors.New("expected nodes show NODE")
 		}
 		path += "/" + url.PathEscape(args[1])
-	case "enroll":
+	case "listener":
+		switch {
+		case len(args) == 1 || (len(args) == 2 && args[1] == "show"):
+			path += "/listener"
+		case len(args) == 5 && (args[1] == "tailscale" || args[1] == "public") && args[4] == "--yes":
+			method, path, body = http.MethodPut, path+"/listener", map[string]any{
+				"enabled": true, "tailscale_only": args[1] == "tailscale", "addr": args[2], "url": args[3],
+			}
+		case len(args) == 3 && args[1] == "disable" && args[2] == "--yes":
+			method, path, body = http.MethodPut, path+"/listener", map[string]any{"enabled": false}
+		default:
+			return errors.New("expected nodes listener show|disable --yes|tailscale BIND HTTPS_URL --yes|public BIND HTTPS_URL --yes")
+		}
+	case "enroll", "add":
 		if len(args) < 2 {
-			return errors.New("expected nodes enroll NAME [WORKSPACE ...]")
+			return errors.New("expected nodes add|enroll NAME [WORKSPACE ...]")
 		}
 		workspaces := make([]string, 0, len(args)-2)
 		for _, name := range args[2:] {
@@ -42,9 +55,16 @@ func (c *cli) runNodes(args []string) error {
 			}
 			workspaces = append(workspaces, id)
 		}
-		result, err := c.request(http.MethodPost, path+"/enrollments", map[string]any{"name": args[1], "workspaces": workspaces})
+		operation := "/enrollments"
+		if args[0] == "add" {
+			operation = "/invitations"
+		}
+		result, err := c.request(http.MethodPost, path+operation, map[string]any{"name": args[1], "workspaces": workspaces})
 		if err != nil {
 			return err
+		}
+		if args[0] == "add" {
+			return c.print(result)
 		}
 		return json.NewEncoder(c.out).Encode(result)
 	case "update":
@@ -85,7 +105,7 @@ func (c *cli) runNodes(args []string) error {
 			method, path = http.MethodPost, path+"/"+args[0]
 		}
 	default:
-		return errors.New("expected nodes list|show|enroll|update|drain|revoke|delete|upgrade")
+		return errors.New("expected nodes list|show|add|enroll|listener|update|drain|revoke|delete|upgrade")
 	}
 	result, err := c.request(method, path, body)
 	if err != nil || result == nil {

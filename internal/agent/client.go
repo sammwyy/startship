@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/version"
+	"golang.org/x/term"
 )
 
 type identity struct {
@@ -28,9 +30,10 @@ type identity struct {
 	ID          string
 	Key         ed25519.PrivateKey
 	Certificate []byte
+	TailnetPeer string
 }
 
-func pinnedClient(endpoint string, ca []byte, id *identity) (*http.Client, error) {
+func pinnedClient(endpoint string, ca []byte, id *identity, tailnetPeer string) (*http.Client, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Path != "" {
@@ -51,8 +54,17 @@ func pinnedClient(endpoint string, ca []byte, id *identity) (*http.Client, error
 		}
 		cfg.Certificates = []tls.Certificate{{Certificate: [][]byte{id.Certificate}, PrivateKey: id.Key, Leaf: leaf}}
 	}
+	transport := &http.Transport{TLSClientConfig: cfg, IdleConnTimeout: 45 * time.Second}
+	if tailnetPeer != "" {
+		if !IsTailnetIP(tailnetPeer) {
+			return nil, errors.New("invalid Tailscale controller address")
+		}
+		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return tailnetDial(ctx, network, addr, tailnetPeer)
+		}
+	}
 	return &http.Client{
-		Transport:     &http.Transport{TLSClientConfig: cfg, IdleConnTimeout: 45 * time.Second},
+		Transport:     transport,
 		Timeout:       25 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}, nil
@@ -108,7 +120,41 @@ func Enroll(ctx context.Context, dir, file string) error {
 	if err := json.Unmarshal(raw, &bundle); err != nil || !ValidID(bundle.Token) {
 		return errors.New("invalid enrollment file")
 	}
-	client, err := pinnedClient(bundle.URL, bundle.CA, nil)
+	return enrollIdentity(ctx, path, bundle, "/enroll")
+}
+
+func Join(ctx context.Context, dir, endpoint, caFile, peer string, input *os.File) error {
+	path := filepath.Join(dir, "identity.json")
+	if _, err := os.Lstat(path); err == nil {
+		return errors.New("agent is already enrolled; use a new state directory for a new node")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if peer != "" {
+		if _, err := DetectTailnet(ctx); err != nil {
+			return err
+		}
+	}
+	ca, err := ReadPrivate(caFile)
+	if err != nil {
+		return err
+	}
+	var raw []byte
+	if term.IsTerminal(int(input.Fd())) {
+		fmt.Fprint(os.Stderr, "Paste your one-time Startship invitation: ")
+		raw, err = term.ReadPassword(int(input.Fd()))
+		fmt.Fprintln(os.Stderr)
+	} else {
+		raw, err = io.ReadAll(io.LimitReader(input, 4097))
+	}
+	if err != nil || len(raw) > 4096 || len(bytes.TrimSpace(raw)) == 0 {
+		return errors.New("invalid join invitation input")
+	}
+	return enrollIdentity(ctx, path, Enrollment{URL: endpoint, CA: ca, Token: string(bytes.TrimSpace(raw)), TailnetPeer: peer}, "/join/enroll")
+}
+
+func enrollIdentity(ctx context.Context, path string, bundle Enrollment, enrollmentPath string) error {
+	client, err := pinnedClient(bundle.URL, bundle.CA, nil, bundle.TailnetPeer)
 	if err != nil {
 		return err
 	}
@@ -122,10 +168,10 @@ func Enroll(ctx context.Context, dir, file string) error {
 		return err
 	}
 	var result CertificateResponse
-	if err := call(ctx, client, bundle.URL, "/enroll", CertificateRequest{Token: bundle.Token, CSR: csr}, &result, 201); err != nil {
+	if err := call(ctx, client, bundle.URL, enrollmentPath, CertificateRequest{Token: bundle.Token, CSR: csr}, &result, 201); err != nil {
 		return err
 	}
-	return saveIdentity(path, identity{URL: bundle.URL, CA: bundle.CA, ID: result.ID, Key: key, Certificate: result.Certificate})
+	return saveIdentity(path, identity{URL: bundle.URL, CA: bundle.CA, ID: result.ID, Key: key, Certificate: result.Certificate, TailnetPeer: bundle.TailnetPeer})
 }
 
 func saveIdentity(path string, id identity) error {
@@ -146,7 +192,7 @@ func Run(ctx context.Context, dir string) error {
 	if err := json.Unmarshal(raw, &id); err != nil {
 		return errors.New("invalid agent identity file")
 	}
-	client, err := pinnedClient(id.URL, id.CA, &id)
+	client, err := pinnedClient(id.URL, id.CA, &id, id.TailnetPeer)
 	if err != nil {
 		return err
 	}
@@ -170,7 +216,7 @@ func Run(ctx context.Context, dir string) error {
 			}
 			next := id
 			next.Certificate = result.Certificate
-			nextClient, err := pinnedClient(next.URL, next.CA, &next)
+			nextClient, err := pinnedClient(next.URL, next.CA, &next, next.TailnetPeer)
 			if err != nil {
 				return err
 			}
