@@ -473,11 +473,19 @@ function PipelineEditor({ templates }: { templates: PipelineTemplate[] }) {
                 <span className="small muted">Detected in your repository</span>
                 {detected.map((d) => {
                   const t = templates.find((t) => t.id === d.template);
+                  const { build, deploy } = d.pipeline;
+                  const node = (deploy.image || build.image)?.startsWith(
+                    "node:",
+                  );
+                  const runtime = deploy.static
+                    ? `Static files · ${deploy.artifact || "."}`
+                    : `${node ? "Node server" : "Container"}${deploy.port ? ` · Port ${deploy.port}` : ""}`;
                   return (
                     <div key={d.root_dir}>
                       <TemplateIcon slug={t?.icon || "custom"} />
                       <span>
                         <strong>{t?.name || d.template}</strong>
+                        <span className="small muted">{runtime}</span>
                         <code>
                           {!d.root_dir || d.root_dir === "."
                             ? "Repository root"

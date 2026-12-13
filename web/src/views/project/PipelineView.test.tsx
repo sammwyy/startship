@@ -686,6 +686,35 @@ describe("project pipeline", () => {
       screen.queryAllByLabelText("Differs from template defaults"),
     ).toHaveLength(0);
   });
+  it.each([
+    [
+      { static: true, artifact: "generated-static", port: 3000 },
+      "Static files · generated-static",
+    ],
+    [{ command: "node build/index.js", port: 3000 }, "Node server · Port 3000"],
+  ])("shows the detected SvelteKit runtime: %s", async (deploy, label) => {
+    const sveltekit = {
+      ...templates[0],
+      id: "sveltekit",
+      name: "SvelteKit",
+      icon: "svelte",
+    };
+    state.request.mockImplementation(async (path: string) =>
+      path === "pipeline/templates"
+        ? [sveltekit]
+        : [
+            {
+              root_dir: ".",
+              template: sveltekit.id,
+              pipeline: { ...sveltekit.pipeline, deploy },
+            },
+          ],
+    );
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Detect" }));
+    expect(await screen.findByText(label)).toBeVisible();
+    expect(screen.getByText("SvelteKit")).toBeVisible();
+  });
   it.each(["vite", "go", "auto"])(
     "marks a detected template in use only when the saved strategy is %s",
     async (strategy) => {
