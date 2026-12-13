@@ -35,6 +35,26 @@ func TestComposeValidateDiagnostic(t *testing.T) {
 	}
 }
 
+func TestDetectShowsFrameworkAndRuntime(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/api/detect" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`[{"root_dir":".","template":"astro","pipeline":{"deploy":{"static":true,"artifact":"dist"}}},{"root_dir":"app","template":"nextjs","pipeline":{"deploy":{"command":"npm run start"}}}]`))
+	}))
+	defer s.Close()
+	var out bytes.Buffer
+	c := &cli{config: config{Server: s.URL}, client: s.Client(), out: &out}
+	if err := c.run([]string{"detect", `{"project_id":"p1"}`}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "astro") || !strings.Contains(lines[1], "Static (dist)") ||
+		!strings.Contains(lines[2], "nextjs") || !strings.Contains(lines[2], "Container") {
+		t.Fatal(out.String())
+	}
+}
+
 func TestSessionAndCommands(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/login" {

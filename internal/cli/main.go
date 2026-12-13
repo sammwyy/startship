@@ -1167,7 +1167,29 @@ func (c *cli) run(args []string) error {
 		fmt.Fprintln(c.out, field(m, "log"))
 		return nil
 	}
+	if rows, ok := v.([]any); cmd == "detect" && !c.raw && ok {
+		return c.printDetectedPipelines(rows)
+	}
 	return c.print(v)
+}
+
+func (c *cli) printDetectedPipelines(rows []any) error {
+	w := tabwriter.NewWriter(c.out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ROOT\tTEMPLATE\tRUNTIME")
+	for _, row := range rows {
+		m, _ := row.(map[string]any)
+		p, _ := m["pipeline"].(map[string]any)
+		d, _ := p["deploy"].(map[string]any)
+		runtime := "Container"
+		if static, _ := d["static"].(bool); static {
+			runtime = "Static"
+			if artifact := field(d, "artifact"); artifact != "" {
+				runtime += " (" + artifact + ")"
+			}
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", field(m, "root_dir"), field(m, "template"), runtime)
+	}
+	return w.Flush()
 }
 
 func Run() {

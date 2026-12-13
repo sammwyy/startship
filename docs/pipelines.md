@@ -37,6 +37,27 @@ container at `root_dir`. With automatic detection and no pipeline configured,
 the detected port. Releases snapshot configuration and retain resolved pipelines
 for redeploy health checks.
 
+## Framework settings in Automatic mode
+
+Automatic detection reads dependency manifests and conventional framework config files
+as text; it never executes those configs on the controller. For supported Node
+frameworks it uses the repository lockfile to pick npm, pnpm, Yarn or Bun, and a
+numeric `.nvmrc` (or `engines.node`) to pick the Node image.
+
+- **Astro** serves static output, or runs the standalone `@astrojs/node` adapter.
+- **SvelteKit** supports `adapter-static` and `adapter-node`.
+- **Next.js** supports static export, standalone output and the standard Next server.
+- **Nuxt** serves generate output as static files, or runs the Nitro Node server.
+- **Remix / React Router** support their Node server and SPA output.
+- **Vite**, **Gatsby**, **Docusaurus**, **Hugo**, and browser-only **Angular**
+  serve their generated static artifacts. Vite and Angular server builds need a
+  production start script.
+
+Literal output paths are used where supported. Dynamic settings, unsupported adapters,
+and projects that need secrets or custom build steps may require an explicit pipeline.
+Existing explicit and custom pipelines are not rewritten. Use **Configuration → Pipeline**
+or `startship detect '{"project_id":"PROJECT_ID"}'` to inspect detected templates.
+
 ## Health checks
 
 `deploy.health_timeout` sets the readiness wait in seconds (0–600). Zero or omitted

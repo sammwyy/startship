@@ -130,17 +130,15 @@ func DetectTemplate(dir string) string {
 		return id
 	}
 	if exists(dir, "package.json") {
-		b, _ := os.ReadFile(filepath.Join(dir, "package.json"))
-		var p struct{ Dependencies, DevDependencies map[string]json.RawMessage }
-		_ = json.Unmarshal(b, &p)
-		for _, d := range [][2]string{{"next", "nextjs"}, {"nuxt", "nuxt"}, {"@sveltejs/kit", "sveltekit"}, {"astro", "astro"}, {"vite", "vite"}} {
-			if p.Dependencies[d[0]] != nil || p.DevDependencies[d[0]] != nil {
+		p := readFrameworkPackage(dir)
+		for _, d := range [][2]string{{"next", "nextjs"}, {"nuxt", "nuxt"}, {"@sveltejs/kit", "sveltekit"}, {"astro", "astro"}, {"gatsby", "gatsby"}, {"@docusaurus/core", "docusaurus"}, {"vite", "vite"}} {
+			if p.has(d[0]) {
 				return d[1]
 			}
 		}
 	}
-	for _, framework := range []struct{ id, base string }{{"nextjs", "next.config"}, {"nuxt", "nuxt.config"}, {"sveltekit", "svelte.config"}, {"astro", "astro.config"}, {"vite", "vite.config"}} {
-		for _, ext := range []string{".js", ".mjs", ".ts", ".cjs", ".mts"} {
+	for _, framework := range []struct{ id, base string }{{"nextjs", "next.config"}, {"nuxt", "nuxt.config"}, {"astro", "astro.config"}, {"remix", "react-router.config"}, {"remix", "remix.config"}, {"gatsby", "gatsby-config"}, {"docusaurus", "docusaurus.config"}, {"vite", "vite.config"}, {"sveltekit", "svelte.config"}} {
+		for _, ext := range frameworkConfigExtensions {
 			if exists(dir, framework.base+ext) {
 				return framework.id
 			}
@@ -167,6 +165,15 @@ func DetectTemplate(dir string) string {
 	return detect.Detect(dir)
 }
 func Resolve(id, dir string) (Pipeline, error) {
+	return resolve(id, dir, false)
+}
+
+// ResolveAutomatic uses conventional framework settings as defaults for an unresolved pipeline.
+func ResolveAutomatic(id, dir string) (Pipeline, error) {
+	return resolve(id, dir, true)
+}
+
+func resolve(id, dir string, automatic bool) (Pipeline, error) {
 	var p Pipeline
 	found := false
 	for _, t := range Templates() {
@@ -185,7 +192,9 @@ func Resolve(id, dir string) (Pipeline, error) {
 			p.Deploy.Port, _ = strconv.Atoi(string(match[1]))
 		}
 	}
-	if strings.HasPrefix(p.Build.Image, "node:") || id == "bun" {
+	web := detect.ProcfileWeb(dir)
+	infer := automatic && web == ""
+	if (strings.HasPrefix(p.Build.Image, "node:") || id == "bun") && !(infer && nodeFramework(id)) {
 		var pkg struct {
 			Scripts map[string]string
 			Engines struct{ Node string }
@@ -247,10 +256,16 @@ func Resolve(id, dir string) (Pipeline, error) {
 			p.Deploy.Command = "gunicorn --bind 0.0.0.0:$PORT main:app"
 		}
 	}
-	if web := detect.ProcfileWeb(dir); web != "" {
+	if infer && (nodeFramework(id) || id == "hugo") {
+		if err := inferFramework(id, dir, &p); err != nil {
+			return p, err
+		}
+	} else {
+		p = resolveAdditional(id, dir, p)
+	}
+	if web != "" {
 		p.Deploy.Command = web
 	}
-	p = resolveAdditional(id, dir, p)
 	return p, p.Validate()
 }
 
