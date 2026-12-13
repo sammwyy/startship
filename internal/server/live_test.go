@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"github.com/sammwyy/startship/internal/server/deployment"
 )
 
 func liveTestSession(t *testing.T, a *Server, uid string) (sid, token string) {
@@ -197,7 +198,7 @@ func TestLive(t *testing.T) {
 	if m := read(); m["type"] != "snapshot" {
 		t.Fatal(m)
 	}
-	logger := logWriter{a: a, id: release.ID, secret: "secret"}
+	logger := a.newDeploymentLog(release.ID, "", "secret")
 	if _, err = logger.Write([]byte("secret message")); err != nil {
 		t.Fatal(err)
 	}
@@ -221,12 +222,12 @@ func TestLive(t *testing.T) {
 	if m := read(); m["type"] != "log" || m["data"] != "next" {
 		t.Fatalf("duplicated snapshot log: %v", m)
 	}
-	c.SetReadLimit(4 * deploymentLogBytes)
-	noisy := strings.Repeat("é", deploymentLogBytes/2+1)
+	c.SetReadLimit(4 * deployment.LogLimit)
+	noisy := strings.Repeat("é", deployment.LogLimit/2+1)
 	if _, err = logger.Write([]byte(noisy)); err != nil {
 		t.Fatal(err)
 	}
-	tail := noisy[len(noisy)-deploymentLogBytes*3/4:]
+	tail := noisy[len(noisy)-deployment.LogLimit*3/4:]
 	if m := read(); m["type"] != "log" || m["reset"] != true || m["data"] != tail {
 		t.Fatal("live subscriber did not get the retained tail")
 	}
@@ -389,12 +390,12 @@ func TestLiveLogOffsets(t *testing.T) {
 	}
 	c := &liveClient{events: make(chan liveEvent, 4), pending: map[string]liveEvent{}, cancel: func() { t.Error("overflow") }}
 	a.live.clients[c] = true
-	l := logWriter{a: a, id: "r", group: "group", secret: "token"}
+	l := a.newDeploymentLog("r", "group", "token")
 	for _, text := range []string{"token", "next"} {
 		if _, err := l.Write([]byte(text)); err != nil {
 			t.Fatal(err)
 		}
-		if err := l.flush(); err != nil {
+		if err := l.Flush(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -404,15 +405,18 @@ func TestLiveLogOffsets(t *testing.T) {
 			t.Fatalf("got %+v want %+v", got, want)
 		}
 	}
-	l.id = "missing"
+	l = a.newDeploymentLog("r", "missing", "token")
 	if _, err := l.Write([]byte("not saved")); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.flush(); err == nil {
+	if err := l.Flush(); err == nil {
 		t.Fatal("expected missing record error")
 	}
 	if len(c.events) != 0 {
 		t.Fatal("published failed append")
+	}
+	if r, err := a.store.Get("r"); err != nil || r.Log != "[REDACTED]next" {
+		t.Fatalf("failed group append changed the primary log: %q, %v", r.Log, err)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sammwyy/startship/internal/migrate"
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -227,7 +228,7 @@ func (a *Server) workspaceEnvGroupsAPI(w http.ResponseWriter, r *http.Request, x
 			if err != nil {
 				return err
 			}
-			plain, err := groupOpen(box, (groupInput{groupID: group.ID, name: path[2]}).aad(""), sealed)
+			plain, err := environments.OpenValue(box, (environments.GroupInput{GroupID: group.ID, Name: path[2]}).AAD(""), sealed)
 			result = map[string]string{"value": string(plain)}
 			return err
 		case method == http.MethodDelete && len(path) == 3:
@@ -240,7 +241,7 @@ func (a *Server) workspaceEnvGroupsAPI(w http.ResponseWriter, r *http.Request, x
 				return err
 			}
 			for key, value := range values {
-				sealed := groupSeal(box, (groupInput{groupID: group.ID, name: key}).aad(""), []byte(value))
+				sealed := environments.SealValue(box, (environments.GroupInput{GroupID: group.ID, Name: key}).AAD(""), []byte(value))
 				if _, err := tx.Exec(`INSERT INTO workspace_env_group_values(group_id,name,ciphertext) VALUES(?,?,?)
 					ON CONFLICT(group_id,name) DO UPDATE SET ciphertext=excluded.ciphertext`, group.ID, key, sealed); err != nil {
 					return err

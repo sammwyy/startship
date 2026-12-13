@@ -3,25 +3,14 @@ package server
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
-
-const maxEnvironmentPids = 4194304
-
-func validateEnvironmentLimits(l store.EnvironmentLimits) error {
-	if l.MemoryMB < 0 || l.MemoryMB > 1048576 || l.MemoryMB > 0 && l.MemoryMB < 6 ||
-		l.CPUs < 0 || l.CPUs > 1024 || math.IsNaN(l.CPUs) || math.IsInf(l.CPUs, 0) ||
-		l.PidsLimit < 0 || l.PidsLimit > maxEnvironmentPids || l.PidsLimit > 0 && l.PidsLimit < 16 {
-		return fmt.Errorf("invalid environment resource limits")
-	}
-	return nil
-}
 
 // platformLimits are the operator-wide guards a single-container environment
 // falls back to when it sets no limit of its own. Compose environments have none.
@@ -111,7 +100,7 @@ func (a *Server) environmentLimitsAPI(w http.ResponseWriter, r *http.Request, x 
 		if patch.PidsLimit != nil {
 			limits.PidsLimit = *patch.PidsLimit
 		}
-		if bad = validateEnvironmentLimits(limits); bad != nil {
+		if bad = environments.ValidateLimits(limits); bad != nil {
 			return bad
 		}
 		body, _ := json.Marshal(limits)

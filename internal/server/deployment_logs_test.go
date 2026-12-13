@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/sammwyy/startship/internal/server/deployment"
 )
 
 func TestNoisyDeploymentLogsAreBatchedAndBounded(t *testing.T) {
@@ -18,11 +20,12 @@ func TestNoisyDeploymentLogsAreBatchedAndBounded(t *testing.T) {
 	count := 0
 	a.store.OnChange = func(r Record, _ bool) {
 		count++
-		if len(r.Log) > deploymentLogBytes || !utf8.ValidString(r.Log) {
+		if len(r.Log) > deployment.LogLimit || !utf8.ValidString(r.Log) {
 			t.Errorf("invalid retained tail: length=%d", len(r.Log))
 		}
 	}
-	l := logWriter{a: a, id: "child", group: "parent", values: map[string]string{"secret": "hide-me"}}
+	l := a.newDeploymentLog("child", "parent", "")
+	l.SetRedactions(map[string]string{"secret": "hide-me"})
 	for range 1000 {
 		if _, err := l.Write([]byte(chunk)); err != nil {
 			t.Fatal(err)
@@ -31,7 +34,7 @@ func TestNoisyDeploymentLogsAreBatchedAndBounded(t *testing.T) {
 	if _, err := l.Write([]byte("hide-me")); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.flush(); err != nil {
+	if err := l.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	if count >= 100 {
@@ -71,13 +74,13 @@ func BenchmarkDeploymentLogWriteVolume(b *testing.B) {
 	const chunks = 512
 	b.SetBytes(int64(len(chunk) * chunks))
 	for b.Loop() {
-		l := logWriter{a: a, id: "release"}
+		l := a.newDeploymentLog("release", "", "")
 		for range chunks {
 			if _, err := l.Write(chunk); err != nil {
 				b.Fatal(err)
 			}
 		}
-		if err := l.flush(); err != nil {
+		if err := l.Flush(); err != nil {
 			b.Fatal(err)
 		}
 	}

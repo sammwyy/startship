@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/router"
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -270,7 +271,7 @@ func (a *Server) abortCanary(projectID, envID, id, actor string, auto bool) erro
 		if err != nil {
 			return err
 		}
-		if err := setProjectIntent(tx, id, []string{"running"}, "cancelled", reason); err != nil {
+		if err := deployment.TransitionIntent(tx, id, []string{"running"}, "cancelled", reason); err != nil {
 			return err
 		}
 		for _, rid := range job.ContainerReleases {

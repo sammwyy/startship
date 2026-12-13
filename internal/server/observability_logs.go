@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -26,9 +27,9 @@ func redactArchivedLog(text string, release Record, secrets map[string]string) s
 	if release.GitToken != "" {
 		text = strings.ReplaceAll(text, release.GitToken, "[REDACTED]")
 	}
-	text = redactRuntimeValues(text, secrets)
-	text = redactRuntimeValues(text, release.Env)
-	text = redactRuntimeValues(text, release.BuildEnv)
+	text = deployment.RedactRuntimeValues(text, secrets)
+	text = deployment.RedactRuntimeValues(text, release.Env)
+	text = deployment.RedactRuntimeValues(text, release.BuildEnv)
 	for _, pattern := range logCredentialPatterns {
 		text = pattern.ReplaceAllString(text, "${1}[REDACTED]")
 	}

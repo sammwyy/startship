@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -69,7 +70,7 @@ func TestHookSnapshotAndInterruptedRunRequireDecision(t *testing.T) {
 	}
 	run := runs[0]
 	if err := f.a.store.Tx(func(tx *store.Tx) error {
-		if err := setProjectIntent(tx, job.ID, []string{"building"}, "release", ""); err != nil {
+		if err := deployment.TransitionIntent(tx, job.ID, []string{"building"}, "release", ""); err != nil {
 			return err
 		}
 		if err := tx.StartHookRun(run.ID); err != nil {

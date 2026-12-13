@@ -16,6 +16,7 @@ import (
 
 	"github.com/sammwyy/startship/internal/catalog"
 	"github.com/sammwyy/startship/internal/detect"
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -188,9 +189,9 @@ func (p *blueprintPlanner) environments(project Record, input blueprintProject, 
 		}
 		e := store.Environment{ID: randomID(), ProjectID: project.ID, WorkspaceID: project.Parent,
 			Kind: "persistent", Production: in.Production}
-		patch := environmentPatch{Name: &in.Name, RefKind: &in.RefKind, SourceRef: in.SourceRef,
+		patch := environments.Patch{Name: &in.Name, RefKind: &in.RefKind, SourceRef: in.SourceRef,
 			AutoDeploy: &in.AutoDeploy, State: &in.State, Limits: &in.Limits}
-		if err := patch.apply(&e); err != nil {
+		if err := patch.Apply(&e); err != nil {
 			return nil, invalidBlueprint(err.Error())
 		}
 		if names[e.Name] || production && e.Production {
@@ -852,7 +853,7 @@ func (a *Server) writeBlueprintEnvironment(tx *store.Tx, e blueprintPlannedEnvir
 		if _, err := rand.Read(nonce); err != nil {
 			return err
 		}
-		sealed := box.Seal(nonce, nonce, []byte(value), environmentSecretAAD(e.env.ID, name, id))
+		sealed := box.Seal(nonce, nonce, []byte(value), []byte(environments.SecretAAD(e.env.ID, name, id)))
 		if _, err := tx.Exec(`INSERT INTO environment_secret_versions(id,environment_id,name,version,ciphertext)
 			VALUES(?,?,?,(SELECT coalesce(max(version),0)+1 FROM environment_secret_versions WHERE environment_id=? AND name=?),?)`,
 			id, e.env.ID, name, e.env.ID, name, sealed); err != nil {

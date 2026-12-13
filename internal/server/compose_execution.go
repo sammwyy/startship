@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/compose"
+	"github.com/sammwyy/startship/internal/server/deployment"
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -50,7 +52,7 @@ func (a *Server) saveEncryptedComposeModel(path, id string, model compose.Model)
 	if err != nil {
 		return "", err
 	}
-	sealed := append([]byte(encryptedComposePrefix), groupSeal(box, "env-compose:"+id, data.Bytes())...)
+	sealed := append([]byte(encryptedComposePrefix), environments.SealValue(box, "env-compose:"+id, data.Bytes())...)
 	if err := os.WriteFile(path, sealed, 0600); err != nil {
 		return "", err
 	}
@@ -66,17 +68,17 @@ func (a *Server) composeModelBytes(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return groupOpen(box, "env-compose:"+id, data[len(encryptedComposePrefix):])
+	return environments.OpenValue(box, "env-compose:"+id, data[len(encryptedComposePrefix):])
 }
 
 func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
-	out := &logWriter{a: a, id: job.ID, secret: job.GitToken}
-	defer out.flush()
+	out := a.newDeploymentLog(job.ID, "", job.GitToken)
+	defer out.Flush()
 	groups, err := a.deploymentGroupValues(job)
 	if err == nil {
-		out.values = groups.redactions()
+		out.SetRedactions(groups.Redactions())
 	}
 	if err == nil {
 		err = a.executeComposeProject(ctx, job, intent, out)
@@ -85,7 +87,7 @@ func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 		code := "compose_failed"
 		if errors.Is(err, errArtifactMissing) {
 			code = "artifact_missing"
-		} else if errors.Is(err, errHookBlocked) {
+		} else if errors.Is(err, deployment.ErrHookBlocked) {
 			code = "hook_failed"
 		}
 		fmt.Fprintf(out, "Compose deployment failed: %v\n", err)
@@ -148,8 +150,8 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 			values[name] = value
 		}
 	}
-	if log, ok := out.(*logWriter); ok {
-		maps.Copy(log.values, values)
+	if log, ok := out.(*deployment.LogWriter); ok {
+		log.AddRedactions(values)
 	}
 	data, err := a.composeModelBytes(artifact.ID)
 	if err != nil {
@@ -179,7 +181,7 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 		return err
 	}
 	if err := a.store.Tx(func(tx *store.Tx) error {
-		return setProjectIntent(tx, job.ID, []string{"starting"}, "activating", "")
+		return deployment.TransitionIntent(tx, job.ID, []string{"starting"}, "activating", "")
 	}); err != nil {
 		return err
 	}

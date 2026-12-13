@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -269,7 +270,7 @@ func (a *Server) environmentHookRunsAPI(w http.ResponseWriter, r *http.Request, 
 			if !resume {
 				next, code = "failed", "hook_abandoned"
 			}
-			if err := setProjectIntent(tx, d.ID, []string{d.State}, next, code); err != nil {
+			if err := deployment.TransitionIntent(tx, d.ID, []string{d.State}, next, code); err != nil {
 				return err
 			}
 		}

@@ -13,10 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
-
-var errHookBlocked = errors.New("a deployment hook blocked activation; check hook runs before changing runtime or storage")
 
 func hookScope(job Record) activityScope {
 	return activityScope{kind: scopeProject, id: job.ProjectID}
@@ -33,7 +32,7 @@ func (a *Server) runBlockingHooks(ctx context.Context, job Record, intent store.
 		}
 	}
 	return a.store.Tx(func(tx *store.Tx) error {
-		return setProjectIntent(tx, job.ID, []string{"building", "testing", "pre_deploy", "release"}, "starting", "")
+		return deployment.TransitionIntent(tx, job.ID, []string{"building", "testing", "pre_deploy", "release"}, "starting", "")
 	})
 }
 
@@ -61,61 +60,53 @@ func (a *Server) runHookPhase(ctx context.Context, job Record, intent store.Depl
 		if err != nil || phase == "post_deploy" || !slices.ContainsFunc(runs, func(run store.HookRun) bool { return run.Spec.Phase == phase }) {
 			return err
 		}
-		return setProjectIntent(tx, job.ID, []string{"building", "testing", "pre_deploy"}, phase, "")
+		return deployment.TransitionIntent(tx, job.ID, []string{"building", "testing", "pre_deploy"}, phase, "")
 	})
 	if err != nil {
 		return err
 	}
-	for _, run := range runs {
-		if run.Spec.Phase != phase || run.State == "succeeded" {
-			continue
-		}
-		if run.State != "queued" {
-			return errHookBlocked
-		}
-		if err := a.store.Tx(func(tx *store.Tx) error {
-			if err := tx.StartHookRun(run.ID); err != nil {
-				return err
-			}
-			return writeAudit(tx, sessionIdentity{}, "", "deployment_hook.started", run.ID, "system", scope,
-				map[string]any{"deployment_id": job.ID, "phase": phase, "attempt": run.Attempt})
-		}); err != nil {
-			return err
-		}
-		a.hookChanged(job)
-		result := a.executeHook(ctx, job, intent, run, outputs)
-		if err := a.store.Tx(func(tx *store.Tx) error {
-			if err := tx.FinishHookRun(run.ID, result.state, result.code, result.logs, result.exit, result.fenced); err != nil {
-				return err
-			}
-			if result.state == "unknown" && phase != "post_deploy" {
-				if err := setProjectIntent(tx, job.ID, []string{phase}, "unknown", result.code); err != nil {
+	return (deployment.HookPhase{
+		Start: func(run store.HookRun) error {
+			err := a.store.Tx(func(tx *store.Tx) error {
+				if err := tx.StartHookRun(run.ID); err != nil {
 					return err
 				}
+				return writeAudit(tx, sessionIdentity{}, "", "deployment_hook.started", run.ID, "system", scope,
+					map[string]any{"deployment_id": job.ID, "phase": phase, "attempt": run.Attempt})
+			})
+			if err == nil {
+				a.hookChanged(job)
 			}
-			if phase == "post_deploy" && result.state != "succeeded" {
-				if err := tx.SetDeploymentState(job.ID, []string{"running"}, "running", "post_hook_"+result.state); err != nil {
+			return err
+		},
+		Execute: func(run store.HookRun) deployment.HookResult {
+			return a.executeHook(ctx, job, intent, run, outputs)
+		},
+		Finish: func(run store.HookRun, result deployment.HookResult) error {
+			err := a.store.Tx(func(tx *store.Tx) error {
+				if err := tx.FinishHookRun(run.ID, result.State, result.Code, result.Logs, result.Exit, result.Fenced); err != nil {
 					return err
 				}
+				if result.State == "unknown" && phase != "post_deploy" {
+					if err := deployment.TransitionIntent(tx, job.ID, []string{phase}, "unknown", result.Code); err != nil {
+						return err
+					}
+				}
+				if phase == "post_deploy" && result.State != "succeeded" {
+					if err := tx.SetDeploymentState(job.ID, []string{"running"}, "running", "post_hook_"+result.State); err != nil {
+						return err
+					}
+				}
+				return writeAudit(tx, sessionIdentity{}, "", "deployment_hook."+result.State, run.ID, "system", scope,
+					map[string]any{"deployment_id": job.ID, "phase": phase, "attempt": run.Attempt, "error_code": result.Code})
+			})
+			if err == nil {
+				a.hookChanged(job)
+				a.publishActivity("", scope)
 			}
-			return writeAudit(tx, sessionIdentity{}, "", "deployment_hook."+result.state, run.ID, "system", scope,
-				map[string]any{"deployment_id": job.ID, "phase": phase, "attempt": run.Attempt, "error_code": result.code})
-		}); err != nil {
 			return err
-		}
-		a.hookChanged(job)
-		a.publishActivity("", scope)
-		if result.state != "succeeded" {
-			return errHookBlocked
-		}
-	}
-	return nil
-}
-
-type hookResult struct {
-	state, code, logs string
-	exit              *int
-	fenced            bool
+		},
+	}).Run(phase, runs)
 }
 
 func (a *Server) loadDeploymentArtifact(intent store.Deployment) (store.BuildArtifact, error) {
@@ -187,10 +178,10 @@ func (a *Server) fenceInterruptedHooks() (map[string]bool, error) {
 
 func restoreInterruptedHooks(tx *store.Tx, fenced map[string]bool) error {
 	for id, clean := range fenced {
-		var deployment, state, phase, target, project, workspace string
+		var deploymentID, state, phase, target, project, workspace string
 		err := tx.QueryRow(`SELECT d.id,h.state,json_extract(h.spec,'$.phase'),d.environment_id,d.project_id,e.workspace_id
 			FROM deployment_hook_runs h JOIN environment_deployments d ON d.id=h.deployment_id
-			JOIN environments e ON e.id=d.environment_id WHERE h.id=?`, id).Scan(&deployment, &state, &phase, &target, &project, &workspace)
+			JOIN environments e ON e.id=d.environment_id WHERE h.id=?`, id).Scan(&deploymentID, &state, &phase, &target, &project, &workspace)
 		if err != nil {
 			return err
 		}
@@ -204,22 +195,22 @@ func restoreInterruptedHooks(tx *store.Tx, fenced map[string]bool) error {
 			return err
 		}
 		if phase != "post_deploy" {
-			if err := setProjectIntent(tx, deployment, []string{phase}, "unknown", "hook_worker_interrupted"); err != nil {
+			if err := deployment.TransitionIntent(tx, deploymentID, []string{phase}, "unknown", "hook_worker_interrupted"); err != nil {
 				return err
 			}
-		} else if err := tx.SetDeploymentState(deployment, []string{"running"}, "running", "post_hook_unknown"); err != nil {
+		} else if err := tx.SetDeploymentState(deploymentID, []string{"running"}, "running", "post_hook_unknown"); err != nil {
 			return err
 		}
 		if err := writeAudit(tx, sessionIdentity{}, "", "deployment_hook.unknown", id, "system",
 			activityScope{kind: scopeProject, id: project, workspace: workspace},
-			map[string]string{"deployment_id": deployment, "environment_id": target, "phase": phase, "error_code": "hook_worker_interrupted"}); err != nil {
+			map[string]string{"deployment_id": deploymentID, "environment_id": target, "phase": phase, "error_code": "hook_worker_interrupted"}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a *Server) executeHook(parent context.Context, job Record, intent store.Deployment, run store.HookRun, outputs []store.ArtifactOutput) (res hookResult) {
+func (a *Server) executeHook(parent context.Context, job Record, intent store.Deployment, run store.HookRun, outputs []store.ArtifactOutput) (res deployment.HookResult) {
 	spec := run.Spec
 	image := spec.Image
 	if image == "" {
@@ -230,7 +221,7 @@ func (a *Server) executeHook(parent context.Context, job Record, intent store.De
 			}
 		}
 		if len(candidates) != 1 || candidates[0].ImageID == "" {
-			return hookResult{state: "failed", code: "hook_image_required"}
+			return deployment.HookResult{State: "failed", Code: "hook_image_required"}
 		}
 		image = candidates[0].ImageID
 	}
@@ -240,7 +231,7 @@ func (a *Server) executeHook(parent context.Context, job Record, intent store.De
 	for _, name := range spec.Secrets {
 		version := job.EnvironmentSecrets[name]
 		if version == "" {
-			return hookResult{state: "failed", code: "hook_secret_unavailable"}
+			return deployment.HookResult{State: "failed", Code: "hook_secret_unavailable"}
 		}
 		hookJob.EnvironmentSecrets[name] = version
 	}
@@ -256,7 +247,7 @@ func (a *Server) executeHook(parent context.Context, job Record, intent store.De
 			}
 		}
 		if !found {
-			return hookResult{state: "failed", code: "hook_connection_unavailable"}
+			return deployment.HookResult{State: "failed", Code: "hook_connection_unavailable"}
 		}
 	}
 	serviceIDs := slices.Sorted(maps.Keys(services))
@@ -269,16 +260,16 @@ func (a *Server) executeHook(parent context.Context, job Record, intent store.De
 		}
 		return nil
 	}); err != nil {
-		return hookResult{state: "failed", code: "hook_service_busy"}
+		return deployment.HookResult{State: "failed", Code: "hook_service_busy"}
 	}
 	defer func() {
-		if res.state != "unknown" && len(serviceIDs) > 0 {
+		if res.State != "unknown" && len(serviceIDs) > 0 {
 			_, _ = a.store.DB.Exec("DELETE FROM execution_locks WHERE resource_kind='service' AND operation_id=?", intent.ID)
 		}
 	}()
 	values, joins, err := a.environmentRuntime(hookJob)
 	if err != nil {
-		return hookResult{state: "failed", code: "hook_inputs_unavailable"}
+		return deployment.HookResult{State: "failed", Code: "hook_inputs_unavailable"}
 	}
 	for name, value := range job.Env {
 		if _, exists := values[name]; !exists {
@@ -289,7 +280,7 @@ func (a *Server) executeHook(parent context.Context, job Record, intent store.De
 	ctx, cancel := context.WithTimeout(parent, time.Duration(spec.TimeoutSeconds)*time.Second)
 	defer cancel()
 	if spec.Image != "" && exec.CommandContext(ctx, "docker", "pull", spec.Image).Run() != nil {
-		return hookResult{state: "failed", code: "hook_image_unavailable"}
+		return deployment.HookResult{State: "failed", Code: "hook_image_unavailable"}
 	}
 	args := []string{"create", "--name", hookContainerName(run.ID), "--label", "startship.hook=" + run.ID,
 		"--label", "startship.deployment=" + job.ID, "--pull", "never", "--user", "65534:65534",
@@ -302,26 +293,26 @@ func (a *Server) executeHook(parent context.Context, job Record, intent store.De
 	var env strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		if !environmentInputName.MatchString(name) || strings.ContainsAny(values[name], "\r\n\x00") {
-			return hookResult{state: "failed", code: "hook_input_format"}
+			return deployment.HookResult{State: "failed", Code: "hook_input_format"}
 		}
 		fmt.Fprintf(&env, "%s=%s\n", name, values[name])
 	}
 	args = append(args, "--env-file", "/dev/stdin", "--entrypoint", spec.Argv[0], image)
 	args = append(args, spec.Argv[1:]...)
 	defer func() {
-		res.fenced = removeHookContainer(run.ID)
-		if !res.fenced {
-			res.state, res.code = "unknown", "hook_cleanup_unverified"
+		res.Fenced = removeHookContainer(run.ID)
+		if !res.Fenced {
+			res.State, res.Code = "unknown", "hook_cleanup_unverified"
 		}
 	}()
 	create := exec.CommandContext(ctx, "docker", args...)
 	create.Stdin = strings.NewReader(env.String())
 	if err := create.Run(); err != nil {
-		return hookResult{state: "failed", code: "hook_container_unavailable"}
+		return deployment.HookResult{State: "failed", Code: "hook_container_unavailable"}
 	}
 	for _, join := range joins[min(1, len(joins)):] {
 		if exec.CommandContext(ctx, "docker", "network", "connect", join.Network, hookContainerName(run.ID)).Run() != nil {
-			return hookResult{state: "failed", code: "hook_network_unavailable"}
+			return deployment.HookResult{State: "failed", Code: "hook_network_unavailable"}
 		}
 	}
 	var output hookOutput
@@ -344,25 +335,25 @@ func (a *Server) executeHook(parent context.Context, job Record, intent store.De
 		}
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return hookResult{state: "timed_out", code: "hook_timeout", logs: logs}
+		return deployment.HookResult{State: "timed_out", Code: "hook_timeout", Logs: logs}
 	}
 	if ctx.Err() != nil {
-		return hookResult{state: "unknown", code: "hook_cancelled", logs: logs}
+		return deployment.HookResult{State: "unknown", Code: "hook_cancelled", Logs: logs}
 	}
 	raw, inspectErr := exec.CommandContext(ctx, "docker", "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", hookContainerName(run.ID)).Output()
 	fields := strings.Fields(string(raw))
 	if inspectErr != nil || len(fields) != 2 || fields[0] != "exited" {
 		if len(fields) == 2 && fields[0] == "created" && err != nil {
-			return hookResult{state: "failed", code: "hook_start_failed", logs: logs}
+			return deployment.HookResult{State: "failed", Code: "hook_start_failed", Logs: logs}
 		}
-		return hookResult{state: "unknown", code: "hook_exit_unverified", logs: logs}
+		return deployment.HookResult{State: "unknown", Code: "hook_exit_unverified", Logs: logs}
 	}
 	exit, parseErr := strconv.Atoi(fields[1])
 	if parseErr != nil {
-		return hookResult{state: "unknown", code: "hook_exit_unverified", logs: logs}
+		return deployment.HookResult{State: "unknown", Code: "hook_exit_unverified", Logs: logs}
 	}
 	if exit != 0 {
-		return hookResult{state: "failed", code: "hook_exit_nonzero", exit: &exit, logs: logs}
+		return deployment.HookResult{State: "failed", Code: "hook_exit_nonzero", Exit: &exit, Logs: logs}
 	}
-	return hookResult{state: "succeeded", exit: &exit, logs: logs}
+	return deployment.HookResult{State: "succeeded", Exit: &exit, Logs: logs}
 }

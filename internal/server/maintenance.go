@@ -7,28 +7,15 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
-type maintenanceRead struct {
-	Enabled               bool     `json:"enabled"`
-	Headline              string   `json:"headline,omitempty"`
-	Message               string   `json:"message,omitempty"`
-	RetryAfterSeconds     int      `json:"retry_after_seconds,omitempty"`
-	ETA                   string   `json:"eta,omitempty"`
-	BypassCIDRs           []string `json:"bypass_cidrs,omitempty"`
-	BypassToken           string   `json:"bypass_token,omitempty"`
-	BypassTokenConfigured bool     `json:"bypass_token_configured"`
-	PauseCron             bool     `json:"pause_cron"`
-	StopContainers        bool     `json:"stop_containers"`
-	UpdatedAt             int64    `json:"updated_at,omitempty"`
-}
-
 type maintenanceResponse struct {
-	EnvironmentID   string          `json:"environment_id"`
-	EnvironmentName string          `json:"environment_name"`
-	Version         int64           `json:"version"`
-	Maintenance     maintenanceRead `json:"maintenance"`
+	EnvironmentID   string                       `json:"environment_id"`
+	EnvironmentName string                       `json:"environment_name"`
+	Version         int64                        `json:"version"`
+	Maintenance     environments.MaintenanceView `json:"maintenance"`
 	// ContainersStopped counts the environment's containers currently stopped by maintenance mode.
 	ContainersStopped int    `json:"containers_stopped"`
 	RuntimeError      string `json:"runtime_error,omitempty"`
@@ -45,26 +32,6 @@ type maintenancePatch struct {
 	BypassToken       *string   `json:"bypass_token"`
 	PauseCron         *bool     `json:"pause_cron"`
 	StopContainers    *bool     `json:"stop_containers"`
-}
-
-func readMaintenance(e store.Environment, includeToken bool) maintenanceRead {
-	cfg := e.MaintenanceConfig()
-	out := maintenanceRead{
-		Enabled:               cfg.Enabled,
-		Headline:              cfg.Headline,
-		Message:               cfg.Message,
-		RetryAfterSeconds:     cfg.RetryAfterSeconds,
-		ETA:                   cfg.ETA,
-		BypassCIDRs:           append([]string(nil), cfg.BypassCIDRs...),
-		BypassTokenConfigured: cfg.BypassToken != "",
-		PauseCron:             cfg.PauseCron,
-		StopContainers:        cfg.StopContainers,
-		UpdatedAt:             cfg.UpdatedAt,
-	}
-	if includeToken {
-		out.BypassToken = cfg.BypassToken
-	}
-	return out
 }
 
 func (a *Server) environmentMaintenanceAPI(w http.ResponseWriter, r *http.Request, x *access, project Record, id string) {
@@ -170,7 +137,7 @@ func (a *Server) environmentMaintenanceAPI(w http.ResponseWriter, r *http.Reques
 		EnvironmentID:   env.ID,
 		EnvironmentName: env.Name,
 		Version:         env.Version,
-		Maintenance:     readMaintenance(env, includeToken),
+		Maintenance:     environments.ReadMaintenance(env, includeToken),
 	}
 	if r.Method == http.MethodPut {
 		a.refresh()

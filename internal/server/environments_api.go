@@ -3,7 +3,6 @@ package server
 import (
 	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -11,34 +10,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
-type environmentRead struct {
-	ID          string                  `json:"id"`
-	ProjectID   string                  `json:"project_id"`
-	WorkspaceID string                  `json:"workspace_id"`
-	Name        string                  `json:"name"`
-	Kind        string                  `json:"kind"`
-	Production  bool                    `json:"production"`
-	AutoDeploy  bool                    `json:"auto_deploy"`
-	RefKind     string                  `json:"ref_kind"`
-	SourceRef   *string                 `json:"source_ref"`
-	Version     int64                   `json:"version"`
-	State       string                  `json:"state"`
-	CreatedAt   int64                   `json:"created_at"`
-	ExpiresAt   *int64                  `json:"expires_at"`
-	Limits      store.EnvironmentLimits `json:"limits"`
-	TrafficView bool                    `json:"traffic_view"`
-	Maintenance maintenanceRead         `json:"maintenance"`
-}
-
-func readEnvironment(e store.Environment, trafficView, manage bool) environmentRead {
-	var limits store.EnvironmentLimits
-	_ = json.Unmarshal([]byte(e.Limits), &limits)
-	return environmentRead{e.ID, e.ProjectID, e.WorkspaceID, e.Name, e.Kind, e.Production, e.AutoDeploy,
-		e.RefKind, e.SourceRef, e.Version, e.State, e.CreatedAt, e.ExpiresAt, limits, trafficView, readMaintenance(e, manage)}
-}
+type environmentRead = environments.View
 
 type outputRead struct {
 	ID          string                 `json:"id"`
@@ -224,7 +200,7 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 			views := make([]environmentRead, 0, len(envs))
 			for _, e := range envs {
 				if x.environmentAllows(tx, project, e.ID, "project.view") {
-					views = append(views, readEnvironment(e, traffic && x.environmentAllows(tx, project, e.ID, "traffic.view"), manage && x.environmentAllows(tx, project, e.ID, "environments.manage")))
+					views = append(views, environments.Read(e, traffic && x.environmentAllows(tx, project, e.ID, "traffic.view"), manage && x.environmentAllows(tx, project, e.ID, "environments.manage")))
 				}
 			}
 			result = views
@@ -241,7 +217,7 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 			return sql.ErrNoRows
 		}
 		if len(path) == 1 {
-			result = readEnvironment(env, traffic && x.environmentAllows(tx, project, env.ID, "traffic.view"), manage && x.environmentAllows(tx, project, env.ID, "environments.manage"))
+			result = environments.Read(env, traffic && x.environmentAllows(tx, project, env.ID, "traffic.view"), manage && x.environmentAllows(tx, project, env.ID, "environments.manage"))
 			return nil
 		}
 		active, err := tx.ActiveDeployment(env.ID)
