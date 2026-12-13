@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ListenAddressPicker } from "../components/ListenAddressPicker";
 import { ErrorMessage, Field, Loading } from "../components/ui";
-import { useLiveSubscription } from "../providers/LiveProvider";
+import { useLiveStatus, useLiveSubscription } from "../providers/LiveProvider";
 import { useSession } from "../providers/SessionProvider";
 import { request } from "../services/api";
 import { queries } from "../services/queries";
@@ -27,6 +27,7 @@ function httpsStatusLabel(status?: string): string {
 
 export function DashboardListenPanel() {
   const { user } = useSession();
+  const connection = useLiveStatus();
   const admin = !!user?.platform_admin;
   const client = useQueryClient();
   const query = queries.dashboard();
@@ -88,6 +89,14 @@ export function DashboardListenPanel() {
             trusted reverse proxies.
           </p>
         </div>
+        <p className="small muted">
+          Dashboard connection:{" "}
+          {connection === "connected"
+            ? "Connected"
+            : connection === "disconnected"
+              ? "Disconnected"
+              : "Connecting…"}
+        </p>
       </div>
       {status.isPending && <Loading />}
       <ErrorMessage error={status.error} />

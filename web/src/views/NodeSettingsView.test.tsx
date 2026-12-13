@@ -109,6 +109,29 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it("keeps connection status and settings on General without update or firewall controls", async () => {
+  const dashboard = renderView(false, "Dashboard");
+  await dashboard.findByRole("button", {
+    name: "Dashboard listen addresses interface",
+  });
+  expect(dashboard.getByText(/^Dashboard connection:/)).toBeVisible();
+  expect(screen.getByRole("region", { name: "Router" })).toBeVisible();
+  expect(
+    screen.getByRole("region", { name: "Dashboard appearance" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("region", { name: "Startship node" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Manage updates" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "Network rules" }),
+  ).not.toBeInTheDocument();
+  expect(request).not.toHaveBeenCalledWith("system/version");
+  expect(request).not.toHaveBeenCalledWith("system/update");
+});
+
 describe("node dashboard listen settings", () => {
   it("switches between a detected interface, any interface, and custom addresses", async () => {
     const panel = renderView(false, "Dashboard");

@@ -8,6 +8,16 @@ import { Icon } from "../components/Icon";
 
 export function SystemLayout() {
   const pathname = useLocation().pathname;
+  if (/\/updates\/?$/i.test(pathname)) {
+    return (
+      <SystemPage
+        title="Updates"
+        subtitle="Check for and install Startship releases."
+      >
+        <Outlet />
+      </SystemPage>
+    );
+  }
   const network = pathname.endsWith("/network-firewall");
   const policies = pathname.endsWith("/policies");
   const migrations = pathname.endsWith("/migrations");

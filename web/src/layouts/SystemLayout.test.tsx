@@ -36,6 +36,7 @@ function renderSystem(path: string, permissions: string[] = []) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/system" element={<SystemLayout />} />
+          <Route path="/system/updates" element={<SystemLayout />} />
           <Route
             path="/system/roles/:roleId"
             element={<SystemPage title="Roles">Role details</SystemPage>}
@@ -60,6 +61,14 @@ const useSessionDefaults: ReturnType<typeof useSession> = {
   user: null,
   error: null,
 };
+
+it("identifies Updates as a dedicated System page", () => {
+  const nav = renderSystem("/system/updates");
+  expect(screen.getByRole("heading", { name: "Updates" })).toBeVisible();
+  expect(
+    nav.getByRole("link", { name: "Updates", current: "page" }),
+  ).toBeVisible();
+});
 
 it("shows the platform access links and marks Roles active on a role detail", () => {
   const nav = renderSystem("/system/roles/platform-admin", [
