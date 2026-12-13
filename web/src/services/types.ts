@@ -277,6 +277,7 @@ export interface PipelineTemplate {
 }
 export interface DetectedPipeline {
   root_dir: string;
+  check_static_output?: boolean;
   build_type: string;
   port: number;
   template: string;

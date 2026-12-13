@@ -39,6 +39,21 @@ func projectEnvironment(tx *store.Tx, j Record) (store.Environment, error) {
 	return tx.ProductionEnvironment(j.ProjectID)
 }
 
+func (a *Server) logPreviousDeployment(out io.Writer, environmentID, failedID string) {
+	var active store.Deployment
+	err := a.store.Tx(func(tx *store.Tx) error {
+		var err error
+		active, err = tx.ActiveDeployment(environmentID)
+		return err
+	})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		fmt.Fprintln(out, "No deployment is active yet.")
+	case err == nil && active.ID != failedID:
+		fmt.Fprintln(out, "Previous deployment remains active.")
+	}
+}
+
 func projectSnapshot(j Record) store.DeploymentSnapshot {
 	hashes := func(inputs map[string]string) map[string]string {
 		out := make(map[string]string, len(inputs))

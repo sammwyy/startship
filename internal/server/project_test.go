@@ -197,6 +197,9 @@ func TestProjectDeploymentSwitchesContainersTogether(t *testing.T) {
 	if failed.Status != "failed" || current.Active != first.ID || response() != "old a-web" {
 		t.Fatal("partially built project replaced healthy containers", failed.Log)
 	}
+	if !strings.Contains(failed.Log, "Previous deployment remains active.") {
+		t.Fatal(failed.Log)
+	}
 	for _, id := range failed.ContainerReleases {
 		d, _ := a.store.Get(id)
 		if d.Status != "failed" {
@@ -273,6 +276,27 @@ func TestProjectDeploymentSwitchesContainersTogether(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFirstProjectDeploymentFailureLog(t *testing.T) {
+	a := testServer(t)
+	p := Record{ID: randomID(), Kind: "projects", Owner: "owner", GitURL: "file:///unavailable"}
+	if err := a.store.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	seedProduction(t, a, p.ID)
+	deploymentChannels(a)["project:"+p.ID] = make(chan string, 1)
+	release, err := a.enqueueProject(p, Record{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.buildProject(release.ID)
+	release, err = a.store.Get(release.ID)
+	if err != nil || release.Status != "failed" ||
+		!strings.Contains(release.Log, "No deployment is active yet.") ||
+		strings.Contains(release.Log, "Previous deployment remains active.") {
+		t.Fatalf("release: %s, %s (%v)", release.Status, release.Log, err)
 	}
 }
 

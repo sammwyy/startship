@@ -157,3 +157,22 @@ func TestBuildAndDetectionUseProjectSource(t *testing.T) {
 		}
 	}
 }
+
+func TestGitPipelinePreview(t *testing.T) {
+	f := newRBACFixture(t)
+	repo := writeDetectionFiles(t, map[string]string{
+		"package.json": `{"dependencies":{"astro":"1"},"scripts":{"build":"astro build"}}`,
+	})
+	if out, err := exec.Command("git", "-C", repo, "init", "-b", "main").CombinedOutput(); err != nil {
+		t.Fatal(string(out), err)
+	}
+	commitProjectFixture(t, repo)
+	ws := projectWorkspace(f.project)
+	body, _ := json.Marshal(map[string]string{"workspace_id": ws, "git_url": "file://" + repo})
+	accountRequest(t, f.h, "POST", "detect/git", string(body), f.root, 400)
+	accountRequest(t, f.h, "PUT", "system/policies", `{"git_source":{"allow_local":true}}`, f.root, 200)
+	w := accountRequest(t, f.h, "POST", "detect/git", string(body), f.root, 200)
+	if strings.TrimSpace(w.Body.String()) != `[{"root_dir":".","name":"Astro"}]` {
+		t.Fatal(w.Body.String())
+	}
+}

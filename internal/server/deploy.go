@@ -37,6 +37,9 @@ func command(dir string, out io.Writer, name string, args ...string) error {
 func commandEnv(dir string, out io.Writer, env []string, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
+	return commandContext(ctx, dir, out, env, name, args...)
+}
+func commandContext(ctx context.Context, dir string, out io.Writer, env []string, name string, args ...string) error {
 	c := exec.CommandContext(ctx, name, args...)
 	c.Dir = dir
 	c.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
@@ -58,6 +61,11 @@ func (a *Server) clone(app Record, dir string, out io.Writer) error {
 	if app.GitHub != nil {
 		return a.cloneGitHub(app, dir)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	return a.cloneGit(ctx, app, dir, out)
+}
+func (a *Server) cloneGit(ctx context.Context, app Record, dir string, out io.Writer) error {
 	raw := app.GitURL
 	conn, e := a.gitSourceConnection(raw)
 	if e != nil {
@@ -78,7 +86,7 @@ func (a *Server) clone(app Record, dir string, out io.Writer) error {
 	if !a.platformPolicies().GitSource.AllowLocal {
 		args = append([]string{"-c", "protocol.file.allow=never"}, args...)
 	}
-	return commandEnv("", out, conn.env, "git", args...)
+	return commandContext(ctx, "", out, conn.env, "git", args...)
 }
 func (a *Server) enqueueDeployment(app Record, d Record) (Record, error) {
 	if d.RedeployOf == "" {
@@ -142,9 +150,9 @@ func (a *Server) build(appID, id string) {
 	if e != nil {
 		return
 	}
-	a.buildContainer(app, id, "", "", false)
+	a.buildContainer(app, id, "", "", false, false)
 }
-func (a *Server) buildContainer(app Record, id, checkout, commit string, prepareOnly bool) (e error) {
+func (a *Server) buildContainer(app Record, id, checkout, commit string, prepareOnly, checkStaticOutput bool) (e error) {
 	d, err := a.store.Get(id)
 	if err != nil {
 		return err
@@ -385,6 +393,25 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 			return
 		}
 	}
+	extractedStatic := ""
+	if checkStaticOutput {
+		extract := filepath.Join(a.data, "builds", id+"-static-detect")
+		defer os.RemoveAll(extract)
+		var artifact string
+		artifact, e = detectStaticArtifact(root, extract, image, "startship-artifact-"+id)
+		if e != nil {
+			return
+		}
+		p.Deploy.Static = true
+		p.Deploy.Artifact = artifact
+		p.Deploy.Command = ""
+		extractedStatic = filepath.Join(extract, artifact)
+		app.Pipeline = p
+		if e = a.store.Update(id, func(r *Record) { r.Pipeline = p }); e != nil {
+			return
+		}
+		fmt.Fprintf(logger, "Detected static site in %s/\n", artifact)
+	}
 	if p.Deploy.Static {
 		artifact := p.Deploy.Artifact
 		if artifact == "" {
@@ -396,7 +423,9 @@ func (a *Server) buildContainer(app Record, id, checkout, commit string, prepare
 				return
 			}
 		}
-		if !staticDirect {
+		if extractedStatic != "" {
+			src = extractedStatic
+		} else if !staticDirect {
 			extract := filepath.Join(a.data, "builds", id+"-artifact")
 			if e = os.MkdirAll(extract, 0700); e != nil {
 				return

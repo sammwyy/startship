@@ -46,7 +46,8 @@ func (a *Server) buildRemoteProject(job Record, intent store.Deployment, nodeID 
 	logger := a.newDeploymentLog(job.ID, "", job.GitToken)
 	defer logger.Flush()
 	if err := a.executeRemoteProject(job, intent, nodeID, logger); err != nil {
-		fmt.Fprintf(logger, "Agent deployment failed: %v\nPrevious deployment remains active.\n", err)
+		fmt.Fprintf(logger, "Agent deployment failed: %v\n", err)
+		a.logPreviousDeployment(logger, intent.EnvironmentID, job.ID)
 		_ = a.failProjectIntent(job, "agent_deployment_failed")
 		a.retireRemoteDeployment(job.ID)
 		return

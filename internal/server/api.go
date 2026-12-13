@@ -559,7 +559,11 @@ func (a *Server) api() http.Handler {
 		if a.transfersAPI(w, r, p, uid, x) || a.catalogAPI(w, r, p, x) || a.networkAPI(w, r, p, uid, x) || a.firewallAPI(w, r, uid, x) || a.backupsAPI(w, r, p, uid, x) || a.servicesAPI(w, r, p, uid, x) || a.networkingAPI(w, r, p, uid, x) || a.certificatesAPI(w, r, p, uid, x) || a.recipeAppsAPI(w, r, p, uid, x) {
 			return
 		}
-		if p[1] == "detect" && r.Method == "POST" {
+		if len(p) == 3 && p[1] == "detect" && p[2] == "git" && r.Method == "POST" {
+			a.detectGitAPI(w, r, x)
+			return
+		}
+		if len(p) == 2 && p[1] == "detect" && r.Method == "POST" {
 			a.detectAPI(w, r, x)
 			return
 		}
