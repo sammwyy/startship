@@ -22,6 +22,7 @@ import type { Project, Workspace } from "../services/types";
 import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { projectSections, text } from "../lib/project";
+import { systemNavigation } from "../lib/systemNavigation";
 import { Icon } from "../components/Icon";
 import { WorkspaceAvatar } from "../components/WorkspaceAvatar";
 import { ProjectIcon } from "../components/ProjectIcon";
@@ -57,7 +58,8 @@ export function DashboardLayout() {
     navigate = useNavigate(),
     location = useLocation();
   const projectMatch = useMatch("/project/:projectId/*"),
-    workspaceMatch = useMatch("/workspace/:workspaceId/*");
+    workspaceMatch = useMatch("/workspace/:workspaceId/*"),
+    systemMatch = useMatch("/system/*");
   const {
     data: workspaces = [],
     isPending: workspacesPending,
@@ -124,6 +126,9 @@ export function DashboardLayout() {
   const workspaceId = project?.workspace_id ?? workspace?.id;
   const url = workspaceId ? `/workspace/${workspaceId}` : "/workspaces";
   const accountName = user?.display_name || user?.username || "Account";
+  const systemGroups = systemMatch
+    ? systemNavigation(can, !!user?.platform_admin)
+    : [];
   const navLink = (to: string, name: string, shape: string, end = false) => (
     <NavLink key={to} to={to} end={end} aria-label={name} title={name}>
       <Icon name={shape} />
@@ -244,10 +249,26 @@ export function DashboardLayout() {
         <nav
           className="sidebar-nav"
           aria-label={
-            projectMatch ? "Project navigation" : "Workspace navigation"
+            systemMatch
+              ? "System navigation"
+              : projectMatch
+                ? "Project navigation"
+                : "Workspace navigation"
           }
         >
-          {projectId ? (
+          {systemMatch ? (
+            <>
+              {navLink(url, "Back to workspace", "back", true)}
+              {systemGroups.map(({ label, sections }) => (
+                <Fragment key={label}>
+                  <div className="sidebar-caption">{label}</div>
+                  {sections.map(({ path, label, icon }) =>
+                    navLink(`/system/${path}`, label, icon),
+                  )}
+                </Fragment>
+              ))}
+            </>
+          ) : projectId ? (
             <>
               {navLink(url, "All projects", "back")}
               <div className="sidebar-project">
@@ -348,7 +369,7 @@ export function DashboardLayout() {
                   {navLink(`${url}/backups`, "Backups", "history")}
                   {navLink(`${url}/domains`, "Domains", "globe")}
                   {can("firewall.view", workspace) &&
-                    navLink(`${url}/firewall`, "Firewall", "shield")}
+                    navLink(`${url}/firewall`, "Workspace firewall", "shield")}
                   {navLink(
                     `${url}/certificates`,
                     "Certificates",
@@ -444,7 +465,7 @@ export function DashboardLayout() {
         <div className="dashboard-body">
           <main className={projectId ? "main project-main" : "main"}>
             <div
-              className={`content${/\/(source|environment|pipeline)$/.test(location.pathname) || /^\/system(?:\/|$)/.test(location.pathname) || /^\/workspace\/[^/]+\/settings$/.test(location.pathname) ? " content-compact" : ""}`}
+              className={`content${/\/(source|environment|pipeline)$/.test(location.pathname) || systemMatch || /^\/workspace\/[^/]+\/settings$/.test(location.pathname) ? " content-compact" : ""}`}
             >
               <Suspense
                 fallback={

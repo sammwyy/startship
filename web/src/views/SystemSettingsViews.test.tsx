@@ -12,7 +12,7 @@ import type {
   RouterConfig,
   RouterSettings,
 } from "../services/types";
-import { NodeSettingsView } from "./NodeSettingsView";
+import { SystemNetworkView } from "./SystemSettingsViews";
 
 const session = vi.hoisted(() => ({ user: { platform_admin: true } }));
 vi.mock("../providers/SessionProvider", () => ({ useSession: () => session }));
@@ -34,7 +34,7 @@ function renderView(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const view = <NodeSettingsView />;
+  const view = <SystemNetworkView />;
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -108,6 +108,43 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps dashboard connection and router settings together without unrelated controls", async () => {
+  const dashboard = renderView(false, "Dashboard");
+  await dashboard.findByRole("button", {
+    name: "Dashboard listen addresses interface",
+  });
+  expect(dashboard.getByText(/^Dashboard connection:/)).toBeVisible();
+  expect(screen.getByRole("region", { name: "Router" })).toBeVisible();
+  expect(
+    screen.queryByRole("region", { name: "Dashboard theme" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "Startship node" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Manage updates" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "Network rules" }),
+  ).not.toBeInTheDocument();
+  expect(request).not.toHaveBeenCalledWith("system/version");
+  expect(request).not.toHaveBeenCalledWith("system/update");
+});
+
+it("shows the daemon’s custom config path once for both panels", async () => {
+  const configPath = "/srv/startship/custom.toml";
+  dashboardConfig.config_path = config.config_path = configPath;
+  const dashboard = renderView(false, "Dashboard");
+  await dashboard.findByRole("button", {
+    name: "Dashboard listen addresses interface",
+  });
+  await screen.findByRole("button", {
+    name: "HTTP listen addresses interface",
+  });
+  expect(screen.getAllByText("Config path")).toHaveLength(1);
+  expect(screen.getAllByText(configPath)).toHaveLength(1);
+});
 
 describe("node dashboard listen settings", () => {
   it("switches between a detected interface, any interface, and custom addresses", async () => {
@@ -211,7 +248,7 @@ describe("node router settings", () => {
     const httpTrigger = await panel.findByRole("button", {
       name: "HTTP listen addresses interface",
     });
-    expect(panel.getByText(config.config_path)).toBeInTheDocument();
+    expect(screen.getByText(config.config_path)).toBeInTheDocument();
     const save = panel.getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();
 

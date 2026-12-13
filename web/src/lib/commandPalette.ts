@@ -19,6 +19,7 @@ import {
   sortReleases,
 } from "./project";
 import type { ThemePreference, ThemeStyle } from "./theme";
+import { systemNavigation } from "./systemNavigation";
 
 export type CommandAction =
   | { kind: "navigate"; to: string }
@@ -119,14 +120,17 @@ export function contextualCommands(
       ["services", "Services", "database"],
     ];
     if (can("firewall.view", workspace))
-      sections.push(["firewall", "Firewall", "shield"]);
+      sections.push(["firewall", "Workspace firewall", "shield"]);
     if (can("workspace.manage", workspace))
       sections.push(["env-groups", "Env Groups", "key"]);
     commands.push(
       ...sections.map(([section, label, icon]) => ({
         ...page(`${base}/${section}`, label, workspace.name, icon),
         group: `Workspace · ${workspace.name}`,
-        keywords: "workspace configuration settings",
+        keywords:
+          section === "firewall"
+            ? "WAF web application firewall HTTP request rules"
+            : "workspace configuration settings",
       })),
     );
   }
@@ -359,8 +363,17 @@ export function dashboardCommands(
     ...workspaces.map(({ id, name }) =>
       page(`/workspace/${id}`, name, "Workspace", "layers"),
     ),
-    page("/system", "System settings", "Node settings / General", "settings"),
-    page("/system/updates", "Updates", "System", "server"),
+    ...systemNavigation(can, platformAdmin).flatMap(({ sections }) =>
+      sections.map(({ path, label, icon, keywords }) => ({
+        ...page(
+          `/system/${path}`,
+          path === "overview" ? "System overview" : label,
+          "System",
+          icon,
+        ),
+        keywords,
+      })),
+    ),
     page("/account", "Account settings", "Profile", "user"),
     page("/account/appearance", "Appearance", "Account settings", "sun"),
     page("/account/sessions", "Sessions", "Account settings", "key"),
@@ -383,22 +396,6 @@ export function dashboardCommands(
       action: { kind: "style", style: carbon ? "tinted" : "carbon" },
     },
   ];
-  commands.push(page("/system/roles", "Roles", "System", "shield"));
-  if (can("users.manage"))
-    commands.push(page("/system/users", "Users", "System", "users"));
-  if (can("audit.view"))
-    commands.push(page("/system/audit", "Audit log", "System", "history"));
-  if (can("network.firewall")) {
-    commands.push(
-      page("/system/network-firewall", "Network firewall", "System", "shield"),
-    );
-  }
-  if (platformAdmin) {
-    commands.push(
-      page("/system/policies", "Policies", "System", "shield"),
-      page("/system/migrations", "Migrations", "System", "download"),
-    );
-  }
   return commands;
 }
 

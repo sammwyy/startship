@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, useParams } from "react-router-dom";
+import { Link, NavLink, useParams } from "react-router-dom";
 import { Heading } from "../../components/Heading";
 import { Icon } from "../../components/Icon";
 import { Empty, ErrorMessage, Loading } from "../../components/ui";
@@ -102,6 +102,7 @@ export function FirewallView() {
   const { workspaceId = "", section = "overview" } = useParams();
   const { workspace } = useDashboard();
   const { can, user } = useSession();
+  const hostFirewall = can("network.firewall");
   const ui = useUI();
   const allowed =
     !!user?.platform_admin ||
@@ -141,23 +142,31 @@ export function FirewallView() {
     <div className="firewall-page traffic-page">
       <Heading
         kicker="Workspace security"
-        title="Firewall"
-        subtitle="Protect every project at the edge."
+        title="Workspace firewall"
+        subtitle="Filter HTTP requests to this workspace’s apps with the web application firewall (WAF)."
         actions={
-          allowed &&
-          data && (
-            <div className="fw-segments fw-mode" aria-label="Firewall mode">
-              {(["off", "monitor", "enforce"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  aria-pressed={data.policy.mode === mode}
-                  disabled={!manage || saving}
-                  onClick={() => void change({ ...data.policy, mode })}
-                >
-                  {mode[0].toUpperCase() + mode.slice(1)}
-                </button>
-              ))}
-            </div>
+          (hostFirewall || (allowed && data)) && (
+            <>
+              {hostFirewall && (
+                <Link className="button" to="/system/host-firewall">
+                  Host firewall
+                </Link>
+              )}
+              {allowed && data && (
+                <div className="fw-segments fw-mode" aria-label="Firewall mode">
+                  {(["off", "monitor", "enforce"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      aria-pressed={data.policy.mode === mode}
+                      disabled={!manage || saving}
+                      onClick={() => void change({ ...data.policy, mode })}
+                    >
+                      {mode[0].toUpperCase() + mode.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           )
         }
       />

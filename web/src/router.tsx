@@ -53,13 +53,13 @@ function Home() {
     />
   );
 }
-function LegacySystemRoute() {
+function LegacySystemRoute({ to }: { to?: string }) {
   const { pathname, search, hash } = useLocation();
   const [, section, ...rest] = pathname.split("/");
   return (
     <Navigate
       to={{
-        pathname: ["/system", section.toLowerCase(), ...rest].join("/"),
+        pathname: to || ["/system", section.toLowerCase(), ...rest].join("/"),
         search,
         hash,
       }}
@@ -96,10 +96,18 @@ export const router = createHashRouter([
             path: "system",
             children: [
               {
+                index: true,
+                element: <LegacySystemRoute to="/system/overview" />,
+              },
+              {
+                path: "network-firewall",
+                element: <LegacySystemRoute to="/system/host-firewall" />,
+              },
+              {
                 element: <SystemLayout />,
                 children: [
                   {
-                    path: "network-firewall",
+                    path: "host-firewall",
                     lazy: async () => ({
                       Component: (await import("./views/NetworkFirewallView"))
                         .NetworkFirewallView,
@@ -120,10 +128,31 @@ export const router = createHashRouter([
                     }),
                   },
                   {
-                    index: true,
+                    path: "overview",
                     lazy: async () => ({
-                      Component: (await import("./views/NodeSettingsView"))
-                        .NodeSettingsView,
+                      Component: (await import("./views/SystemSettingsViews"))
+                        .SystemOverviewView,
+                    }),
+                  },
+                  {
+                    path: "network",
+                    lazy: async () => ({
+                      Component: (await import("./views/SystemSettingsViews"))
+                        .SystemNetworkView,
+                    }),
+                  },
+                  {
+                    path: "observability",
+                    lazy: async () => ({
+                      Component: (await import("./views/SystemSettingsViews"))
+                        .SystemObservabilityView,
+                    }),
+                  },
+                  {
+                    path: "appearance",
+                    lazy: async () => ({
+                      Component: (await import("./views/SystemSettingsViews"))
+                        .SystemAppearanceView,
                     }),
                   },
                   {

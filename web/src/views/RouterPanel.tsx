@@ -142,12 +142,6 @@ export function RouterPanel() {
               />
             </div>
           ))}
-          <dl className="kv">
-            <dt>Config path</dt>
-            <dd>
-              <code>{cfg.config_path}</code>
-            </dd>
-          </dl>
           <ErrorMessage error={save.error} />
           {admin ? (
             <div className="form-actions">
