@@ -12,6 +12,7 @@ import (
 	"github.com/sammwyy/startship/internal/compose"
 	"github.com/sammwyy/startship/internal/config"
 	"github.com/sammwyy/startship/internal/metrics"
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 	"github.com/sammwyy/startship/internal/version"
 )
@@ -452,7 +453,7 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 			}
 			for _, env := range envs {
 				if x.environmentAllows(tx, r, env.ID, "project.view") {
-					views = append(views, readEnvironment(env, traffic && x.environmentAllows(tx, r, env.ID, "traffic.view"), manage && x.environmentAllows(tx, r, env.ID, "environments.manage")))
+					views = append(views, environments.Read(env, traffic && x.environmentAllows(tx, r, env.ID, "traffic.view"), manage && x.environmentAllows(tx, r, env.ID, "environments.manage")))
 				}
 			}
 			return nil

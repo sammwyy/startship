@@ -15,6 +15,7 @@ import (
 
 	"github.com/sammwyy/startship/internal/catalog"
 	"github.com/sammwyy/startship/internal/detect"
+	"github.com/sammwyy/startship/internal/server/environments"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -186,9 +187,9 @@ func (p *blueprintPlanner) environments(project Record, input blueprintProject, 
 		}
 		e := store.Environment{ID: randomID(), ProjectID: project.ID, WorkspaceID: project.Parent,
 			Kind: "persistent", Production: in.Production}
-		patch := environmentPatch{Name: &in.Name, RefKind: &in.RefKind, SourceRef: in.SourceRef,
+		patch := environments.Patch{Name: &in.Name, RefKind: &in.RefKind, SourceRef: in.SourceRef,
 			AutoDeploy: &in.AutoDeploy, State: &in.State, Limits: &in.Limits}
-		if err := patch.apply(&e); err != nil {
+		if err := patch.Apply(&e); err != nil {
 			return nil, invalidBlueprint(err.Error())
 		}
 		if names[e.Name] || production && e.Production {
