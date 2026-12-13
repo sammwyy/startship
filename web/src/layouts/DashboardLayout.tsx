@@ -366,6 +366,17 @@ export function DashboardLayout() {
         </nav>
       </div>
       <div className="sidebar-bottom">
+        <a
+          href="https://docs.startship.sh/"
+          target="_blank"
+          rel="noreferrer"
+          className="sidebar-selector"
+          aria-label="Documentation"
+          title="Documentation"
+        >
+          <Icon name="book" />
+          <span className="selector-name">Documentation</span>
+        </a>
         <SystemUpdateLink />
         <Popover
           id={`account-menu-${mobile}`}
