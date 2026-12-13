@@ -35,7 +35,7 @@ func checkNodeUpgrade(tx *store.Tx, node store.Node, manifest agent.UpgradeManif
 }
 
 func (a *Server) upgradeNode(w http.ResponseWriter, r *http.Request, uid, id string) {
-	if a.agents == nil || agent.UpgradeKey() == nil {
+	if !a.agents.available() || agent.UpgradeKey() == nil {
 		fail(w, 409, "managed upgrades are not configured")
 		return
 	}

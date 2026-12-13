@@ -4,22 +4,42 @@ Startship includes a local executor. Nothing in this guide is needed to deploy o
 
 An agent is a trusted Linux host with Docker on the local Unix socket. Agents initiate connections to one control plane; they do not listen on a Docker or agent administration port. Use dedicated nodes for workspaces that should not trust one another. Agent administrators can access their machine's workloads and runtime configuration.
 
-## Enable the agent listener
+## Add a dedicated worker
 
-Set the following environment variables for `startshipd` and restart it:
+For two servers already in the same tailnet, use **System → Nodes → Agent listener**. Enable **Tailscale only**, choose the controller's detected MagicDNS name or Tailscale IPv4 address, and save. Allow the worker to reach the controller's listener port (8443 by default) in your tailnet grants/ACLs and host firewall. Do not publish that port on the public interface. The worker needs Linux on amd64 or arm64, Docker running on its local Unix socket, systemd, curl and standard core utilities. Both machines need kernel-mode Tailscale on `tailscale0`; userspace-only networking and IPv6-only tailnets are not supported.
+
+Under **Add node**, enter the name and allowed workspaces. Run **Copy command** in a root shell on the worker, then paste **Copy invitation** into its hidden prompt. Do not paste the invitation into the shell itself, share it, or capture the prompt in a recording. The command verifies both the controller CA and installer digest before running the installer. The installer verifies the matching agent binary, generates the worker key locally, submits a CSR, and enables the systemd service. The invitation expires in five minutes and is consumed when the certificate is issued. If installation fails after certificate issuance, inspect the local state before retrying and revoke the unused node if needed.
+
+The listener's network setting applies to all new invitations. In Tailscale-only mode the worker uses the detected controller IP for every connection, even when MagicDNS is used as its TLS name. It never switches to public networking; if Tailscale is down, reconnect waits for it to return. A changed controller IP requires a new invitation or reconfiguration. **Public URL** is a separate, explicit listener mode. Use a bare HTTPS URL that reaches the dedicated listener, not the dashboard address; put network access controls in front of it and use TLS passthrough, not TLS termination.
+
+CLI equivalent on the controller:
 
 ```sh
-STARTSHIP_AGENT_ADDR=0.0.0.0:8443
-STARTSHIP_AGENT_URL=https://startship.example.net:8443
+startship nodes listener show
+startship nodes listener tailscale :8443 https://controller.example.ts.net:8443 --yes
+startship nodes add worker-01 my-workspace
 ```
 
-Expose that listener only to agent networks where possible. The URL is the public address the agents reach, with no path. Use TLS passthrough if a load balancer fronts that port; this listener uses its own certificate authority and must see the client certificate. Do not proxy it through the dashboard. Preserve the private `agents/authority.json` file in the Startship data directory across restarts. Losing the authority requires new enrollments.
+The listener is off by default. Saved listener settings take precedence over flags and environment defaults. For a source build, build the matching worker binaries with `GOOS=linux GOARCH=amd64 go build -o /path/to/builds/startship-agent_linux_amd64 ./cmd/startship-agent` (and likewise with `arm64`) and set the controller's `STARTSHIP_AGENT_BUILD_DIR` to that trusted directory. Release controllers serve the published agents for their exact release after validating the release checksums.
+
+Once the node is Ready, follow [Place a deployment](#place-a-deployment). The implicit local executor remains available.
+
+## Manual enrollment (including v0.24.0)
+
+On v0.24.0, set the following environment variables for `startshipd` and restart it. To restrict it to Tailscale on that release, set `STARTSHIP_AGENT_ADDR` to the controller's actual Tailscale IPv4 address and port (not `0.0.0.0`) and set `STARTSHIP_AGENT_URL` to the controller's MagicDNS name or Tailscale IP on that port. Restrict access with the host firewall and tailnet grants. That release does not detect Tailscale, bind workers to a Tailscale interface, generate a join command, or install the agent for you.
+
+```sh
+STARTSHIP_AGENT_ADDR=100.105.88.9:8443
+STARTSHIP_AGENT_URL=https://controller.example.ts.net:8443
+```
+
+Replace the example IP and hostname with your controller's Tailscale values. The URL is the address the agents reach, with no path. Use TLS passthrough if a load balancer fronts that port; this listener uses its own certificate authority and must see the client certificate. Do not proxy it through the dashboard. Preserve the private `agents/authority.json` file in the Startship data directory across restarts. Losing the authority requires new enrollments.
 
 ## Install and enroll a node
 
 Install the matching Linux `startship-agent_linux_amd64` or `startship-agent_linux_arm64` from the Startship release to `/usr/local/bin/startship-agent`. Verify the asset against the published checksum using a trusted release channel; for a source build use `go build -o startship-agent ./cmd/startship-agent`.
 
-In **System → Nodes**, select **Enroll agent**, name the node, and select its allowed workspaces. Alternatively, run the CLI on the control plane:
+In **System → Nodes**, select **Add node** and check **Use manual enrollment JSON** (on v0.24.0, select **Enroll agent** instead). Name the node and select its allowed workspaces. Alternatively, run the CLI on the control plane:
 
 ```sh
 umask 077

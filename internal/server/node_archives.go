@@ -25,7 +25,7 @@ type nodeArchive struct {
 }
 
 func (a *Server) authorizedVolumeArchive(tx *store.Tx, n store.Node, row store.NodeCommand, p store.WorkloadPlacement, cmd agent.Command) (*nodeArchive, error) {
-	if a.agents == nil || cmd.Archive == nil || row.Operation != "volume_archive" || row.NodeID != n.ID ||
+	if !a.agents.available() || cmd.Archive == nil || row.Operation != "volume_archive" || row.NodeID != n.ID ||
 		row.Generation != n.Generation || row.PlacementID != p.ID || row.Deadline <= time.Now().Unix() ||
 		p.NodeID != n.ID || p.TargetID != cmd.DeploymentID || p.Generation != cmd.Generation || p.WorkspaceID != cmd.WorkspaceID {
 		return nil, errNoNodeWork
@@ -65,7 +65,7 @@ func (a *Server) authorizedVolumeArchive(tx *store.Tx, n store.Node, row store.N
 }
 
 func (a *Server) runVolumeArchive(ctx context.Context, s Service, volumeID string, archive agent.ArchiveCommand, in io.Reader, out io.Writer) error {
-	if a.agents == nil {
+	if !a.agents.available() {
 		return store.ErrConflict
 	}
 	ctx, cancel := context.WithTimeout(ctx, 24*time.Minute)

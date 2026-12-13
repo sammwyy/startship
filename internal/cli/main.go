@@ -543,7 +543,7 @@ const usage = `startship [--json] COMMAND
                       [--require-dns-verification BOOL] [--restrict-project-domains BOOL]
                       [--admin-domain-bypass BOOL]
   system prune [--yes]           prune dangling images and unused build cache (Platform Admin)
-  nodes list|show|enroll|update|drain|revoke|delete|upgrade
+  nodes list|show|add|enroll|listener|update|drain|revoke|delete|upgrade
   placement options|environment|service
   github app [test]              show or test the instance GitHub App (Platform Admin)
   github app set --app-id ID --slug SLUG --client-id ID --private-key-file FILE

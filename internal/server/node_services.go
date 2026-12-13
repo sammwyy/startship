@@ -55,7 +55,7 @@ func reserveAgentResource(tx *store.Tx, kind, id, workspace, node string) error 
 }
 
 func (a *Server) createRemoteService(s Service, v Volume) error {
-	if a.agents == nil {
+	if !a.agents.available() {
 		return store.ErrConflict
 	}
 	if err := checkRemoteServiceDefinition(s); err != nil {
@@ -108,7 +108,7 @@ func (a *Server) createRemoteService(s Service, v Volume) error {
 }
 
 func (a *Server) enqueueRemoteService(s Service, action string) (agent.Command, error) {
-	if a.agents == nil {
+	if !a.agents.available() {
 		return agent.Command{}, store.ErrConflict
 	}
 	if action == "recreate" {

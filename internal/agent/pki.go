@@ -81,6 +81,14 @@ func (a *Authority) PEM() []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.Cert})
 }
 
+func (a *Authority) SignInvitation(payload []byte) []byte {
+	return ed25519.Sign(a.Key, payload)
+}
+
+func (a *Authority) VerifyInvitation(payload, signature []byte) bool {
+	return ed25519.Verify(a.cert.PublicKey.(ed25519.PublicKey), payload, signature)
+}
+
 func (a *Authority) ServerTLS(host string, now time.Time) (*tls.Config, error) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

@@ -23,6 +23,10 @@ const DefaultDashboardListen = "127.0.0.1:" + DefaultDashboardPort
 const DefaultDashboardURL = "http://localhost:" + DefaultDashboardPort
 
 type Daemon struct {
+	AgentEnabled             bool     `toml:"agent_enabled"`
+	AgentAddr                string   `toml:"agent_addr"`
+	AgentURL                 string   `toml:"agent_url"`
+	AgentTailscaleOnly       bool     `toml:"agent_tailscale_only"`
 	DashboardListen          []string `toml:"dashboard_listen"`
 	HTTPListen               []string `toml:"http_listen"`
 	HTTPSListen              []string `toml:"https_listen"`
@@ -42,6 +46,8 @@ type Daemon struct {
 }
 
 var environment = map[string]string{
+	"agent_enabled": "STARTSHIP_AGENT_ENABLED", "agent_addr": "STARTSHIP_AGENT_ADDR",
+	"agent_url": "STARTSHIP_AGENT_URL", "agent_tailscale_only": "STARTSHIP_AGENT_TAILSCALE_ONLY",
 	"dashboard_listen": "STARTSHIP_DASHBOARD_ADDR", "http_listen": "STARTSHIP_HTTP_ADDR", "https_listen": "STARTSHIP_HTTPS_ADDR",
 	"data_dir": "STARTSHIP_DATA", "database_url": "STARTSHIP_DATABASE_URL", "database_password_file": "STARTSHIP_DATABASE_PASSWORD_FILE",
 	"dashboard_domain": "STARTSHIP_DASHBOARD_DOMAIN", "acme_email": "STARTSHIP_ACME_EMAIL",
@@ -51,11 +57,11 @@ var environment = map[string]string{
 }
 
 func (d *Daemon) bools() map[string]*bool {
-	return map[string]*bool{"network_firewall": &d.NetworkFirewall, "router_disabled": &d.RouterDisabled}
+	return map[string]*bool{"network_firewall": &d.NetworkFirewall, "router_disabled": &d.RouterDisabled, "agent_enabled": &d.AgentEnabled, "agent_tailscale_only": &d.AgentTailscaleOnly}
 }
 
 func (d *Daemon) strings() map[string]*string {
-	return map[string]*string{"data_dir": &d.DataDir, "database_url": &d.DatabaseURL, "database_password_file": &d.DatabasePasswordFile, "dashboard_domain": &d.DashboardDomain, "acme_email": &d.ACMEEmail, "acme_directory": &d.ACMEDirectory, "socket_path": &d.SocketPath, "geoip_database": &d.GeoIPDatabase}
+	return map[string]*string{"data_dir": &d.DataDir, "database_url": &d.DatabaseURL, "database_password_file": &d.DatabasePasswordFile, "dashboard_domain": &d.DashboardDomain, "acme_email": &d.ACMEEmail, "acme_directory": &d.ACMEDirectory, "socket_path": &d.SocketPath, "geoip_database": &d.GeoIPDatabase, "agent_addr": &d.AgentAddr, "agent_url": &d.AgentURL}
 }
 func (d *Daemon) lists() map[string]*[]string {
 	return map[string]*[]string{"dashboard_listen": &d.DashboardListen, "http_listen": &d.HTTPListen, "https_listen": &d.HTTPSListen, "trusted_proxies": &d.TrustedProxies}
@@ -138,13 +144,16 @@ func Load(args []string, out io.Writer) (Daemon, error) {
 	}
 	savedListener := func(key string) bool {
 		switch key {
-		case "dashboard_listen", "http_listen", "https_listen":
+		case "dashboard_listen", "http_listen", "https_listen", "agent_enabled", "agent_addr", "agent_url", "agent_tailscale_only":
 			return meta.IsDefined(key)
 		default:
 			return false
 		}
 	}
 	for key, p := range d.strings() {
+		if savedListener(key) {
+			continue
+		}
 		if s := os.Getenv(environment[key]); s != "" {
 			*p = s
 		}
@@ -158,6 +167,9 @@ func Load(args []string, out io.Writer) (Daemon, error) {
 		}
 	}
 	for key, p := range d.bools() {
+		if savedListener(key) {
+			continue
+		}
 		if s := os.Getenv(environment[key]); s != "" {
 			value, err := strconv.ParseBool(s)
 			if err != nil {
@@ -174,16 +186,21 @@ func Load(args []string, out io.Writer) (Daemon, error) {
 		if key == "router_disabled" {
 			d.RouterDisabledOverridden = true
 		}
-		if p, ok := d.bools()[key]; ok {
+		if p, ok := d.bools()[key]; ok && !savedListener(key) {
 			*p = *values.bools()[key]
 		}
-		if p, ok := d.strings()[key]; ok {
+		if p, ok := d.strings()[key]; ok && !savedListener(key) {
 			*p = *values.strings()[key]
 		}
 		if p, ok := d.lists()[key]; ok && !savedListener(key) {
 			*p = *values.lists()[key]
 		}
 	})
+	explicitEnabled := false
+	f.Visit(func(v *flag.Flag) { explicitEnabled = explicitEnabled || v.Name == "agent-enabled" })
+	if !savedListener("agent_enabled") && !explicitEnabled && os.Getenv(environment["agent_enabled"]) == "" {
+		d.AgentEnabled = d.AgentAddr != "" || d.AgentURL != ""
+	}
 	return d, d.Validate()
 }
 

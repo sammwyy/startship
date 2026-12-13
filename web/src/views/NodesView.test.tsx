@@ -56,6 +56,9 @@ it("renders the implicit local executor without agent setup", async () => {
   expect(
     screen.queryByRole("button", { name: "Enroll agent" }),
   ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Add node" }),
+  ).not.toBeInTheDocument();
 });
 
 it("enrolls a named node for only the chosen workspace and shows the bundle once", async () => {
@@ -71,10 +74,13 @@ it("enrolls a named node for only the chosen workspace and shows the bundle once
   });
   renderInventory();
   await userEvent.click(
-    await screen.findByRole("button", { name: "Enroll agent" }),
+    await screen.findByRole("button", { name: "Add node" }),
   );
   await userEvent.type(screen.getByLabelText("Node name"), "Worker");
   await userEvent.click(screen.getByRole("checkbox", { name: "Team" }));
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: "Use manual enrollment JSON" }),
+  );
   await userEvent.click(
     screen.getByRole("button", { name: "Create enrollment" }),
   );
@@ -94,5 +100,78 @@ it("enrolls a named node for only the chosen workspace and shows the bundle once
   await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(
     screen.queryByRole("textbox", { name: "Enrollment JSON" }),
+  ).not.toBeInTheDocument();
+});
+
+it("keeps the private invitation separate from the worker command", async () => {
+  const user = userEvent.setup();
+  const copy = vi.spyOn(navigator.clipboard, "writeText");
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path === "workspaces") return [{ id: "team", name: "Team" }];
+    if (path === "system/nodes/invitations")
+      return {
+        command: "verified-worker-command",
+        invitation: "private-value",
+        expires_at: 2000000000,
+      };
+    return { enrollment_enabled: true, nodes: [] };
+  });
+  renderInventory();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Add node" }),
+  );
+  await userEvent.type(screen.getByLabelText("Node name"), "Worker");
+  await userEvent.click(screen.getByRole("checkbox", { name: "Team" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Create invitation" }),
+  );
+  const command = await screen.findByRole("button", { name: "Copy command" });
+  expect(
+    screen.queryByRole("textbox", { name: "Worker command" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("verified-worker-command")).not.toBeInTheDocument();
+  expect(screen.queryByText("private-value")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Copy invitation" }),
+  ).toBeInTheDocument();
+  await user.click(command);
+  await user.click(screen.getByRole("button", { name: "Copy invitation" }));
+  expect(copy.mock.calls).toEqual([
+    ["verified-worker-command"],
+    ["private-value"],
+  ]);
+  expect(request).toHaveBeenCalledWith("system/nodes/invitations", {
+    name: "Worker",
+    workspaces: ["team"],
+  });
+});
+
+it("does not offer a public fallback when Tailscale is absent", async () => {
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path === "workspaces") return [];
+    if (path === "system/nodes/listener")
+      return {
+        enabled: false,
+        active: false,
+        addr: "",
+        url: "",
+        tailscale_only: false,
+        tailscale: {},
+      };
+    return { enrollment_enabled: false, nodes: [] };
+  });
+  renderInventory();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Agent listener" }),
+  );
+  expect(
+    await screen.findByText(/no public endpoint will be used/i),
+  ).toBeInTheDocument();
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: "Enable agent listener" }),
+  );
+  expect(screen.getByRole("button", { name: "Save listener" })).toBeDisabled();
+  expect(
+    screen.queryByLabelText("Advertised HTTPS URL"),
   ).not.toBeInTheDocument();
 });

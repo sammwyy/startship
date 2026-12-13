@@ -246,6 +246,35 @@ func (c *Client) checksums(ctx context.Context, version string) (map[string]stri
 	return sums, s.Err()
 }
 
+func (c *Client) FetchAgent(ctx context.Context, version, arch string) ([]byte, error) {
+	if !ValidVersion(version) || (arch != "amd64" && arch != "arm64") {
+		return nil, errors.New("no release agent available for this version or architecture")
+	}
+	asset := "startship-agent_linux_" + arch
+	sums, err := c.checksums(ctx, version)
+	if err != nil {
+		return nil, err
+	}
+	want := sums[asset]
+	if want == "" {
+		return nil, errors.New("agent checksum missing from release")
+	}
+	res, err := c.get(ctx, c.assetBase(version)+"/"+asset)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxBinarySize+1))
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(data)
+	if len(data) > maxBinarySize || hex.EncodeToString(sum[:]) != want {
+		return nil, errors.New("release agent failed checksum verification")
+	}
+	return data, nil
+}
+
 // Install downloads version's assets for each named binary present in dir (at
 // least the first is required), verifies their SHA-256 checksums and atomically
 // replaces them. Nothing is replaced unless every download verifies.

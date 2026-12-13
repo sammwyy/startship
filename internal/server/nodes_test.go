@@ -54,7 +54,9 @@ func TestNodeEnrollmentAndRevocation(t *testing.T) {
 	}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(a.nodeTransportAPI))
 	srv.TLS = tlsConfig
-	a.agents = &nodeTransport{url: "https://" + srv.Listener.Addr().String(), ca: ca}
+	a.agents = &nodeTransport{}
+	a.agents.authority.Store(ca)
+	a.agents.listener.Store(&agentListener{endpoint: "https://" + srv.Listener.Addr().String()})
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	host, _, _ := net.SplitHostPort(srv.Listener.Addr().String())
@@ -63,7 +65,7 @@ func TestNodeEnrollmentAndRevocation(t *testing.T) {
 	}
 
 	plan := httptest.NewRecorder()
-	a.planNode(plan, httptest.NewRequest("POST", "/", bytes.NewBufferString(`{"name":"Remote worker"}`)), "")
+	a.planNode(plan, httptest.NewRequest("POST", "/", bytes.NewBufferString(`{"name":"Remote worker"}`)), "", false)
 	if plan.Code != 201 {
 		t.Fatalf("plan: %d %s", plan.Code, plan.Body)
 	}
@@ -134,6 +136,7 @@ func TestNodeEnrollmentAndRevocation(t *testing.T) {
 func TestNodeServicePinAndDelivery(t *testing.T) {
 	a := testServer(t)
 	a.agents = &nodeTransport{}
+	a.agents.listener.Store(&agentListener{})
 	ws, other, nodeID := store.RandomID(), store.RandomID(), store.RandomID()
 	now := time.Now()
 	cert := &x509.Certificate{Subject: pkix.Name{CommonName: nodeID}, RawSubjectPublicKeyInfo: []byte("worker key"), NotAfter: now.Add(time.Hour)}
@@ -418,6 +421,7 @@ func TestNodeInventoryFencesMissingAndForeignGenerations(t *testing.T) {
 func TestNodeUpgradeAuthorizationAndDelivery(t *testing.T) {
 	a := testServer(t)
 	a.agents = &nodeTransport{}
+	a.agents.listener.Store(&agentListener{})
 	pub, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)

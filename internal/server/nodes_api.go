@@ -23,7 +23,7 @@ type nodePage struct {
 }
 
 func (a *Server) nodePage(after string) (nodePage, error) {
-	page := nodePage{Nodes: []store.Node{}, EnrollmentEnabled: a.agents != nil}
+	page := nodePage{Nodes: []store.Node{}, EnrollmentEnabled: a.agents.available()}
 	err := a.store.Tx(func(tx *store.Tx) error {
 		if err := tx.EnsureLocalNode(); err != nil {
 			return err
@@ -121,12 +121,24 @@ func (a *Server) nodesAPI(w http.ResponseWriter, r *http.Request, p []string, ui
 		if !agentMutationError(w, err) {
 			reply(w, 200, page)
 		}
+	case len(p) == 4 && p[3] == "listener":
+		if !x.platform("nodes.manage") {
+			fail(w, 403, "forbidden")
+			break
+		}
+		a.agentListenerAPI(w, r)
 	case len(p) == 4 && p[3] == "enrollments" && r.Method == http.MethodPost:
 		if !x.platform("nodes.manage") {
 			fail(w, 403, "forbidden")
 			break
 		}
-		a.planNode(w, r, uid)
+		a.planNode(w, r, uid, false)
+	case len(p) == 4 && p[3] == "invitations" && r.Method == http.MethodPost:
+		if !x.platform("nodes.manage") {
+			fail(w, 403, "forbidden")
+			break
+		}
+		a.planNode(w, r, uid, true)
 	case len(p) == 4 && r.Method == http.MethodGet:
 		if !x.platform("nodes.view") {
 			fail(w, 403, "forbidden")
@@ -176,8 +188,9 @@ func (a *Server) nodesAPI(w http.ResponseWriter, r *http.Request, p []string, ui
 	return true
 }
 
-func (a *Server) planNode(w http.ResponseWriter, r *http.Request, uid string) {
-	if a.agents == nil {
+func (a *Server) planNode(w http.ResponseWriter, r *http.Request, uid string, invitation bool) {
+	endpoint, peer := a.agents.endpoint()
+	if endpoint == "" {
 		fail(w, 409, "agent transport is not configured")
 		return
 	}
@@ -190,6 +203,21 @@ func (a *Server) planNode(w http.ResponseWriter, r *http.Request, uid string) {
 	token := store.RandomID()
 	now := time.Now()
 	expires := now.Add(15 * time.Minute)
+	var joinCommand string
+	ca := a.agents.authority.Load()
+	if invitation {
+		expires = now.Add(5 * time.Minute)
+		if peer != "" {
+			detected, err := agent.DetectTailnet(r.Context())
+			if err != nil || detected.IP != peer {
+				fail(w, 409, "Tailscale listener address is unavailable")
+				return
+			}
+		}
+		claims := joinClaims{Node: n.ID, Endpoint: endpoint, Peer: peer, CA: agent.Digest(ca.PEM()), Nonce: token, Expiry: expires.Unix()}
+		token = signJoin(ca, claims)
+		joinCommand = workerJoinCommand(claims, ca.PEM())
+	}
 	scope := activityScope{kind: scopePlatform}
 	err := a.store.Tx(func(tx *store.Tx) error {
 		if err := tx.EnsureLocalNode(); err != nil {
@@ -211,11 +239,15 @@ func (a *Server) planNode(w http.ResponseWriter, r *http.Request, uid string) {
 	a.publishNodes()
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Location", "/api/system/nodes/"+n.ID)
+	if invitation {
+		reply(w, 201, map[string]any{"node_id": n.ID, "expires_at": expires.Unix(), "command": joinCommand, "invitation": token})
+		return
+	}
 	reply(w, 201, struct {
 		agent.Enrollment
 		NodeID  string `json:"node_id"`
 		Expires int64  `json:"expires_at"`
-	}{agent.Enrollment{URL: a.agents.url, CA: a.agents.ca.PEM(), Token: token}, n.ID, expires.Unix()})
+	}{agent.Enrollment{URL: endpoint, CA: ca.PEM(), Token: token, TailnetPeer: peer}, n.ID, expires.Unix()})
 }
 
 var errNodeConfiguration = errors.New("invalid node configuration")

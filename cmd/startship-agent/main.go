@@ -17,6 +17,9 @@ import (
 func main() {
 	dir := flag.String("data", "/var/lib/startship-agent", "private agent state directory")
 	enroll := flag.String("enroll", "", "path to a private enrollment JSON file (enroll and exit)")
+	join := flag.String("join", "", "controller HTTPS URL (read invitation securely from stdin)")
+	joinCA := flag.String("join-ca", "", "verified controller CA path")
+	joinPeer := flag.String("join-tailnet-peer", "", "fixed Tailscale controller IP")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -38,7 +41,12 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var err error
-	if *enroll != "" {
+	if *join != "" {
+		if *enroll != "" || *joinCA == "" {
+			log.Fatal("join needs a verified CA and cannot be combined with enroll")
+		}
+		err = agent.Join(ctx, *dir, *join, *joinCA, *joinPeer, os.Stdin)
+	} else if *enroll != "" {
 		err = agent.Enroll(ctx, *dir, *enroll)
 	} else {
 		err = agent.Run(ctx, *dir)

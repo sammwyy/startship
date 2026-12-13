@@ -20,9 +20,10 @@ const (
 )
 
 type Enrollment struct {
-	URL   string `json:"url"`
-	CA    []byte `json:"ca"`
-	Token string `json:"token"`
+	URL         string `json:"url"`
+	CA          []byte `json:"ca"`
+	Token       string `json:"token"`
+	TailnetPeer string `json:"tailnet_peer,omitempty"`
 }
 
 type CertificateRequest struct {
