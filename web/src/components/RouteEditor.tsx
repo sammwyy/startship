@@ -1,15 +1,17 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type {
   Container,
   Certificate,
   DomainRoute,
   WorkspaceDomain,
 } from "../services/types";
-import { domainPatterns, HostPicker, pickedHost } from "./HostPicker";
+import { domainPatterns } from "./HostPicker";
+import { normalizeDomainName } from "../lib/domains";
 import { AsyncForm, Field } from "./ui";
 import { Icon } from "./Icon";
 import { certificateCovers, certificateUsable } from "../services/certificates";
 import { CertificatePicker } from "./CertificatePicker";
+import { ServicePicker } from "./ServiceUI";
 
 export interface RouteInput {
   host: string;
@@ -42,6 +44,7 @@ export function RouteEditor({
   onSave: (data: RouteInput) => Promise<void>;
   onCancel: () => void;
 }) {
+  const suggestionsId = useId();
   const previous = route?.container_id || route?.app_id;
   const previousAvailable = containers.some((c) => c.id === previous);
   const initial = previousAvailable ? previous! : containers[0]?.id || "";
@@ -50,11 +53,8 @@ export function RouteEditor({
   const detectedPort = target?.port || 8080;
   const [port, setPort] = useState(String(route?.port || detectedPort));
   const [path, setPath] = useState(route?.path_prefix || "/");
-  const [host, setHost] = useState(
-    route?.host ||
-      domains.flatMap(domainPatterns)[0]?.replace("*.", "[subdomain].") ||
-      "",
-  );
+  const [host, setHost] = useState(route?.host || "");
+  const normalizedHost = normalizeDomainName(host);
   const [strip, setStrip] = useState(route?.strip_prefix || false);
   const [certificateId, setCertificateId] = useState(
     route?.certificate_id || "",
@@ -70,14 +70,17 @@ export function RouteEditor({
     ),
   ];
   const matching = allCertificates.filter((certificate) =>
-    certificateCovers(certificate, host),
+    certificateCovers(certificate, normalizedHost),
   );
   const secure = matching.some(
     (certificate) =>
       (!certificateId || certificate.id === certificateId) &&
       certificateUsable(certificate),
   );
-  const available = !!target && (!!domains.length || !!admin || !!route?.host);
+  const available =
+    !!target &&
+    !!normalizedHost &&
+    (!!domains.length || !!admin || !!route?.host);
   const previewPath = path.startsWith("/") ? path : `/${path}`;
   return (
     <section
@@ -90,7 +93,7 @@ export function RouteEditor({
             {route ? "Edit route" : "Connect a domain"}
           </h3>
           <p className="small muted">
-            Choose the public address, then where it should go.
+            Enter a hostname. We’ll use the detected container and port.
           </p>
         </div>
         <button
@@ -103,13 +106,13 @@ export function RouteEditor({
         </button>
       </div>
       <AsyncForm
-        onSubmit={async (form) => {
+        onSubmit={async () => {
           if (!available)
             throw new Error(
               "Choose an available container and workspace domain.",
             );
           await onSave({
-            host: pickedHost(form),
+            host: normalizedHost,
             container_id: containerId,
             path_prefix: path.startsWith("/") ? path : `/${path}`,
             port: Number(port) === detectedPort ? 0 : Number(port),
@@ -131,54 +134,53 @@ export function RouteEditor({
               <Icon name="globe" />
               <strong>Public address</strong>
             </div>
-            <HostPicker
-              domains={domains}
-              host={route?.host}
-              admin={admin}
-              onHostChange={setHost}
-            />
             <Field
-              label="Path"
-              name="path_prefix"
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              placeholder="/"
-              required
-              autoFocus
-            />
-            <p className="small muted">
-              Use / for the whole site, or /api for a specific path.
-            </p>
-            <CertificatePicker
-              host={host}
-              domains={domains}
-              admin={admin}
-              workspaceId={workspaceId}
-              certificates={allCertificates}
-              available={certificatesAvailable}
-              value={certificateId}
-              onChange={setCertificateId}
-              onCreated={(certificate) =>
-                setCreatedCertificates((prev) =>
-                  prev.some((c) => c.id === certificate.id)
-                    ? prev
-                    : [...prev, certificate],
-                )
+              label="Hostname"
+              name="host"
+              value={host}
+              onChange={(event) => setHost(event.target.value)}
+              onBlur={() => setHost(normalizedHost)}
+              placeholder={
+                domains[0]?.subdomains
+                  ? `app.${domains[0].name}`
+                  : domains[0]?.name || "app.example.com"
               }
+              list={suggestionsId}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              autoFocus
+              required
             />
-            <label className="inline-check">
-              <input
-                type="checkbox"
-                name="force_https"
-                checked={forceHTTPS}
-                onChange={(event) => setForceHTTPS(event.target.checked)}
-              />
-              Force HTTPS
-            </label>
+            <datalist id={suggestionsId}>
+              {domains
+                .filter((domain) => domain.apex)
+                .map((domain) => (
+                  <option key={domain.id} value={domain.name} />
+                ))}
+            </datalist>
             <p className="small muted">
-              Redirect HTTP to HTTPS. A usable certificate must be available;
-              ACME validation remains reachable over HTTP.
+              {admin
+                ? "Connect any hostname allowed by your platform’s domain policies."
+                : domains.length
+                  ? `Available to this project: ${domains.flatMap(domainPatterns).join(", ")}.`
+                  : "Ask a workspace domain manager to assign a hostname to this project."}
             </p>
+            {!!route?.host &&
+              !admin &&
+              !domains.some(
+                (domain) =>
+                  (domain.apex && domain.name === normalizedHost) ||
+                  (domain.subdomains &&
+                    normalizedHost.endsWith(`.${domain.name}`)),
+              ) &&
+              normalizedHost === route.host && (
+                <p className="small muted">
+                  This hostname is outside the workspace’s registered domains.
+                  You can keep it on this existing route, or enter an available
+                  hostname.
+                </p>
+              )}
           </div>
           <div className="route-editor-section">
             <div className="route-step">
@@ -186,59 +188,74 @@ export function RouteEditor({
               <strong>Forward to</strong>
             </div>
             {containers.length > 1 ? (
-              <label>
-                Container
-                <select
-                  name="container_id"
-                  value={containerId}
-                  onChange={(e) => {
-                    setContainerId(e.target.value);
-                    setPort(
-                      String(
-                        containers.find((c) => c.id === e.target.value)?.port ||
-                          8080,
-                      ),
-                    );
-                  }}
-                >
-                  {!target && (
-                    <option value={containerId} disabled>
-                      Container unavailable — choose another
-                    </option>
-                  )}
-                  {containers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ServicePicker
+                label="Container"
+                value={containerId}
+                options={containers.map((container) => ({
+                  value: container.id,
+                  label: container.name,
+                }))}
+                onChange={(value) => {
+                  setContainerId(value);
+                  setPort(
+                    String(
+                      containers.find((container) => container.id === value)
+                        ?.port || 8080,
+                    ),
+                  );
+                }}
+              />
             ) : (
               <div className="route-auto-target">
-                <span className="field-label">Container</span>
-                <strong>{target?.name || "Container unavailable"}</strong>
+                <strong>
+                  {target?.name || "Container unavailable"}
+                  {target && `:${detectedPort}`}
+                </strong>
                 <span className="small muted">
                   {target
-                    ? "Selected automatically · only container"
-                    : "Close this editor and reconnect the route to an available container."}
+                    ? "Detected automatically"
+                    : "Deploy a container before connecting a domain."}
                 </span>
               </div>
             )}
-            <Field
-              label="Container port"
-              name="port"
-              type="number"
-              min={1}
-              max={65535}
-              required
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-            />
-            <p className="small muted">
-              Detected port: {detectedPort}. Override it for this route only.
-            </p>
           </div>
         </div>
+        <details
+          className="route-advanced"
+          open={!!route?.certificate_id || !!route?.force_https || undefined}
+        >
+          <summary>HTTPS and certificates</summary>
+          <CertificatePicker
+            host={normalizedHost}
+            domains={domains}
+            admin={admin}
+            workspaceId={workspaceId}
+            certificates={allCertificates}
+            available={certificatesAvailable}
+            value={certificateId}
+            onChange={setCertificateId}
+            onCreated={(certificate) =>
+              setCreatedCertificates((prev) =>
+                prev.some((c) => c.id === certificate.id)
+                  ? prev
+                  : [...prev, certificate],
+              )
+            }
+          />
+          <label className="inline-check">
+            <input
+              type="checkbox"
+              name="force_https"
+              checked={forceHTTPS}
+              onChange={(event) => setForceHTTPS(event.target.checked)}
+            />
+            Force HTTPS
+          </label>
+          <p className="small muted">
+            Redirect HTTP to HTTPS. A usable certificate must be available; ACME
+            validation remains reachable over HTTP.
+          </p>
+        </details>
         <div className="route-preview" aria-live="polite">
           <span>
             <Icon name={secure ? "lock" : "globe"} />
@@ -246,7 +263,7 @@ export function RouteEditor({
               {secure || forceHTTPS ? "https://" : "http://"}
             </span>
             <strong>
-              {host || "your-domain.com"}
+              {normalizedHost || "your-domain.com"}
               {previewPath}
             </strong>
           </span>
@@ -257,8 +274,41 @@ export function RouteEditor({
             <strong>:{port || detectedPort}</strong>
           </span>
         </div>
-        <details className="route-advanced" open={strip || undefined}>
-          <summary>Path forwarding</summary>
+        <details
+          className="route-advanced"
+          open={
+            (!!route &&
+              (route.path_prefix !== "/" ||
+                !!route.port ||
+                !!route.strip_prefix)) ||
+            undefined
+          }
+        >
+          <summary>Path and port settings</summary>
+          <div className="split">
+            <Field
+              label="Path"
+              name="path_prefix"
+              value={path}
+              onChange={(event) => setPath(event.target.value)}
+              placeholder="/"
+              required
+            />
+            <Field
+              label="Container port"
+              name="port"
+              type="number"
+              min={1}
+              max={65535}
+              required
+              value={port}
+              onChange={(event) => setPort(event.target.value)}
+            />
+          </div>
+          <p className="small muted">
+            Use / for the whole site, or /api for a specific path. Detected
+            port: {detectedPort}.
+          </p>
           <label className="inline-check">
             <input
               type="checkbox"

@@ -618,29 +618,8 @@
   margin-bottom: 20px;
   color: var(--accent-ink);
 }
-.route-editor .host-composer {
-  flex-wrap: wrap;
-}
-.route-editor .host-composer > * {
-  min-width: 0;
-}
-.route-editor .host-composer .service-picker {
-  flex-basis: 55%;
-}
-.route-editor .host-composer [name="host"] {
-  flex-basis: 100%;
-}
-.route-editor .host-composer .host-dot {
-  flex: 0;
-}
-.route-editor .host-picker {
-  margin-bottom: 14px;
-}
 .route-editor label {
   font-size: 11px;
-}
-.route-editor :is(input:not([type="checkbox"]), select):focus-visible {
-  outline: none;
 }
 .route-editor .field-label {
   font-size: 11px;
@@ -649,7 +628,7 @@
   display: flex;
   flex-direction: column;
   margin-bottom: 14px;
-  min-height: 72px;
+  gap: 5px;
 }
 .route-auto-target .field-label {
   margin: 0 0 4px;
@@ -687,6 +666,42 @@
   cursor: pointer;
   color: var(--muted);
   font-size: 11px;
+}
+.route-advanced > .certificate-picker {
+  margin-top: 14px;
+}
+.workspace-domain-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 0.65fr) auto;
+  gap: 16px;
+  align-items: end;
+  margin-bottom: 16px;
+}
+.workspace-domain-fields > label {
+  margin: 0;
+}
+.workspace-domain-fields > button {
+  min-height: 41px;
+}
+.workspace-domain-fields input {
+  min-height: 41px;
+}
+.workspace-domain-form details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+}
+.workspace-domain-form details label {
+  margin-top: 14px;
+}
+@media (max-width: 700px) {
+  .workspace-domain-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .workspace-domain-fields > button {
+    justify-self: start;
+  }
 }
 .route-advanced label {
   margin-top: 14px;

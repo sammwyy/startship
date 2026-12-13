@@ -16,9 +16,9 @@ Open **Deployments** and select **Deploy**. Open the release to see its build ou
 
 ## 3. Route a domain
 
-1. For a public app, point DNS for a hostname you control at the Startship host. If the workspace doesn't already allow the hostname, have a workspace administrator add it under workspace **Domains**.
-2. In the project, open **Domains** and select **Connect domain**. Enter the hostname and a path prefix such as `/`. If your release has more than one container, select the destination. Use the resulting route URL, not the dashboard port, to open your app.
-3. To use HTTPS, request or upload a matching certificate under workspace **Certificates**. See [Daemon configuration](configuration.md#https-and-certificates) for ACME prerequisites.
+1. For a public app, point DNS for a hostname you control at the Startship host. If the workspace doesn't already allow the hostname, have a workspace administrator add it under workspace **Domains**. Choose **All projects** to make it available workspace-wide, or keep **Restricted** and assign project access after adding it. Subdomains can be included at the same time.
+2. In the project, open **Domains** and select **Connect domain**. Enter the full hostname, such as `app.example.com`. Startship uses `/` and the detected container port automatically. If your release has more than one container, select the destination; expand **Path and port settings** only when you need overrides. Use the resulting route URL, not the dashboard port, to open your app.
+3. To use HTTPS, expand **HTTPS and certificates** to select, generate, or upload a matching certificate. Certificates are also available under workspace **Certificates**. See [Daemon configuration](configuration.md#https-and-certificates) for ACME prerequisites.
 
 For a local source build with the [installation example](../INSTALL.md#build-from-source), use `localhost` as the hostname and `/` as the path, then open `http://localhost:8081`. A Platform Admin can add the route without a workspace domain claim.
 
