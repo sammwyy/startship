@@ -4,7 +4,7 @@ Startship loads settings at startup. For listener addresses (`dashboard_listen`,
 
 | TOML key | Environment variable | Default |
 | --- | --- | --- |
-| `dashboard_listen` | `STARTSHIP_DASHBOARD_ADDR` | `:9000` |
+| `dashboard_listen` | `STARTSHIP_DASHBOARD_ADDR` | `127.0.0.1:9000` |
 | `http_listen` | `STARTSHIP_HTTP_ADDR` | `:80` |
 | `https_listen` | `STARTSHIP_HTTPS_ADDR` | `:443` |
 | `router_disabled` | `STARTSHIP_ROUTER_DISABLED` | `false` |
@@ -23,10 +23,10 @@ Startship loads settings at startup. For listener addresses (`dashboard_listen`,
 
 Startship stores platform state in PostgreSQL. On startup the daemon waits up to two minutes for the database, creates the schema in an empty database, and seeds the local node. It refuses a database created for another schema version. `database_url` accepts a `postgres://` URL or a key/value connection string; keep the password in `database_password_file` (an absolute path, trailing newline ignored) rather than in the URL. The daemon removes both variables from its environment, so builds and deployments do not inherit them.
 
-- **Installer:** runs the `startship-postgres` container with `--network none`, so it has no network interface. The daemon connects through the Unix socket in `<data_dir>/postgres-socket`, which only root and the `startship` user can reach. The generated password is in `/etc/startship/database/password` (root:startship, mode 0640), and data lives in the `startship-postgres` Docker volume. Reinstalling keeps the container, password, and data.
-- **Compose:** a one-shot `postgres-credentials` service generates the password into the `startship-database-credentials` volume. The `postgres` service is attached only to the internal `startship-database` network and publishes no ports.
+- **Installer:** runs the `startship-postgres` container with `--network none` and disables PostgreSQL TCP listeners. The daemon connects through the Unix socket in `<data_dir>/postgres-socket`, which only root and the `startship` user can reach on the host. The generated password is in `/etc/startship/database/password` (root:startship, mode 0640), and data lives in the `startship-postgres` Docker volume. Reinstalling keeps the container, password, and data.
+- **Compose:** a one-shot `postgres-credentials` service generates the password into the `startship-database-credentials` volume. The `postgres` service keeps its data in the `startship-database` volume, joins only the internal `startship-database` network, and publishes no ports.
 
-Earlier releases used a SQLite file, `startship.db`, in the data directory. Startship no longer reads it and does not migrate it automatically.
+Before v0.24.0, Startship used a SQLite file, `startship.db`, in the data directory. Startship no longer reads it and does not migrate it automatically. See [Upgrade](../INSTALL.md#upgrade) and [Operational recovery](recovery.md#back-up-the-control-plane).
 
 Run `startshipd --help` for the corresponding flags. Listeners accept `host:port`, `[IPv6]:port`, `:port` for all interfaces, or a name such as `eth0:9000` to bind the interface's current addresses. Environment variables accept comma-separated entries and listener flags can be repeated.
 
@@ -34,9 +34,13 @@ Run `startshipd --help` for the corresponding flags. Listeners accept `host:port
 
 `startship setup` (alias `startship init`) asks five questions: who uses the server (solo self-hoster or team), how to reach the dashboard (loopback, a VPN interface, a tunnel, a reverse proxy, or an HTTPS admin domain with an automatic Let's Encrypt certificate), Git source policies, domain policies, and a final review. It detects Tailscale, Cloudflare Tunnel, WireGuard and other VPN interfaces, and LAN and public addresses to mark the safest option as `[recommended]`. Nothing is written until you confirm the summary.
 
-When the daemon is reachable, setup applies the answers through the API and saves them to the TOML. Before the first start it writes the TOML and leaves the platform policies in `setup-policies.json` next to it; the daemon applies and removes that file when it starts. The installer runs the wizard on a first install from a terminal; `--setup-mode solo|team` runs it unattended and `--no-setup` skips it. Explicit installer options such as `--dashboard-listen` take precedence over the wizard's answers.
+When the daemon is reachable, setup applies the answers through the API and saves them to the TOML. Before the first start it writes the TOML and leaves the platform policies in `setup-policies.json` next to it; the daemon applies and removes that file when it starts. The installer runs the interactive wizard on a first install from a terminal unless you specify a dashboard listener or domain or pass `--no-setup`. Use `--setup-mode solo|team` for unattended first-run setup. Explicit installer options such as `--dashboard-listen` take precedence over the wizard's answers.
 
 For scripts, pass `--non-interactive` with flags such as `--mode team`, `--exposure proxy --trusted-proxies 10.0.0.0/8`, `--exposure domain --domain admin.example.com --acme-email ops@example.com`, `--allow-private-git`, or `--require-dns-verification`. Run `startship setup --help` for the full list.
+
+## Platform policies
+
+Platform Admins can edit Git source and domain policies live under **System → Policies**. By default, Git sources cannot point to host-local repositories or private and link-local network destinations. Enable those exceptions only on hosts whose users and repositories you trust. By default, projects are restricted to domains allowed by their workspace; DNS TXT verification for new domain claims and the Platform Admin bypass are separate options, both off unless configured.
 
 ## Bind the dashboard privately
 
@@ -47,6 +51,8 @@ dashboard_listen = ["127.0.0.1:9000"]
 ```
 
 A Platform Admin can also change the dashboard listener in Node Settings or with `startship dashboard set --listen 127.0.0.1:9000`. Live changes are saved to the TOML and take precedence over startup defaults after a restart. On a systemd install, restart the daemon only if you edited TOML or the service environment directly. With Compose, change the host port mapping instead; the host's network interfaces normally are not visible in the container. Restricting this listener does not restrict the application router: leave `dashboard_domain` unset if the dashboard should be reachable only through the private listener.
+
+If a reverse proxy fronts the dashboard, configure `trusted_proxies` with only its addresses or CIDRs. Startship uses forwarded client information for login rate limiting only when the immediate peer is a trusted proxy.
 
 ## Change or disable the application router
 
@@ -65,7 +71,7 @@ The application router is separate from the dashboard listener and admin socket.
 The router listens on both HTTP and HTTPS. To serve TLS, the request's hostname must have a usable certificate; simply opening port 443 is not enough.
 
 - **Application domains:** Add the hostname to the workspace and point its DNS at Startship. Under workspace **Certificates**, request a Let's Encrypt certificate or upload your own. Set an ACME account email before requesting certificates, and make sure public port 80 reaches Startship for HTTP-01 validation. HTTP-01 cannot issue wildcard certificates. In a project's **Domains**, choose a matching certificate or let the router select one, and enable HTTPS redirection if you want it.
-- **Dashboard hostname:** Set `STARTSHIP_DASHBOARD_DOMAIN` and `STARTSHIP_ACME_EMAIL`, point the hostname at the server, and allow public TCP 80 and 443. These settings enable the automatic certificate flow and expose the panel through the application router. Keep raw dashboard port 9000 private.
+- **Dashboard hostname:** Set `STARTSHIP_DASHBOARD_DOMAIN` and `STARTSHIP_ACME_EMAIL`, point the hostname at the server, and allow public TCP 80 and 443. These settings enable the automatic certificate flow and expose the panel through the application router over HTTPS only. HTTP requests redirect once HTTPS is available; until then, use the private dashboard listener for setup. Keep raw dashboard port 9000 private.
 
 Store the PostgreSQL database, its password file, the daemon's data directory, and any copies of them securely: the database holds platform state, including private certificate material. Keep copies of service and application volumes separately; service backups go to the workspace's backup destinations.
 

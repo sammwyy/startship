@@ -12,7 +12,7 @@ Startship uses one source and one release history per project. With automatic de
 
 Open **Deployments** and select **Deploy**. Open the release to see its build output. For a containerized app, listen on `0.0.0.0` at the configured internal port so Startship can reach it. If the build or health check fails, use the release output to diagnose it; a failed release does not replace the preceding healthy release.
 
-Use **Build without cache** when you need a fresh build. **Redeploy selected** starts a previously successful release from its retained artifacts, using the current project environment without cloning or rebuilding.
+**Deploy** builds without cache; choose **Re-deploy from cache** to allow build cache reuse. To reuse a previously successful release's retained artifacts without cloning or rebuilding, select that release and choose **Redeploy selected** in the project view or **Roll back selected** when an environment is selected. Neither action restores volume data.
 
 ## 3. Route a domain
 

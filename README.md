@@ -34,13 +34,15 @@ Use the systemd installer on a Linux amd64 or arm64 server with Git, curl, and a
 curl -fsSL https://raw.githubusercontent.com/sammwyy/startship/main/install.sh -o install.sh && sudo sh install.sh
 ```
 
-Run from a terminal, the installer starts the `startship setup` wizard: it detects Tailscale, Cloudflare Tunnel, WireGuard and public interfaces, recommends how to expose the dashboard, and sets the Git source and domain policies. Use `--setup-mode solo|team` for an unattended install, and `sudo startship setup` to change the answers later.
+On a first install from a terminal, the installer starts the `startship setup` wizard unless you specify a dashboard listener or domain or pass `--no-setup`. It detects Tailscale, Cloudflare Tunnel, WireGuard and public interfaces, recommends how to expose the dashboard, and sets Git source and domain policies. Use `--setup-mode solo|team` for unattended first-run setup, or `sudo startship setup` to change the answers later.
 
 1. Find the temporary administrator credentials with `sudo journalctl -u startshipd`. Open `http://localhost:9000` on the host or through a private tunnel, sign in, and change the temporary password. Keep the dashboard listener private.
 2. In a workspace, open **Projects → New project**. Enter a **Git** URL and branch or upload a **ZIP file**. If you've [connected GitHub](docs/getting-started.md#connect-a-github-account) using a dashboard URL reachable by GitHub over HTTPS, you can also pick a repository from your GitHub App installation. Review the stages under **Pipeline**.
 3. Open **Deployments → Deploy** to start a release and follow its build output. Once it's ready, connect a hostname and path under **Domains** to serve it through the application router, not the dashboard listener.
 
 See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-compose), [source builds](INSTALL.md#build-from-source), and remote access. The [first deployment guide](docs/getting-started.md) walks through routing, certificates, and services.
+
+**Upgrading from before v0.24.0?** Startship now uses PostgreSQL and does not automatically migrate the old SQLite file. Follow the [upgrade instructions](INSTALL.md#upgrade) before replacing your binaries.
 
 ## What you can do
 
@@ -51,11 +53,12 @@ See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-
 | **Git and ZIP sources** | Use a Git URL with an optional repository token, select a public or private repository through the [GitHub App connection](docs/getting-started.md#connect-a-github-account), or upload a ZIP. Replace ZIP sources manually; they don't receive Git webhooks. |
 | **Build, test, and deploy** | Auto-detect application roots, pick a template, or customize pipeline stages. Build with Docker (including a source Dockerfile), Nixpacks, or Buildpacks (Linux amd64). Serve static artifacts directly, run an app in Docker, or deploy multiple detected components in one release. |
 | **Docker Compose** | Deploy a [Compose project](docs/environments.md#docker-compose) with isolated resources per environment and route HTTP to a selected service. Requires the Docker Compose plugin. |
-| **Environments and previews** | Keep independent release histories for Production, Staging, and other [persistent environments](docs/environments.md). Set source refs, build and runtime variables, versioned runtime secrets, and access restrictions per target. Keep temporary branch previews separate. |
+| **Environments and previews** | Keep independent release histories for Production, Staging, and other [persistent environments](docs/environments.md). Configure source refs, variables, versioned secrets, and access restrictions per target. Share variables with [Env Groups](docs/environments.md#workspace-env-groups-and-environment-diff) and compare environments before copying missing keys. Keep temporary branch previews separate. |
 | **Release and roll back** | Configure TCP or HTTP readiness checks and keep the previous release serving if a build, test, or readiness check fails. Build without cache or redeploy a successful release from retained artifacts without rebuilding. |
 | **Promotions, hooks, and canaries** | [Promote retained artifacts](docs/environments.md#promotion-and-configuration-sync) between compatible environments, configure [lifecycle hooks](docs/environments.md#deployment-lifecycle-hooks), and try [canary traffic splitting](docs/environments.md#canary-rollouts-prototype) with optional automatic rollback for supported local deployments. |
 | **Automate deploys and previews** | Use the GitHub App's signed events or configure a signed GitHub webhook manually. Filter pushes by branch, changed paths, or skip markers. Deploy the configured branch and opt into preview releases for other branches, cleaned up on branch deletion or pull request closure. |
 | **Route traffic with HTTPS** | Claim domains for a workspace, optionally including subdomains, and route by hostname and path. Issue Let's Encrypt certificates or upload your own when connecting a route, and optionally redirect HTTP to HTTPS. |
+| **Edge routing rules** | Configure path redirects, rewrites, and response headers per environment. Preview the effect of saved rules with the [rule tester](docs/environments.md#edge-routing-rules). |
 | **Deployment protection and maintenance** | Gate routed environments or previews with a password or Startship login. Put an environment into maintenance mode to serve an optional branded 503 page. |
 | **Sleep idle projects** | Stop runtime containers after a configurable idle period and wake them on the next allowed request. You can also sleep and wake projects manually. |
 | **Organize workloads** | Group resources in workspaces. Give projects a custom symbol or use a favicon from a running HTTP container. Move or copy projects, installed apps, services, and eligible volumes between workspaces. |
@@ -71,7 +74,7 @@ See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-
 | **Managed services** | Run engines such as PostgreSQL, Redis, and S3-compatible SeaweedFS. Link projects, apps and services through **Connections** (one private network per link, internal DNS and env vars), or group them in workspace **Networks**. |
 | **Volumes and backups** | Mount persistent volumes, including in project containers that run as non-root. Schedule [service backups](docs/backups.md) to S3-compatible storage or an allowed local directory, and import and restore them on a fresh host. |
 | **Execution agents** | Place supported Dockerfile deployments and managed services on [optional Linux agents](docs/agents.md) while the control plane continues to handle routing and TLS. |
-| **Portable blueprints** | Export workspace configuration as [`startship.yaml`](docs/blueprints.md). Preview changes before importing or syncing resources without including secret values or workload data. |
+| **Portable blueprints and GitOps** | Export workspace configuration as [`startship.yaml`](docs/blueprints.md). Preview changes before importing or syncing, or use [continuous GitOps](docs/blueprints.md#continuous-gitops) to detect or apply changes from Git. Blueprints do not include secret values or workload data. |
 | **App recipes** | Browse the **App marketplace** and install [self-hosted apps](#self-hosted-apps) such as Jellyfin, Gitea, Minecraft, or TeamSpeak. Each installation has its own Docker network, volumes, and configuration. Use built-in or remote catalogs for recipes and service engines. |
 | **Migration** | Platform Admins can import selected resources from Openship, Dokploy, or Coolify installations on the same host without modifying the source. Supported data varies by source and can include projects, services, volumes, domains, and logs. |
 
@@ -80,7 +83,7 @@ See the [installation guide](INSTALL.md) for [Docker Compose](INSTALL.md#docker-
 | Feature | What it does |
 | --- | --- |
 | **Live dashboard** | Follow build and test output in **Deployments**, container output in **Logs**, and routed requests in **Traffic**. Search the workspace **Map** to explore resource relationships, jump between resources with the command palette (**Ctrl+K** / **⌘K**), and choose your theme and accent color. |
-| **Observability** | Explore [historical traffic and resource metrics](docs/observability.md), inspect and replay eligible HTTP requests in **Requests**, and opt in to runtime log retention or OTLP export. |
+| **Observability** | Explore [historical traffic and resource metrics](docs/observability.md), search and filter structured logs, inspect and replay eligible HTTP requests in **Requests**, and opt in to runtime log retention or OTLP export. |
 | **Host telemetry and Docker cleanup** | Platform Admins can see host CPU, memory, and disk usage, Docker storage, and resource use by running Startship workloads under **System → General**. Prune eligible dangling images and build caches after confirming. |
 | **Uptime and alerts** | Opt projects into uptime checks, publish selected projects on a workspace status page, and send deployment or uptime notifications to Slack, Discord, or an HTTP webhook. |
 | **Traffic policies** | Monitor or block requests with workspace Firewall and WAF rules. Native Linux deployments can opt in to the host-wide network firewall. |
@@ -117,7 +120,7 @@ Run `startship --help` or see the [CLI guide](docs/cli.md) for more commands.
 
 Select **Files** on a workspace or project volume, a deployed project container, or an installed App's container or persistent volume. Use the breadcrumbs to browse, drag in files to upload them, and open UTF-8 text files up to 5 MiB in the syntax-aware editor. Use **Format** for supported languages such as JSON and YAML and **Ctrl+S** (or **⌘S**) to save. Download files directly or folders as ZIP or TAR.GZ. Select files to compress them on the target, or extract ZIP, TAR, and TAR.GZ archives into a directory. Extraction does not replace existing top-level entries.
 
-**Read files** and **Write files** are separate permissions. Project containers and attached project volumes use project permissions; standalone workspace volumes and installed Apps use workspace permissions. Stopped and shell-less containers support browsing and copy-based changes, but not deletion or moving files. Changes to a container's writable layer disappear when it is replaced; put persistent configuration in a volume. Startship-managed service backup volumes use the dedicated Backups screen.
+**Read files** and **Write files** are separate permissions. Project containers and attached project volumes use project permissions; container file access also respects the deployment environment's restrictions. Standalone workspace volumes and installed Apps use workspace permissions. Stopped and shell-less containers support browsing and copy-based changes, but not deletion or moving files. Changes to a container's writable layer disappear when it is replaced; put persistent configuration in a volume. Startship-managed service backup volumes use the dedicated Backups screen.
 
 The same operations are available over the CLI's usual HTTPS or Unix-socket connection. Replace the sample identifiers with Startship IDs:
 
@@ -134,7 +137,7 @@ startship files unzip volume:VOLUME_ID /config.zip /restored
 
 ## Container terminal
 
-Select **Terminal** beside **Files** on a running project or App container, or on a Service's detail page. Startship opens an interactive shell with Bash when available and falls back to sh. The **Open container terminals** permission (`containers.exec`) can be granted at project scope for project containers or at workspace scope for the workspace's containers. Grant it only to users you trust to run commands with the container's configured user and access, including its environment and mounted data.
+Select **Terminal** beside **Files** on a running project or App container, or on a Service's detail page. Startship opens an interactive shell with Bash when available and falls back to sh. The **Open container terminals** permission (`containers.exec`) can be granted at project scope for project containers or at workspace scope for the workspace's containers. Project containers also respect the deployment environment's restrictions. Grant terminal access only to users you trust to run commands with the container's configured user and access, including its environment variables and mounted data.
 
 The CLI uses the same terminal over HTTPS or the local admin socket. Use Startship IDs and pass a command after `--` if you don't want a shell:
 

@@ -16,7 +16,16 @@ If an agent disconnects during deployment, short heartbeat gaps are tolerated. A
 2. Add a destination pointing at the original backup directory or object-store prefix. Restore access using separately retained destination credentials. Import the manifests, then select the imported backup and explicitly choose the new service.
 3. Check service health **and application data** before confirming. The previous volume is kept for rollback. If a restart interrupts the volume switch and the outcome is unknown, inspect the service and both volumes before confirming or rolling back. See [Backups](backups.md).
 
-Service backups do not restore Startship itself. Keep a consistent, access-controlled copy of the daemon data directory and its configuration, including the keys and agent authority, as well as independent copies of critical service data. Rehearse recovery on a separate host.
+## Back up the control plane
+
+Service backups do not restore Startship itself. Keep a consistent, access-controlled backup of:
+
+- The PostgreSQL database, using a PostgreSQL backup such as `pg_dump` or a database-consistent snapshot. The systemd install uses the `startship-postgres` Docker volume, and Compose uses `startship-database`. Do not copy a live PostgreSQL data directory as an ordinary file backup.
+- The matching database connection configuration and credentials. The installer keeps its password in `/etc/startship/database/password`; Compose keeps it in `startship-database-credentials`. See [Database](configuration.md#database) for the connection paths.
+- The daemon data directory and configuration, including keys and the agent authority. For systemd, retain the TOML and service environment file; for Compose, retain `startship-data` and any local Compose overrides.
+- Independent copies of critical workload data, including service backups and application volumes.
+
+Rehearse recovery on a separate host with a daemon version compatible with the backed-up database schema. Keep a separate copy of the legacy `startship.db` file when upgrading from SQLite; PostgreSQL cannot restore from that file directly.
 
 ## Self-update, storage and TLS
 
