@@ -87,7 +87,7 @@ func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 		code := "compose_failed"
 		if errors.Is(err, errArtifactMissing) {
 			code = "artifact_missing"
-		} else if errors.Is(err, errHookBlocked) {
+		} else if errors.Is(err, deployment.ErrHookBlocked) {
 			code = "hook_failed"
 		}
 		fmt.Fprintf(out, "Compose deployment failed: %v\n", err)
