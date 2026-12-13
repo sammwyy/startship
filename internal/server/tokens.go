@@ -291,7 +291,7 @@ func tokenDenied(r *http.Request, p []string, t *tokenScope) string {
 		return "observability controls are not available through MCP"
 	case p[1] == "live" && (r.URL.Query().Get("topic") != "log_tail" || viaMCP):
 		return "live updates need a signed-in session"
-	case p[1] == "me" && (len(p) == 2 && r.Method != "GET" || len(p) > 2 && (p[2] == "sessions" || p[2] == "tokens")):
+	case p[1] == "me" && (len(p) == 2 && r.Method != "GET" || len(p) > 2 && (p[2] == "sessions" || p[2] == "tokens" || p[2] == "preferences" && r.Method != "GET")):
 		return "managing your account needs a signed-in session"
 	}
 	return ""

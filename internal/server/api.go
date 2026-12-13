@@ -511,6 +511,10 @@ func (a *Server) api() http.Handler {
 			a.liveHandler(w, r, uid)
 			return
 		}
+		if len(p) == 3 && p[1] == "me" && p[2] == "preferences" {
+			a.preferencesAPI(w, r, uid)
+			return
+		}
 		if len(p) >= 3 && p[1] == "me" && p[2] == "sessions" {
 			switch {
 			case len(p) == 3 && r.Method == "GET":

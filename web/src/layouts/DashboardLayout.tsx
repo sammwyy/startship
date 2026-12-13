@@ -18,7 +18,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queries } from "../services/queries";
 import { request } from "../services/api";
-import type { Project, Workspace } from "../services/types";
+import type { Project, SidebarPreferences, Workspace } from "../services/types";
 import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { projectSections, text } from "../lib/project";
@@ -28,6 +28,12 @@ import { WorkspaceAvatar } from "../components/WorkspaceAvatar";
 import { ProjectIcon } from "../components/ProjectIcon";
 import { Badge, Field, Loading, ThemeButton } from "../components/ui";
 import { Popover } from "../components/Popover";
+import {
+  SidebarLink,
+  SidebarMenu,
+  type SidebarItem,
+  type SidebarMenuState,
+} from "../components/SidebarItems";
 import { ProjectLoading } from "../components/ProjectLoading";
 import { Skeleton } from "../components/Skeleton";
 import { SystemUpdateLink } from "../components/SystemUpdateLink";
@@ -37,6 +43,14 @@ import {
   commandKeyShortcuts,
   commandShortcut,
 } from "../components/CommandPalette";
+
+const noSidebarPreferences: SidebarPreferences = { favorites: [], hidden: [] };
+const projectCaptions: Partial<Record<string, string>> = {
+  overview: "Project",
+  connections: "Resources",
+  traffic: "Observability",
+  domains: "Configuration",
+};
 
 interface DashboardContext {
   workspace?: Workspace;
@@ -80,6 +94,10 @@ export function DashboardLayout() {
   );
   useLiveSubscription({ topic: "system_update" });
   useLiveSubscription({ topic: "workspaces" });
+  useLiveSubscription({ topic: "account_preferences" });
+  const { data: preferences } = useQuery(queries.preferences());
+  const sidebarPreferences = preferences?.sidebar ?? noSidebarPreferences;
+  const [menu, setMenu] = useState<SidebarMenuState | null>(null);
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem("startship-sidebar-collapsed") === "true",
   );
@@ -141,11 +159,170 @@ export function DashboardLayout() {
     ? systemNavigation(can, !!user?.platform_admin)
     : [];
   const systemHost = systemMatch ? window.location.hostname : "";
+  const groups: { caption: string; items: SidebarItem[] }[] = [];
+  if (projectId) {
+    const trafficVisible =
+      !!project &&
+      can("traffic.view", project) &&
+      !!environments?.some((environment) => environment.traffic_view);
+    for (const [section, name, icon] of projectSections) {
+      const caption = projectCaptions[section];
+      if (caption) groups.push({ caption, items: [] });
+      if ((section === "traffic" || section === "requests") && !trafficVisible)
+        continue;
+      groups.at(-1)?.items.push({
+        key: `project:${section}`,
+        to: `/project/${projectId}/${section}`,
+        name,
+        icon,
+      });
+    }
+  } else if (!systemMatch) {
+    const item = (section: string, name: string, icon: string) => ({
+      key: `workspace:${section}`,
+      to: `${url}/${section}`,
+      name,
+      icon,
+    });
+    const root = {
+      key: "workspace:projects",
+      to: url,
+      name: "Projects",
+      icon: "grid",
+      end: true,
+    };
+    if (!workspace) groups.push({ caption: "Workspace", items: [root] });
+    else
+      groups.push(
+        {
+          caption: "Workspace",
+          items: [
+            root,
+            item("map", "Map", "pipeline"),
+            item("apps", "Apps", "app"),
+            item("services", "Services", "database"),
+            ...(can("workspace.manage", workspace)
+              ? [item("env-groups", "Env Groups", "key")]
+              : []),
+          ],
+        },
+        {
+          caption: "Workflows",
+          items: can("project.view", workspace)
+            ? [item("build-bot", "Build Bot", "pipeline")]
+            : [],
+        },
+        {
+          caption: "Infrastructure",
+          items: [
+            item("networks", "Networks", "share"),
+            item("volumes", "Volumes", "hard-drive"),
+            item("backups", "Backups", "history"),
+            item("domains", "Domains", "globe"),
+            ...(can("firewall.view", workspace)
+              ? [item("firewall", "Workspace firewall", "shield")]
+              : []),
+            item("certificates", "Certificates", "shield-check"),
+          ],
+        },
+        {
+          caption: "Manage",
+          items: [
+            ...(can("integrations.view", workspace)
+              ? [item("integrations", "Integrations", "github")]
+              : []),
+            item("members", "Members", "users"),
+            item("settings", "Workspace settings", "settings"),
+          ],
+        },
+      );
+  }
+  const sidebarItems = new Map(
+    groups.flatMap(({ items }) => items).map((item) => [item.key, item]),
+  );
+  const favoriteKeys = new Set(sidebarPreferences.favorites);
+  const hiddenKeys = new Set(sidebarPreferences.hidden);
+  const favorites = sidebarPreferences.favorites.flatMap(
+    (key) => sidebarItems.get(key) ?? [],
+  );
+  const hiddenItems = [...sidebarItems.values()].filter((item) =>
+    hiddenKeys.has(item.key),
+  );
+  function saveSidebar(next: SidebarPreferences) {
+    const queryKey = queries.preferences().queryKey;
+    void client.cancelQueries({ queryKey, exact: true });
+    client.setQueryData(queryKey, { sidebar: next });
+    request("me/preferences", { sidebar: next }, "PUT").catch(
+      (error: Error) => {
+        void client.invalidateQueries({ queryKey, exact: true });
+        ui.notify(error.message || "Could not save sidebar preferences");
+      },
+    );
+  }
+  function setFavorite(key: string, favorite: boolean) {
+    const favorites = sidebarPreferences.favorites.filter((k) => k !== key);
+    saveSidebar({
+      favorites: favorite ? [...favorites, key] : favorites,
+      hidden: sidebarPreferences.hidden.filter((k) => k !== key),
+    });
+  }
+  function setHidden(key: string, hidden: boolean) {
+    const rest = sidebarPreferences.hidden.filter((k) => k !== key);
+    saveSidebar({
+      favorites: sidebarPreferences.favorites.filter((k) => k !== key),
+      hidden: hidden ? [...rest, key] : rest,
+    });
+  }
+  // Moves a favorite past its visible neighbor; favorites from the other context keep their places.
+  function moveFavorite(key: string, offset: -1 | 1) {
+    const index = favorites.findIndex((item) => item.key === key);
+    const neighbor = favorites[index + offset];
+    if (index < 0 || !neighbor) return;
+    saveSidebar({
+      ...sidebarPreferences,
+      favorites: sidebarPreferences.favorites.map((k) =>
+        k === key ? neighbor.key : k === neighbor.key ? key : k,
+      ),
+    });
+  }
+  const openMenu =
+    (mobile: boolean) =>
+    (item: SidebarItem, x: number, y: number, trigger: HTMLElement) =>
+      setMenu({ item, x, y, mobile, trigger });
+  const sidebarLink = (item: SidebarItem, mobile: boolean) => (
+    <SidebarLink key={item.key} item={item} onMenu={openMenu(mobile)} />
+  );
+  const menuIndex = menu
+    ? favorites.findIndex((item) => item.key === menu.item.key)
+    : -1;
   const navLink = (to: string, name: string, shape: string, end = false) => (
     <NavLink key={to} to={to} end={end} aria-label={name} title={name}>
       <Icon name={shape} />
       <span>{name}</span>
     </NavLink>
+  );
+  const customizableNav = (mobile: boolean) => (
+    <>
+      {favorites.length > 0 && (
+        <>
+          <div className="sidebar-caption">Favorites</div>
+          {favorites.map((item) => sidebarLink(item, mobile))}
+        </>
+      )}
+      {groups.map(({ caption, items }) => {
+        const visible = items.filter(
+          (item) => !favoriteKeys.has(item.key) && !hiddenKeys.has(item.key),
+        );
+        return (
+          visible.length > 0 && (
+            <Fragment key={caption}>
+              <div className="sidebar-caption">{caption}</div>
+              {visible.map((item) => sidebarLink(item, mobile))}
+            </Fragment>
+          )
+        );
+      })}
+    </>
   );
   const sidebar = (mobile: boolean) => (
     <aside
@@ -365,69 +542,54 @@ export function DashboardLayout() {
                   )
                 )}
               </div>
-              {projectSections.map(([section, label, icon]) => (
-                <Fragment key={section}>
-                  {section === "overview" && (
-                    <div className="sidebar-caption">Project</div>
-                  )}
-                  {section === "connections" && (
-                    <div className="sidebar-caption">Resources</div>
-                  )}
-                  {section === "traffic" && (
-                    <div className="sidebar-caption">Observability</div>
-                  )}
-                  {section === "domains" && (
-                    <div className="sidebar-caption">Configuration</div>
-                  )}
-                  {((section !== "traffic" && section !== "requests") ||
-                    (project &&
-                      can("traffic.view", project) &&
-                      environments?.some(
-                        (environment) => environment.traffic_view,
-                      ))) &&
-                    navLink(`/project/${projectId}/${section}`, label, icon)}
-                </Fragment>
-              ))}
+              {customizableNav(mobile)}
             </>
           ) : (
-            <>
-              <div className="sidebar-caption">Workspace</div>
-              {navLink(url, "Projects", "grid", true)}
-              {workspace && (
-                <>
-                  {navLink(`${url}/map`, "Map", "pipeline")}
-                  {navLink(`${url}/apps`, "Apps", "app")}
-                  {navLink(`${url}/services`, "Services", "database")}
-                  {can("workspace.manage", workspace) &&
-                    navLink(`${url}/env-groups`, "Env Groups", "key")}
-                  {can("project.view", workspace) && (
-                    <>
-                      <div className="sidebar-caption">Workflows</div>
-                      {navLink(`${url}/build-bot`, "Build Bot", "pipeline")}
-                    </>
-                  )}
-                  <div className="sidebar-caption">Infrastructure</div>
-                  {navLink(`${url}/networks`, "Networks", "share")}
-                  {navLink(`${url}/volumes`, "Volumes", "hard-drive")}
-                  {navLink(`${url}/backups`, "Backups", "history")}
-                  {navLink(`${url}/domains`, "Domains", "globe")}
-                  {can("firewall.view", workspace) &&
-                    navLink(`${url}/firewall`, "Workspace firewall", "shield")}
-                  {navLink(
-                    `${url}/certificates`,
-                    "Certificates",
-                    "shield-check",
-                  )}
-                  <div className="sidebar-caption">Manage</div>
-                  {can("integrations.view", workspace) &&
-                    navLink(`${url}/integrations`, "Integrations", "github")}
-                  {navLink(`${url}/members`, "Members", "users")}
-                  {navLink(`${url}/settings`, "Workspace settings", "settings")}
-                </>
-              )}
-            </>
+            customizableNav(mobile)
           )}
         </nav>
+        {hiddenItems.length > 0 && (
+          <details className="sidebar-hidden">
+            <summary title="Hidden items">
+              <Icon name="eye-off" />
+              <span>Hidden items</span>
+              <span className="sidebar-hidden-count">{hiddenItems.length}</span>
+            </summary>
+            <div className="sidebar-nav" aria-label="Hidden items">
+              {hiddenItems.map((item) => (
+                <div className="sidebar-hidden-item" key={item.key}>
+                  {sidebarLink(item, mobile)}
+                  <button
+                    type="button"
+                    className="sidebar-restore"
+                    aria-label={`Show ${item.name}`}
+                    title={`Show ${item.name}`}
+                    onClick={() => setHidden(item.key, false)}
+                  >
+                    <Icon name="eye" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+        {menu?.mobile === mobile && (
+          <SidebarMenu
+            menu={menu}
+            favorite={favoriteKeys.has(menu.item.key)}
+            hidden={hiddenKeys.has(menu.item.key)}
+            canMoveUp={menuIndex > 0}
+            canMoveDown={menuIndex >= 0 && menuIndex < favorites.length - 1}
+            onClose={(restoreFocus) => {
+              if (restoreFocus && menu.trigger.isConnected)
+                menu.trigger.focus();
+              setMenu(null);
+            }}
+            onFavorite={(favorite) => setFavorite(menu.item.key, favorite)}
+            onMove={(offset) => moveFavorite(menu.item.key, offset)}
+            onHidden={(hidden) => setHidden(menu.item.key, hidden)}
+          />
+        )}
       </div>
       <div className="sidebar-bottom">
         <a

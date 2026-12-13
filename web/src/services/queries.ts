@@ -35,6 +35,7 @@ import type {
   GitHubRepository,
   DeploymentEnvironment,
   ProjectStrategy,
+  UserPreferences,
 } from "./types";
 
 function resource<T>(path: string) {
@@ -98,6 +99,7 @@ export const queries = {
     retry: false,
   }),
   workspaces: () => resource<Workspace[]>("workspaces"),
+  preferences: () => resource<UserPreferences>("me/preferences"),
   projects: (id: string) =>
     resource<Project[]>(`projects?workspace_id=${encodeURIComponent(id)}`),
   project: (id: string) => resource<Project>(`projects/${id}`),

@@ -4,6 +4,7 @@ import { refreshAccess } from "./api";
 import { applyCatalogSnapshot, type CatalogSnapshot } from "./catalogs";
 import { boundRuntimeLog } from "../lib/runtimeLog";
 import type {
+  UserPreferences,
   Container,
   DomainRoute,
   Project,
@@ -76,6 +77,7 @@ export type LiveSubscription =
         | "account_sessions"
         | "account_activity"
         | "account_tokens"
+        | "account_preferences"
         | "audit_activity";
     }
   | { topic: "workspace_activity"; workspace_id: string }
@@ -294,6 +296,15 @@ export function applyLiveMessage(
     void client.invalidateQueries({
       predicate: (q) => String(q.queryKey[0]).startsWith(detail),
     });
+    return;
+  }
+  if (spec.topic === "account_preferences" && event.type === "snapshot") {
+    const queryKey = queries.preferences().queryKey;
+    void client.cancelQueries({ queryKey, exact: true });
+    client.setQueryData<UserPreferences>(
+      queryKey,
+      event.data as UserPreferences,
+    );
     return;
   }
   if (spec.topic === "workspaces" && event.type === "snapshot") {
