@@ -32,10 +32,19 @@ afterEach(() => {
   localStorage.removeItem("workspace");
 });
 
-function renderSystem(path: string, permissions: string[] = []) {
+function renderSystem(
+  path: string,
+  permissions: string[] = [],
+  platformAdmin = false,
+) {
   vi.mocked(useSession).mockReturnValue({
     ...useSessionDefaults,
-    user: { id: "member", username: "member", platform_roles: [] },
+    user: {
+      id: "member",
+      username: "member",
+      platform_roles: [],
+      platform_admin: platformAdmin,
+    },
     can: (permission) => permissions.includes(permission),
   });
   const client = new QueryClient({
@@ -115,10 +124,7 @@ it("uses one grouped sidebar and keeps appearance separate from platform setting
   expect(
     sidebar.queryByRole("button", { name: /^Workspace:/ }),
   ).not.toBeInTheDocument();
-  expect(sidebar.getByRole("link", { name: "System" })).toHaveAttribute(
-    "aria-current",
-    "location",
-  );
+  expect(sidebar.queryByTitle("System settings")).not.toBeInTheDocument();
   expect(nav.getByText("Platform")).toBeVisible();
   expect(nav.getByText("Preferences")).toBeVisible();
   expect(nav.getByRole("link", { name: "Back to workspace" })).toHaveAttribute(
@@ -142,6 +148,14 @@ it("uses one grouped sidebar and keeps appearance separate from platform setting
   expect(
     main.queryByRole("region", { name: "Router" }),
   ).not.toBeInTheDocument();
+});
+
+it("marks the Platform Admin's System shortcut as the current area", () => {
+  renderSystem("/system/appearance", [], true);
+  expect(screen.getByTitle("System settings")).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
 });
 
 it("lets a member without platform roles open and read Policies without editing", async () => {

@@ -326,7 +326,7 @@ export function DashboardLayout() {
   );
   const sidebar = (mobile: boolean) => (
     <aside
-      className={systemMatch ? "sidebar sidebar-system" : "sidebar"}
+      className="sidebar"
       aria-label={mobile ? "Mobile dashboard sidebar" : "Dashboard sidebar"}
     >
       <div className="sidebar-top">
@@ -500,48 +500,11 @@ export function DashboardLayout() {
           ) : projectId ? (
             <>
               {navLink(url, "Back to workspace", "back", true)}
-              <div className="sidebar-project">
-                {project ? (
-                  <>
-                    {project.sleeping && <Badge status="sleeping" />}
-                    <Link
-                      className="sidebar-source"
-                      to={`/project/${projectId}/source`}
-                      title={
-                        project.source_archive ||
-                        project.branch ||
-                        "Connect source"
-                      }
-                    >
-                      <Icon
-                        name={
-                          project.source_archive
-                            ? "archive"
-                            : project.github
-                              ? "github"
-                              : "branch"
-                        }
-                      />
-                      <span>
-                        {project.source_archive ||
-                          (project.git_url
-                            ? project.branch || "main"
-                            : "Connect source")}
-                      </span>
-                    </Link>
-                  </>
-                ) : (
-                  projectPending && (
-                    <div
-                      className="sidebar-source sidebar-source-placeholder"
-                      aria-hidden="true"
-                    >
-                      <Icon name="branch" />
-                      <Skeleton width="3.5rem" height="0.55rem" />
-                    </div>
-                  )
-                )}
-              </div>
+              {project?.sleeping && (
+                <div className="sidebar-project">
+                  <Badge status="sleeping" />
+                </div>
+              )}
               {customizableNav(mobile)}
             </>
           ) : (
@@ -592,18 +555,6 @@ export function DashboardLayout() {
         )}
       </div>
       <div className="sidebar-bottom">
-        <a
-          href="https://docs.startship.sh/"
-          target="_blank"
-          rel="noreferrer"
-          className="sidebar-selector"
-          aria-label="Documentation"
-          title="Documentation"
-        >
-          <Icon name="book" />
-          <span className="selector-name">Documentation</span>
-        </a>
-        <SystemUpdateLink />
         <Popover
           id={`account-menu-${mobile}`}
           className="sidebar-selector account-selector"
@@ -623,13 +574,19 @@ export function DashboardLayout() {
             <Icon name="settings" />
             Account settings
           </Link>
+          {user?.platform_admin && <SystemUpdateLink />}
           <ThemeButton />
+          <a href="https://docs.startship.sh/" target="_blank" rel="noreferrer">
+            <Icon name="book" />
+            Documentation
+          </a>
           <div className="menu-divider" />
           <button onClick={() => ui.run(logout)}>
             <Icon name="logout" />
             Sign out
           </button>
         </Popover>
+        {user?.platform_admin && <SystemUpdateLink iconOnly />}
       </div>
     </aside>
   );

@@ -1265,14 +1265,8 @@
 .listen-picker-input {
   margin: 0;
 }
-.sidebar-bottom > a[aria-current="location"] {
-  color: var(--text);
-}
-.sidebar-bottom > a[aria-current="location"] > .icon {
+.sidebar-system-shortcut[aria-current="location"] {
   color: var(--accent-ink);
-}
-.sidebar-system {
-  background: color-mix(in srgb, var(--terminal), var(--raised) 70%);
 }
 .sidebar-mode {
   display: flex;

@@ -67,23 +67,10 @@
 .project-skeleton-form .split {
   margin-block: 10px 4px;
 }
-.project-skeleton-option,
-.sidebar-nav .sidebar-source-placeholder {
+.project-skeleton-option {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.sidebar-nav .sidebar-source-placeholder {
-  min-height: 20px;
-  color: var(--muted);
-}
-@media (min-width: 761px) {
-  .sidebar-collapsed .sidebar-source-placeholder {
-    justify-content: center;
-  }
-  .sidebar-collapsed .sidebar-source-placeholder .skeleton {
-    display: none;
-  }
 }
 @keyframes skeleton-pulse {
   to {

@@ -18,8 +18,12 @@ import type { Project, Workspace } from "../services/types";
 
 vi.mock("../services/api", () => ({ request: vi.fn() }));
 
+const session = vi.hoisted(() => ({ platformAdmin: false }));
 vi.mock("../providers/SessionProvider", () => ({
-  useSession: () => ({ user: { username: "member" }, can: () => false }),
+  useSession: () => ({
+    user: { username: "member", platform_admin: session.platformAdmin },
+    can: (permission: string) => permission === "audit.view",
+  }),
 }));
 vi.mock("../providers/UIProvider", async (importOriginal) => {
   const actual =
@@ -38,6 +42,7 @@ vi.mock("../providers/LiveProvider", () => ({
 const dialogClose = HTMLDialogElement.prototype.close;
 const dialogShowModal = HTMLDialogElement.prototype.showModal;
 afterEach(() => {
+  session.platformAdmin = false;
   HTMLDialogElement.prototype.close = dialogClose;
   HTMLDialogElement.prototype.showModal = dialogShowModal;
   vi.unstubAllGlobals();
@@ -227,6 +232,9 @@ it.each([
       id: "api",
       workspace_id: "studio",
       name: "Production API",
+      git_url: "https://github.com/example/api",
+      branch: "main",
+      sleeping: true,
       permissions: [],
     };
     let resolve: (value: Project) => void = () => {};
@@ -282,6 +290,12 @@ it.each([
     expect(await screen.findByText("Project ready")).toBeVisible();
     expect(within(nav).queryByRole("link", { name: "Traffic" })).toBeNull();
     expect(sidebar.getByText("Production API")).toBeVisible();
+    expect(within(nav).queryByRole("link", { name: "main" })).toBeNull();
+    expect(within(nav).getByText("sleeping")).toBeVisible();
+    expect(within(nav).getByRole("link", { name: "Source" })).toHaveAttribute(
+      "href",
+      "/project/api/source",
+    );
     expect(
       within(nav).getByRole("link", { name: "Back to workspace" }),
     ).toHaveAttribute("href", "/workspace/studio");
@@ -289,51 +303,73 @@ it.each([
   },
 );
 
-it("omits the live connection footer but shows workspace selection and update availability as text", () => {
-  HTMLDialogElement.prototype.close = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { staleTime: Infinity } },
-  });
-  client.setQueryData(queries.workspaces().queryKey, [
-    { id: "studio", name: "Studio" },
-    { id: "team", name: "Team" },
-  ]);
-  client.setQueryData(queries.updates().queryKey, {
-    current: "0.1.0",
-    commit: "abc",
-    development: false,
-    self_update: true,
-    update_available: true,
-  });
+it.each([true, false])(
+  "shows the account menu with System shortcuts only for Platform Admins (admin: %s)",
+  (platformAdmin) => {
+    session.platformAdmin = platformAdmin;
+    HTMLDialogElement.prototype.close = vi.fn();
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity } },
+    });
+    client.setQueryData(queries.workspaces().queryKey, [
+      { id: "studio", name: "Studio" },
+      { id: "team", name: "Team" },
+    ]);
+    client.setQueryData(queries.updates().queryKey, {
+      current: "0.1.0",
+      commit: "abc",
+      development: false,
+      self_update: true,
+      update_available: true,
+    });
 
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/workspace/studio"]}>
-        <DashboardLayout />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/workspace/studio"]}>
+          <DashboardLayout />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
 
-  expect(screen.queryByText("Live updates connected")).not.toBeInTheDocument();
-  expect(screen.getByText("Current").closest("a")).toHaveAttribute(
-    "aria-current",
-    "true",
-  );
-  expect(screen.getByText("System: update available")).toBeVisible();
-  const selector = within(
-    screen.getByRole("button", { name: "Workspace: Studio" }),
-  );
-  expect(selector.getByText("Workspace", { exact: true })).toBeVisible();
-  expect(selector.getByText("Studio")).toBeVisible();
-  expect(
-    screen.getByRole("link", { name: "System: update available" }),
-  ).not.toHaveAttribute("aria-current");
-  expect(
-    within(
-      screen.getByRole("complementary", { name: "Dashboard sidebar" }),
-    ).getByRole("link", { name: "Documentation" }),
-  ).toHaveAttribute("href", "https://docs.startship.sh/");
-});
+    expect(
+      screen.queryByText("Live updates connected"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Current").closest("a")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    const selector = within(
+      screen.getByRole("button", { name: "Workspace: Studio" }),
+    );
+    expect(selector.getByText("Workspace", { exact: true })).toBeVisible();
+    expect(selector.getByText("Studio")).toBeVisible();
+    const account = screen.getByRole("button", { name: "Account: member" });
+    const menu = document.getElementById(
+      account.getAttribute("aria-controls")!,
+    )!;
+    const docs = screen.getByRole("link", { name: "Documentation" });
+    expect(menu).toContainElement(docs);
+    expect(docs).toHaveAttribute("href", "https://docs.startship.sh/");
+    const shortcut = account.parentElement!.querySelector(
+      "a[title='System settings']",
+    );
+    const systemItem = within(menu).queryByRole("link", {
+      name: "System settings",
+    });
+    if (platformAdmin) {
+      expect(shortcut).toHaveAttribute("aria-label", "System settings");
+      expect(shortcut).toHaveAttribute("href", "/system/overview");
+      expect(shortcut).not.toHaveAttribute("aria-current");
+      expect(systemItem).toHaveAttribute("href", "/system/overview");
+      expect(systemItem).toHaveTextContent(
+        "System settings · Update available",
+      );
+    } else {
+      expect(shortcut).toBeNull();
+      expect(systemItem).toBeNull();
+    }
+  },
+);
 
 it("renders the synced GitHub avatar for a workspace and falls back to initial on error", () => {
   HTMLDialogElement.prototype.close = vi.fn();
