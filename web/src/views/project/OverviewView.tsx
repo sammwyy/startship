@@ -14,20 +14,40 @@ import { request } from "../../services/api";
 import type { DomainRoute } from "../../services/types";
 
 function connectedDomainLinks(routes: DomainRoute[]) {
-  return routes.flatMap((route) => {
-    if (!route.url || !/^https?:\/\//.test(route.url)) return [];
+  const byHost = new Map<
+    string,
+    {
+      id: string;
+      href: string;
+      host: string;
+      pathPrefix: string;
+      https: boolean;
+    }
+  >();
+  for (const route of routes) {
+    if (!route.url || !/^https?:\/\//.test(route.url)) continue;
+    const key = route.host.trim().toLowerCase();
     const pathPrefix =
       route.path_prefix && route.path_prefix !== "/" ? route.path_prefix : "";
-    return [
-      {
-        id: route.id,
-        href: route.url,
-        host: route.host,
-        pathPrefix,
-        https: route.url.startsWith("https://"),
-      },
-    ];
-  });
+    const candidate = {
+      id: route.id,
+      href: route.url,
+      host: route.host,
+      pathPrefix,
+      https: route.url.startsWith("https://"),
+    };
+    const current = byHost.get(key);
+    if (
+      !current ||
+      candidate.pathPrefix.length < current.pathPrefix.length ||
+      (candidate.pathPrefix.length === current.pathPrefix.length &&
+        candidate.https &&
+        !current.https)
+    ) {
+      byHost.set(key, candidate);
+    }
+  }
+  return [...byHost.values()];
 }
 
 function OpenAppAction({

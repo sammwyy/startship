@@ -365,8 +365,61 @@ describe("project overview", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(screen.queryByRole("button", { name: "Open app" })).toBeNull();
   });
-  it("opens a domain dropdown when multiple domains are connected", () => {
+  it("links directly to the root when one domain has multiple path routes", () => {
     state.routes = [
+      {
+        id: "r-api",
+        host: "shop.example.com",
+        path_prefix: "/api",
+        strip_prefix: true,
+        url: "https://shop.example.com/api",
+      },
+      {
+        id: "r-root",
+        host: "Shop.Example.com",
+        path_prefix: "/",
+        strip_prefix: false,
+        url: "https://shop.example.com/",
+      },
+    ];
+    show();
+    const link = screen.getByRole("link", { name: "Open app" });
+    expect(link).toHaveAttribute("href", "https://shop.example.com/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("button", { name: "Open app" })).toBeNull();
+  });
+  it("preserves a non-root destination when a single host has no root route", () => {
+    state.routes = [
+      {
+        id: "r-docs",
+        host: "api.example.com",
+        path_prefix: "/v1/docs",
+        strip_prefix: false,
+        url: "https://api.example.com/v1/docs",
+      },
+      {
+        id: "r-v1",
+        host: "api.example.com",
+        path_prefix: "/v1",
+        strip_prefix: true,
+        url: "https://api.example.com/v1",
+      },
+    ];
+    show();
+    const link = screen.getByRole("link", { name: "Open app" });
+    expect(link).toHaveAttribute("href", "https://api.example.com/v1");
+    expect(screen.queryByRole("button", { name: "Open app" })).toBeNull();
+  });
+  it("opens a domain dropdown when multiple distinct domains are connected", () => {
+    state.routes = [
+      {
+        id: "r1-api",
+        host: "shop.example.com",
+        path_prefix: "/api",
+        strip_prefix: true,
+        url: "https://shop.example.com/api",
+      },
       {
         id: "r1",
         host: "shop.example.com",
@@ -388,6 +441,7 @@ describe("project overview", () => {
     expect(screen.queryByRole("link", { name: "Open app" })).toBeNull();
     const menu = document.getElementById("project-domains-p1");
     expect(menu).toBeTruthy();
+    expect(menu?.querySelectorAll("a")).toHaveLength(2);
     const primaryLink = screen.getByRole("link", { name: "shop.example.com" });
     expect(primaryLink).toHaveAttribute("href", "https://shop.example.com/");
     expect(primaryLink).toHaveAttribute("target", "_blank");
