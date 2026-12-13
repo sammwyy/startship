@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { Icon } from "../components/Icon";
@@ -12,6 +12,7 @@ import {
   useNetworkFirewall,
 } from "../services/firewall";
 import type { NetworkRule } from "../services/firewall";
+import { queries } from "../services/queries";
 import { Expiry, Picker, optionLabel } from "./workspace/FirewallControls";
 import "./workspace/FirewallView.css";
 
@@ -68,6 +69,42 @@ function NetworkFields() {
     </div>
   );
 }
+function NetworkFirewallSetup() {
+  const { data } = useQuery(queries.router());
+  const configPath = data?.config_path;
+  return (
+    <div className="fw-network-enable">
+      <h3>Enable on your daemon</h3>
+      <p>
+        Set this in{" "}
+        {configPath ? <code>{configPath}</code> : "the daemon’s TOML config"},
+        then restart the daemon:
+      </p>
+      <pre>
+        <code>network_firewall = true</code>
+      </pre>
+      <p>
+        If the daemon’s environment sets <code>STARTSHIP_NETWORK_FIREWALL</code>
+        , remove it to use TOML or set <code>STARTSHIP_NETWORK_FIREWALL=1</code>
+        . A <code>--network-firewall=false</code> startup flag must also be
+        removed or changed; flags take precedence over environment variables.
+      </p>
+      <p>
+        For a daemon managed by the installer, enable it at install or reinstall
+        with:
+      </p>
+      <pre>
+        <code>sudo STARTSHIP_NETWORK_FIREWALL=1 sh install.sh</code>
+      </pre>
+      <p className="small muted">
+        Requires ipset, iptables and ip6tables, plus CAP_NET_ADMIN and
+        CAP_NET_RAW. The installer configures both capability sets for the
+        service it installs.
+      </p>
+    </div>
+  );
+}
+
 export function NetworkFirewallView() {
   const { can } = useSession();
   const allowed = can("network.firewall");
@@ -134,33 +171,7 @@ export function NetworkFirewallView() {
                       }
                     />
                   )}
-                  {!data.enabled && (
-                    <div className="fw-network-enable">
-                      <h3>Enable on your daemon</h3>
-                      <p>
-                        Add this to{" "}
-                        <code>/etc/startship/config/startship.toml</code>, then
-                        restart with the required network capabilities:
-                      </p>
-                      <pre>
-                        <code>network_firewall = true</code>
-                      </pre>
-                      <p>
-                        Or install with{" "}
-                        <code>STARTSHIP_NETWORK_FIREWALL=1</code>:
-                      </p>
-                      <pre>
-                        <code>
-                          sudo STARTSHIP_NETWORK_FIREWALL=1 sh install.sh
-                        </code>
-                      </pre>
-                      <p className="small muted">
-                        Requires ipset, iptables and ip6tables, plus
-                        CAP_NET_ADMIN and CAP_NET_RAW. The installer configures
-                        both capability sets. Environment values override TOML.
-                      </p>
-                    </div>
-                  )}
+                  {!data.enabled && <NetworkFirewallSetup />}
                 </section>
                 <section className="panel">
                   <div className="fw-section-head fw-panel">

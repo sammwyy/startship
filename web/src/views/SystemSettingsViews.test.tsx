@@ -132,6 +132,20 @@ it("keeps dashboard connection and router settings together without unrelated co
   expect(request).not.toHaveBeenCalledWith("system/update");
 });
 
+it("shows the daemon’s custom config path once for both panels", async () => {
+  const configPath = "/srv/startship/custom.toml";
+  dashboardConfig.config_path = config.config_path = configPath;
+  const dashboard = renderView(false, "Dashboard");
+  await dashboard.findByRole("button", {
+    name: "Dashboard listen addresses interface",
+  });
+  await screen.findByRole("button", {
+    name: "HTTP listen addresses interface",
+  });
+  expect(screen.getAllByText("Config path")).toHaveLength(1);
+  expect(screen.getAllByText(configPath)).toHaveLength(1);
+});
+
 describe("node dashboard listen settings", () => {
   it("switches between a detected interface, any interface, and custom addresses", async () => {
     const panel = renderView(false, "Dashboard");
@@ -234,7 +248,7 @@ describe("node router settings", () => {
     const httpTrigger = await panel.findByRole("button", {
       name: "HTTP listen addresses interface",
     });
-    expect(panel.getByText(config.config_path)).toBeInTheDocument();
+    expect(screen.getByText(config.config_path)).toBeInTheDocument();
     const save = panel.getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();
 

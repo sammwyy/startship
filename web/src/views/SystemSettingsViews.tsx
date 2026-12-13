@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { ObservabilitySettings } from "../components/ObservabilitySettings";
 import { Empty, ThemeButton } from "../components/ui";
 import { useSession } from "../providers/SessionProvider";
+import { queries } from "../services/queries";
 import { DashboardListenPanel } from "./DashboardListenPanel";
 import { HostTelemetryPanel } from "./HostTelemetryPanel";
 import { RouterPanel } from "./RouterPanel";
@@ -28,10 +30,20 @@ export function SystemObservabilityView() {
 }
 
 export function SystemNetworkView() {
+  const { data } = useQuery(queries.router());
+  const configPath = data?.config_path;
   return (
     <div className="node-settings">
       <DashboardListenPanel />
       <RouterPanel />
+      {configPath && (
+        <dl className="kv">
+          <dt>Config path</dt>
+          <dd>
+            <code>{configPath}</code>
+          </dd>
+        </dl>
+      )}
     </div>
   );
 }
