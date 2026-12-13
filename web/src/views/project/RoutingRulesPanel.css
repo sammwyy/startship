@@ -1,0 +1,166 @@
+.routing-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.routing-config {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.routing-config .routing-types {
+  margin-bottom: 0;
+  gap: 20px;
+  overflow-x: auto;
+}
+
+.routing-types button {
+  color: var(--muted);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 0 1px 10px;
+  white-space: nowrap;
+}
+
+.routing-types button[aria-pressed="true"] {
+  border-color: var(--accent-ink);
+  color: var(--text);
+}
+
+.routing-intro,
+.routing-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.routing-layout :is(h2, h3, p) {
+  margin: 0;
+}
+
+.routing-layout h2 {
+  font-size: 16px;
+}
+
+.routing-layout h2 + p {
+  margin-top: 5px;
+}
+
+.routing-layout :is(.routing-intro, .routing-actions) button {
+  white-space: nowrap;
+}
+
+.routing-layout :is(.routing-empty, .routing-editor, .routing-tester) {
+  padding: 18px;
+}
+
+.routing-layout :is(.routing-editor > .form-fields, .routing-tester) {
+  display: grid;
+  gap: 16px;
+}
+
+.routing-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.routing-list li {
+  flex-wrap: wrap;
+  padding: 12px 16px;
+}
+
+.routing-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.routing-rule-text,
+.routing-result code {
+  overflow-wrap: anywhere;
+}
+
+.routing-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.routing-layout label {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.routing-layout label > input {
+  margin-top: 0;
+}
+
+.routing-layout input:not([type="checkbox"]) {
+  min-width: 0;
+  width: 100%;
+}
+
+.routing-layout .routing-checkbox,
+.routing-actions,
+.routing-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.routing-editor .routing-actions {
+  justify-content: flex-end;
+}
+
+.routing-test-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.routing-test-input button {
+  min-height: 40px;
+}
+
+.routing-result {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.routing-result dt {
+  color: var(--muted);
+}
+
+.routing-result dd {
+  margin: 0 0 5px;
+}
+
+@media (max-width: 1050px) {
+  .routing-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .routing-fields,
+  .routing-test-input {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .routing-intro {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

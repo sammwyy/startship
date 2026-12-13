@@ -68,6 +68,16 @@ export function contextualCommands(
           keywords: "project configuration settings",
         })),
     );
+    commands.push({
+      ...page(
+        `${base}/domains?tab=routing-rules`,
+        "Routing Rules",
+        project.name,
+        "globe",
+      ),
+      group,
+      keywords: "edge redirects rewrites response headers rule tester",
+    });
     if (can("project.settings", project)) {
       commands.unshift({
         ...page(

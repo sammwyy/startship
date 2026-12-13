@@ -186,8 +186,11 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 		}
 		_, r, why := a.liveEnvironmentScope(x, s, p, permission)
 		return x, r, why
-	case "project", "environments", "canary", "oom", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
+	case "project", "environments", "routing_rules", "canary", "oom", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
 		id, kind = s.ProjectID, "projects"
+		if s.Topic == "routing_rules" {
+			perm = "project.view"
+		}
 		if s.Topic == "hook_log" {
 			perm = "logs.view"
 		}
@@ -427,6 +430,17 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 			return nil, nil, r, "hook data unavailable"
 		}
 		return data, nil, r, ""
+	case "routing_rules":
+		var view routingRulesView
+		err := a.store.Tx(func(tx *store.Tx) error {
+			var err error
+			view, err = routingRulesForEnvironment(tx, x, r, s.EnvironmentID)
+			return err
+		})
+		if err != nil {
+			return nil, nil, r, "routing rules unavailable"
+		}
+		return view, nil, r, ""
 	case "environments":
 		views := []environmentRead{}
 		traffic := x.can(r, "traffic.view")
@@ -910,6 +924,8 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = "nodes"
 				case "environments":
 					key = "environments:" + s.ProjectID
+				case "routing_rules":
+					key = "routing_rules:" + s.ProjectID + ":" + s.EnvironmentID
 				case "canary":
 					key = "canary:" + s.ProjectID
 				case "oom":
@@ -936,7 +952,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					_, projectChanged := pending[s.ProjectID]
 					relevant = relevant || policyChanged || projectChanged
 				}
-				if s.Topic == "deployment_hooks" || s.Topic == "hook_log" {
+				if s.Topic == "deployment_hooks" || s.Topic == "hook_log" || s.Topic == "routing_rules" {
 					_, policyChanged := pending["environments:"+s.ProjectID]
 					_, rolesChanged := pending["workspaces"]
 					relevant = relevant || policyChanged || rolesChanged

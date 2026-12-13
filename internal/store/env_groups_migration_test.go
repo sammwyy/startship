@@ -69,7 +69,7 @@ func TestEnvGroupsV7MigrationBackupAndRollback(t *testing.T) {
 				}
 				s.DB.Close()
 			}
-			backups, err := filepath.Glob(path + ".pre-v8-*.bak")
+			backups, err := filepath.Glob(path + ".pre-v" + schemaVersion + "-*.bak")
 			if err != nil || len(backups) != 1 {
 				t.Fatalf("wanted one v7 backup, found %v (%v)", backups, err)
 			}

@@ -13,7 +13,7 @@ import (
 
 func isMigratableSchemaVersion(version string) bool {
 	switch version {
-	case "", "1", "2", "3", "4", "5", "6", "7":
+	case "", "1", "2", "3", "4", "5", "6", "7", "8":
 		return true
 	default:
 		return false
@@ -207,7 +207,7 @@ func migrateToV5(tx *sql.Tx) error {
 	if err != nil {
 		return fmt.Errorf("read legacy workspace_domains: %w", err)
 	}
-	if _, err := tx.Exec(schema); err != nil {
+	if _, err := tx.Exec(v8Schema); err != nil {
 		return fmt.Errorf("apply v5 schema: %w", err)
 	}
 	if hadLegacyDomains {
@@ -241,8 +241,15 @@ func migrateToV5(tx *sql.Tx) error {
 }
 
 func migrateToV8(tx *sql.Tx) error {
-	if _, err := tx.Exec(schema); err != nil {
+	if _, err := tx.Exec(v8Schema); err != nil {
 		return fmt.Errorf("apply v8 schema: %w", err)
+	}
+	return nil
+}
+
+func migrateToV9(tx *sql.Tx) error {
+	if _, err := tx.Exec(routingRulesSchema); err != nil {
+		return fmt.Errorf("apply v9 schema: %w", err)
 	}
 	if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaVersion); err != nil {
 		return fmt.Errorf("record schema_version: %w", err)
@@ -251,7 +258,7 @@ func migrateToV8(tx *sql.Tx) error {
 }
 
 func migrateToV6(tx *sql.Tx) error {
-	if _, err := tx.Exec(schema); err != nil {
+	if _, err := tx.Exec(v8Schema); err != nil {
 		return fmt.Errorf("apply v6 schema: %w", err)
 	}
 	addCols := []struct {
@@ -298,7 +305,7 @@ func migrateToV6(tx *sql.Tx) error {
 }
 
 func migrateToV7(tx *sql.Tx) error {
-	if _, err := tx.Exec(schema); err != nil {
+	if _, err := tx.Exec(v8Schema); err != nil {
 		return fmt.Errorf("apply v7 schema: %w", err)
 	}
 	ok, err := hasColumn(tx, "host_claims", "admin_bypass")

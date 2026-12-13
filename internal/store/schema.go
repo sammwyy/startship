@@ -1,11 +1,20 @@
 package store
 
 // Bump when the schema changes incompatibly.
-const schemaVersion = "8"
+const schemaVersion = "9"
 
 // schema is the complete database layout for schemaVersion. Legacy databases
 // (pre-v0.19.0 and schema versions 1..7) are automatically migrated on startup.
-const schema = `
+const schema = v8Schema + routingRulesSchema
+
+const routingRulesSchema = `
+CREATE TABLE IF NOT EXISTS environment_routing_rules (
+  environment_id TEXT PRIMARY KEY REFERENCES environments(id) ON DELETE CASCADE,
+  rules TEXT NOT NULL CHECK(json_valid(rules) AND json_type(rules)='array')
+);
+`
+
+const v8Schema = `
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL, parent TEXT NOT NULL, body TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS record_parent_key ON records(id,parent);
 CREATE TABLE IF NOT EXISTS project_favicons (

@@ -37,6 +37,7 @@ type Snapshot struct {
 	Maintenance    map[string]MaintenancePolicy
 	Protection     map[string]ProtectionScope
 	Canaries       map[string]CanaryRoute
+	RoutingRules   map[string]*RoutingRules
 }
 type Traffic struct {
 	ProjectID, Method, Route   string
@@ -136,6 +137,7 @@ func (r *Router) Update(s Snapshot) {
 		Maintenance:    map[string]MaintenancePolicy{},
 		Protection:     map[string]ProtectionScope{},
 		Canaries:       maps.Clone(s.Canaries),
+		RoutingRules:   maps.Clone(s.RoutingRules),
 	}
 	for id, asleep := range s.Asleep {
 		copy.Asleep[id] = asleep
@@ -154,6 +156,34 @@ func (r *Router) Update(s Snapshot) {
 	}
 	r.snapshot.Store(&copy)
 }
+
+func (r *Router) UpdateEnvironmentRoutingRules(environment string, rules *RoutingRules) {
+	for {
+		old := r.snapshot.Load()
+		next := *old
+		next.RoutingRules = maps.Clone(old.RoutingRules)
+		for id, scope := range old.Protection {
+			if scope.Environment != environment {
+				continue
+			}
+			if rules == nil {
+				delete(next.RoutingRules, id)
+			} else {
+				if next.RoutingRules == nil {
+					next.RoutingRules = make(map[string]*RoutingRules)
+				}
+				next.RoutingRules[id] = rules
+			}
+		}
+		if len(next.RoutingRules) == 0 {
+			next.RoutingRules = nil
+		}
+		if r.snapshot.CompareAndSwap(old, &next) {
+			return
+		}
+	}
+}
+
 func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.hooks.Challenge != nil && a.hooks.Challenge(w, r) {
 		return
@@ -253,6 +283,15 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("X-Startship-Woke", fmt.Sprint(time.Since(start).Milliseconds()))
 	}
+	var ruleResult RoutingResult
+	if rules := snapshot.RoutingRules[target.Route.ID]; rules != nil {
+		ruleResult = rules.evaluate(r.URL)
+		if redirect := ruleResult.Redirect; redirect != nil {
+			w.Header().Set("Location", redirect.Location)
+			w.WriteHeader(redirect.Status)
+			return
+		}
+	}
 	rollout = snapshot.Canaries[target.Route.ID]
 	if rollout.Deployment.ID != "" {
 		target, r, canary = rollout.selectTarget(w, r, target)
@@ -262,7 +301,11 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeProxyError(w, r, http.StatusBadGateway, "Deployment unavailable", "This container does not have a healthy running deployment yet.")
 		return
 	}
-	if target.Route.StripPrefix {
+	if ruleResult.upstream != nil {
+		r = r.Clone(r.Context())
+		r.URL.Path, r.URL.RawPath = ruleResult.upstream.Path, ruleResult.upstream.RawPath
+		r.URL.RawQuery, r.URL.ForceQuery = ruleResult.upstream.RawQuery, ruleResult.upstream.ForceQuery
+	} else if target.Route.StripPrefix {
 		r = r.Clone(r.Context())
 		u := *r.URL
 		r.URL = &u
@@ -292,6 +335,19 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		etag := sha256.Sum256([]byte(d.ID + ":" + clean))
 		w.Header().Set("ETag", fmt.Sprintf(`"%x"`, etag))
+		if len(ruleResult.Headers) != 0 {
+			mutateResponseHeaders(w.Header(), w.Header(), ruleResult.Headers, w.Header().Get("Cache-Control") == "private, no-store")
+		}
+		if ruleResult.upstream != nil {
+			f, err := os.Open(file)
+			if err == nil {
+				defer f.Close()
+				if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
+					http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+					return
+				}
+			}
+		}
 		if _, err = os.Stat(file); os.IsNotExist(err) {
 			http.ServeFile(w, r, filepath.Join(d.StaticDir, "index.html"))
 			return
@@ -322,9 +378,13 @@ func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	proxy.Rewrite = func(pr *httputil.ProxyRequest) { pr.SetURL(upstream); pr.Out.Host = pr.In.Host; pr.SetXForwarded() }
 	proxy.Director = nil
-	if w.Header().Get("Cache-Control") == "private, no-store" {
+	private := w.Header().Get("Cache-Control") == "private, no-store"
+	if private || len(ruleResult.Headers) != 0 {
 		proxy.ModifyResponse = func(response *http.Response) error {
-			response.Header.Del("Cache-Control")
+			if private {
+				response.Header.Del("Cache-Control")
+			}
+			mutateResponseHeaders(w.Header(), response.Header, ruleResult.Headers, private)
 			return nil
 		}
 	}
