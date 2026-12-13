@@ -240,8 +240,6 @@ func (a *Server) createUser(user, pass string) (string, error) {
 	return a.createUserPending(user, pass, false)
 }
 
-var errUsernameTaken = errors.New("username is already in use")
-
 func (a *Server) createUserPending(user, pass string, pending bool) (string, error) {
 	return a.insertUser(user, pass, pending, true)
 }
