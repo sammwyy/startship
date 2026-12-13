@@ -248,7 +248,7 @@ func TestNotificationTransitions(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedProduction(t, a, p.ID)
-	a.queues["project:"+p.ID] = make(chan string, 10)
+	deploymentChannels(a)["project:"+p.ID] = make(chan string, 10)
 	deploy := func(want string) {
 		t.Helper()
 		release, err := a.enqueueProject(p, Record{})

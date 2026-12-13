@@ -41,7 +41,7 @@ func TestProjectSourceAPIAndWebhook(t *testing.T) {
 	var project Record
 	body := request("POST", "projects", map[string]any{"name": "Monorepo", "workspace_id": workspace.ID, "git_url": "https://example.com/shared.git", "git_token": "test-project-token"}, 200)
 	json.Unmarshal(body, &project)
-	a.queues["project:"+project.ID] = make(chan string, 10)
+	deploymentChannels(a)["project:"+project.ID] = make(chan string, 10)
 	if project.Branch != "main" || project.WebhookSecret == "" || strings.Contains(string(body), "test-project-token") {
 		t.Fatal("project source/default branch/webhook or token redaction is incorrect")
 	}
@@ -53,7 +53,7 @@ func TestProjectSourceAPIAndWebhook(t *testing.T) {
 			t.Fatal("new app has an independent source or webhook")
 		}
 		apps = append(apps, app)
-		a.queues[app.ID] = make(chan string, 10) // Inspect queued work without starting Docker builds.
+		deploymentChannels(a)[app.ID] = make(chan string, 10) // Inspect queued work without starting Docker builds.
 	}
 	for key, value := range map[string]string{"git_url": "https://example.com/other.git", "branch": "other", "git_token": "other-token"} {
 		request("POST", "apps", map[string]any{"name": "Other", "project_id": project.ID, key: value}, 400)
@@ -93,16 +93,16 @@ func TestProjectSourceAPIAndWebhook(t *testing.T) {
 	deliver(project.ID, "wrong-secret", "release", 401)
 	deliver(project.ID, project.WebhookSecret, "main", 200)
 	deliver(project.ID, project.WebhookSecret, "release", 200)
-	if len(a.queues[apps[0].ID]) != 0 || len(a.queues[apps[1].ID]) != 0 {
+	if len(deploymentChannels(a)[apps[0].ID]) != 0 || len(deploymentChannels(a)[apps[1].ID]) != 0 {
 		t.Fatal("wrong-branch push queued work")
 	}
 	request("PATCH", "projects/"+project.ID, map[string]bool{"auto_deploy": true}, 200)
 	queued := deliver(project.ID, project.WebhookSecret, "release", 202)
-	if queued.ProjectID != project.ID || len(a.queues["project:"+project.ID]) != 1 || len(a.queues[apps[0].ID]) != 0 || len(a.queues[apps[1].ID]) != 0 {
+	if queued.ProjectID != project.ID || len(deploymentChannels(a)["project:"+project.ID]) != 1 || len(deploymentChannels(a)[apps[0].ID]) != 0 || len(deploymentChannels(a)[apps[1].ID]) != 0 {
 		t.Fatal("one project push must enqueue one project deployment, never separate container deployments")
 	}
 	request("PATCH", "apps/"+apps[1].ID, map[string]bool{"auto_deploy": false}, 200)
-	if queued = deliver(project.ID, project.WebhookSecret, "release", 202); queued.ProjectID != project.ID || len(a.queues["project:"+project.ID]) != 2 {
+	if queued = deliver(project.ID, project.WebhookSecret, "release", 202); queued.ProjectID != project.ID || len(deploymentChannels(a)["project:"+project.ID]) != 2 {
 		t.Fatal("legacy app options must not split project deployments")
 	}
 	a.store.Update(apps[0].ID, func(app *Record) { app.WebhookSecret = "container-hook" })

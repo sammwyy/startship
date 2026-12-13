@@ -111,7 +111,7 @@ func TestProjectIntentRestore(t *testing.T) {
 	}
 	seedProduction(t, a, p.ID)
 	queue := make(chan string, 1)
-	a.queues["project:"+p.ID] = queue
+	deploymentChannels(a)["project:"+p.ID] = queue
 	job, err := a.enqueueProjectWith(t.Context(), p, Record{}, projectDispatch{trigger: "webhook", delivery: "delivery"})
 	if err != nil {
 		t.Fatal(err)

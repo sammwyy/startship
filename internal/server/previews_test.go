@@ -55,7 +55,7 @@ func TestPreviewWebhook(t *testing.T) {
 			seedProduction(t, a, p.ID)
 			seedPreview(t, a, "preview")
 			q := make(chan string, 10)
-			a.queues["project:p"] = q
+			deploymentChannels(a)["project:p"] = q
 			req := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
 			mac := hmac.New(sha256.New, []byte("secret"))
 			mac.Write([]byte(tc.body))
@@ -384,7 +384,7 @@ func TestCapturedPreviewWebhooks(t *testing.T) {
 			seedProduction(t, a, p.ID)
 			seedPreview(t, a, "preview")
 			q := make(chan string, 10)
-			a.queues["project:p"] = q
+			deploymentChannels(a)["project:p"] = q
 			body, err := os.ReadFile(filepath.Join("testdata", "webhooks", tc.file+".json"))
 			if err != nil {
 				t.Fatal(err)

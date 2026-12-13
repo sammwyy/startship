@@ -151,7 +151,7 @@ func TestProjectDeploymentSwitchesContainersTogether(t *testing.T) {
 	p := Record{ID: randomID(), Kind: "projects", Owner: "owner", Parent: "ws", WorkspaceID: "ws", GitURL: "file://" + repo, Branch: "main", RootDir: ".", BuildType: "auto", Env: map[string]string{"MODE": "shared"}}
 	a.store.Save(p)
 	seedProduction(t, a, p.ID)
-	a.queues["project:"+p.ID] = make(chan string, 10)
+	deploymentChannels(a)["project:"+p.ID] = make(chan string, 10)
 	t.Cleanup(func() { command("", nil, "docker", "network", "rm", "startship-"+p.ID) })
 	deploy := func(options Record) Record {
 		t.Helper()
@@ -317,7 +317,7 @@ func TestProjectDeploymentReadinessLog(t *testing.T) {
 					return "", nil
 				}
 			}
-			a.queues["project:"+p.ID] = make(chan string, 1)
+			deploymentChannels(a)["project:"+p.ID] = make(chan string, 1)
 			port := listener.Addr().(*net.TCPAddr).Port
 			for _, record := range []Record{
 				p,
@@ -362,7 +362,7 @@ func TestProjectDeploymentAPI(t *testing.T) {
 	p := Record{ID: "project", Kind: "projects", Owner: uid, Parent: ws, WorkspaceID: ws, Name: "Project", GitURL: "file:///repo", GitToken: "private-token", Branch: "main", Env: map[string]string{"MODE": "snapshot"}}
 	a.store.Save(p)
 	seedProduction(t, a, p.ID)
-	a.queues["project:"+p.ID] = make(chan string, 10)
+	deploymentChannels(a)["project:"+p.ID] = make(chan string, 10)
 	a.store.Save(Record{ID: "container", Kind: "apps", Owner: uid, ProjectID: p.ID, ReleaseID: "release", Name: "web"})
 	a.store.Save(Record{ID: "foreign", Kind: "projects", Owner: "other", Name: "Other"})
 	a.store.Save(Record{ID: "other-container", Kind: "apps", Owner: uid, ProjectID: "another", Name: "elsewhere"})

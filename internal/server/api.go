@@ -34,6 +34,10 @@ import (
 	"time"
 )
 
+type deploymentScheduler interface {
+	Enqueue(key, id string, build func(string)) bool
+}
+
 type Server struct {
 	oom                  oomGuard
 	loginLimits          loginLimiter
@@ -66,7 +70,7 @@ type Server struct {
 	store                *Store
 	data                 string
 	mu                   sync.Mutex
-	queues               map[string]chan string
+	deployments          deploymentScheduler
 	routerOnce           sync.Once
 	routerRefresh        sync.Mutex
 	router               *router.Router

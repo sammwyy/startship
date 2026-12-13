@@ -145,7 +145,7 @@ func TestServerStartupAndAPIWithMigratedV0180Database(t *testing.T) {
 		}
 		defer s.DB.Close()
 
-		a := &Server{store: s, data: dir, queues: make(map[string]chan string)}
+		a := &Server{store: s, data: dir, deployments: newTestDeploymentScheduler()}
 		a.initLive()
 		h := a.api()
 		token := accountLogin(t, h, "root", "secret-pass-123")
@@ -231,7 +231,7 @@ func TestServerStartupAndAPIWithMigratedV0180Database(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &Server{store: s, data: dir, queues: make(map[string]chan string)}
+	a := &Server{store: s, data: dir, deployments: newTestDeploymentScheduler()}
 	a.initLive()
 	h := a.api()
 	token := accountLogin(t, h, "root", "secret-pass-123")

@@ -275,7 +275,7 @@ func testServer(t *testing.T) *Server {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { s.DB.Close() })
-	a := &Server{store: s, data: t.TempDir(), queues: make(map[string]chan string)}
+	a := &Server{store: s, data: t.TempDir(), deployments: newTestDeploymentScheduler()}
 	a.initLive()
 	return a
 }

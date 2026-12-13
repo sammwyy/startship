@@ -261,7 +261,7 @@ func (a *Server) queueProject(next Record) error {
 	if next.EnvironmentID != "" {
 		key += ":" + next.EnvironmentID
 	}
-	if a.queueDeployment(key, next.ID, a.buildProject) {
+	if a.deployments.Enqueue(key, next.ID, a.buildProject) {
 		return nil
 	}
 	return fmt.Errorf("project deployment queue full")

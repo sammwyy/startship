@@ -216,9 +216,9 @@ func TestWorkspaceGitHubIntegrationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	queue := make(chan string, 4)
-	f.a.queues["project:"+p.ID] = queue
+	deploymentChannels(f.a)["project:"+p.ID] = queue
 	stagingQueue := make(chan string, 4)
-	f.a.queues["project:"+p.ID+":"+staging.ID] = stagingQueue
+	deploymentChannels(f.a)["project:"+p.ID+":"+staging.ID] = stagingQueue
 	sha := strings.Repeat("ab", 20)
 	push := `{"ref":"refs/heads/trunk","after":"` + sha + `","repository":{"id":30,"full_name":"my-org/renamed"},"installation":{"id":20},"head_commit":{"message":"ship"},"sender":{"login":"octo"}}`
 	secret := "fixture-webhook-secret"
