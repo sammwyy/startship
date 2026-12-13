@@ -484,7 +484,11 @@ function PipelineEditor({ templates }: { templates: PipelineTemplate[] }) {
                             : d.root_dir}
                         </code>
                       </span>
-                      {project.build_type === d.template ? (
+                      {d.check_static_output ? (
+                        <span className="small muted">
+                          Auto-detect checks for static output after build
+                        </span>
+                      ) : project.build_type === d.template ? (
                         <div className="pipeline-in-use small muted">
                           <Icon name="check" />
                           In use

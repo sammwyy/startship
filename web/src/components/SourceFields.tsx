@@ -1,7 +1,8 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { archiveFileError } from "../lib/project";
+import { request } from "../services/api";
 import { queries } from "../services/queries";
 import type { GitHubRepository, Project } from "../services/types";
 import { Icon } from "./Icon";
@@ -19,10 +20,14 @@ export function SourceFields({
   project,
   workspaceId = project?.workspace_id,
   preserveDraft,
+  previewPipeline,
+  deployOnCreate,
 }: {
   project?: Project;
   workspaceId?: string;
   preserveDraft?: boolean;
+  previewPipeline?: boolean;
+  deployOnCreate?: boolean;
 }) {
   const [source, setSource] = useState<(typeof sources)[number][0]>(
     project?.source_archive ? "zip" : project?.github ? "github" : "manual",
@@ -58,32 +63,127 @@ export function SourceFields({
           preserveDraft={preserveDraft}
         />
       ) : (
-        <>
-          <Field
-            label="Repository URL"
-            name="git_url"
-            type="url"
-            defaultValue={project?.github ? "" : project?.git_url}
-            required
-            placeholder="https://git.example.com/team/project.git"
-          />
-          <Field
-            label="Branch"
-            name="branch"
-            defaultValue={project?.github ? "main" : project?.branch || "main"}
-            required
-          />
-          <Field
-            label={
-              project?.has_git_token
-                ? "Repository token (leave blank to keep current)"
-                : "Repository token (optional)"
-            }
-            name="git_token"
-            type="password"
-            autoComplete="off"
-          />
-        </>
+        <ManualGitFields
+          project={project}
+          previewWorkspace={previewPipeline ? workspaceId : undefined}
+          deployOnCreate={deployOnCreate}
+        />
+      )}
+    </>
+  );
+}
+
+interface GitPipelinePreview {
+  root_dir: string;
+  name: string;
+  check_static_output?: boolean;
+}
+
+function ManualGitFields({
+  project,
+  previewWorkspace,
+  deployOnCreate,
+}: {
+  project?: Project;
+  previewWorkspace?: string;
+  deployOnCreate?: boolean;
+}) {
+  const [url, setURL] = useState(project?.github ? "" : project?.git_url || "");
+  const [branch, setBranch] = useState(
+    project?.github ? "main" : project?.branch || "main",
+  );
+  const [token, setToken] = useState("");
+  const [preview, setPreview] = useState<GitPipelinePreview[]>();
+  const [error, setError] = useState("");
+  const validURL = /^(https?|ssh|file):\/\/[^\s]+$/.test(url.trim());
+  const detecting = !!previewWorkspace && validURL && !!branch.trim();
+  useEffect(() => {
+    if (!detecting) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void request<GitPipelinePreview[]>(
+        "detect/git",
+        {
+          workspace_id: previewWorkspace,
+          git_url: url.trim(),
+          branch: branch.trim(),
+          git_token: token,
+        },
+        "POST",
+        controller.signal,
+      ).then(
+        (result) => {
+          if (!controller.signal.aborted) setPreview(result);
+        },
+        (error: Error) => {
+          if (!controller.signal.aborted) setError(error.message);
+        },
+      );
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [detecting, previewWorkspace, url, branch, token]);
+  function change(update: (value: string) => void, value: string) {
+    setPreview(undefined);
+    setError("");
+    update(value);
+  }
+  return (
+    <>
+      <Field
+        label="Repository URL"
+        name="git_url"
+        type="url"
+        value={url}
+        onChange={(e) => change(setURL, e.target.value)}
+        required
+        placeholder="https://git.example.com/team/project.git"
+      />
+      <Field
+        label="Branch"
+        name="branch"
+        value={branch}
+        onChange={(e) => change(setBranch, e.target.value)}
+        required
+      />
+      <Field
+        label={
+          project?.has_git_token
+            ? "Repository token (leave blank to keep current)"
+            : "Repository token (optional)"
+        }
+        name="git_token"
+        type="password"
+        autoComplete="off"
+        value={token}
+        onChange={(e) => change(setToken, e.target.value)}
+      />
+      {detecting && (
+        <div className="small" role="status">
+          {error ? (
+            <span>Could not preview the pipeline: {error}</span>
+          ) : preview ? (
+            preview.map((pipeline) => (
+              <div key={pipeline.root_dir}>
+                Detected pipeline: <strong>{pipeline.name}</strong>
+                {pipeline.root_dir !== "." && <> · {pipeline.root_dir}</>}
+                {pipeline.check_static_output && (
+                  <> · Static output will be checked after build</>
+                )}
+              </div>
+            ))
+          ) : (
+            <span>Detecting pipeline…</span>
+          )}
+        </div>
+      )}
+      {deployOnCreate && (
+        <label className="inline-check">
+          <input type="checkbox" name="deploy_on_create" defaultChecked />
+          Deploy after creating
+        </label>
       )}
     </>
   );

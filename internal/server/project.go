@@ -34,26 +34,23 @@ func runnable(dir, kind string) bool {
 	}
 	var p struct {
 		Scripts map[string]string
-		Main    string
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if err != nil || json.Unmarshal(b, &p) != nil {
 		return false
 	}
-	if p.Scripts["start"] != "" || detect.ProcfileWeb(dir) != "" {
-		return true
-	}
-	return false
+	return p.Scripts["start"] != ""
 }
 
 // Workspace manifests are not servers; stop descending after finding a runnable root.
 type pipelineCandidate struct {
-	RootDir   string                    `json:"root_dir"`
-	BuildType string                    `json:"build_type"`
-	Port      int                       `json:"port"`
-	Template  string                    `json:"template"`
-	Pipeline  *pipeline.Pipeline        `json:"pipeline"`
-	External  []pipeline.ExternalConfig `json:"external_config,omitempty"`
+	RootDir           string                    `json:"root_dir"`
+	BuildType         string                    `json:"build_type"`
+	Port              int                       `json:"port"`
+	Template          string                    `json:"template"`
+	Pipeline          *pipeline.Pipeline        `json:"pipeline"`
+	External          []pipeline.ExternalConfig `json:"external_config,omitempty"`
+	CheckStaticOutput bool                      `json:"check_static_output,omitempty"`
 }
 
 func resolvedCandidate(dir, root, kind string, p Record) (pipelineCandidate, error) {
@@ -177,11 +174,14 @@ func discoverProjectCandidates(checkout string, p Record, preview bool) ([]pipel
 				maps.Copy(native, pipeline.NativeSettings(local, "."))
 			}
 		}
-		buildable := p.BuildType != "" && p.BuildType != "auto" || runnable(path, kind) || pipeline.HasDeclarativeBuild(external, native)
+		checkStaticOutput := (p.BuildType == "" || p.BuildType == "auto") && kind == "node" &&
+			len(external) == 0 && len(native) == 0 && !externalEngine(p.Pipeline) && nodeStaticCandidate(path)
+		buildable := p.BuildType != "" && p.BuildType != "auto" || runnable(path, kind) || pipeline.HasDeclarativeBuild(external, native) || checkStaticOutput
 		if !buildable && (!preview || len(external) == 0) {
 			return pipelineCandidate{}, false, nil
 		}
 		candidate, err := declarativeCandidate(path, relative, kind, p, external, native)
+		candidate.CheckStaticOutput = checkStaticOutput
 		return candidate, buildable, err
 	}
 	if p.BuildType != "" && p.BuildType != "auto" {
@@ -215,7 +215,7 @@ func discoverProjectCandidates(checkout string, p Record, preview bool) ([]pipel
 		return nil
 	})
 	if err == nil && len(found) == 0 && !preview {
-		err = fmt.Errorf("no runnable containers detected; add a Dockerfile, supported server entrypoint, or static index.html")
+		err = fmt.Errorf("no runnable containers detected; add a Dockerfile, supported server entrypoint, or static index.html, or choose a pipeline in Configuration → Pipeline")
 	}
 	return found, err
 }
@@ -316,7 +316,8 @@ func (a *Server) buildProject(id string) {
 		if err == nil {
 			return
 		}
-		fmt.Fprintf(logger, "Project deployment failed: %v\nPrevious deployment remains active.\n", err)
+		fmt.Fprintf(logger, "Project deployment failed: %v\n", err)
+		a.logPreviousDeployment(logger, intent.EnvironmentID, job.ID)
 		for _, revision := range revisions {
 			d, _ := a.store.Get(revision)
 			if d.Container != "" {
@@ -464,6 +465,9 @@ func (a *Server) buildProject(id string) {
 			if err := tx.Save(d); err != nil {
 				return err
 			}
+			if candidate.CheckStaticOutput {
+				return nil
+			}
 			return writeOutput(tx, d, "starting", nil)
 		}); err != nil {
 			return
@@ -473,7 +477,7 @@ func (a *Server) buildProject(id string) {
 		a.store.Update(id, func(r *Record) { r.ContainerReleases = append([]string(nil), revisions...) })
 		fmt.Fprintf(logger, "\n--- Container %s · %s · :%d ---\n", c.Name, c.BuildType, c.Port)
 		logger.Flush()
-		if err = a.buildContainer(c, d.ID, checkout, commit, true); err != nil {
+		if err = a.buildContainer(c, d.ID, checkout, commit, true, candidate.CheckStaticOutput); err != nil {
 			if errors.Is(err, errUnhealthy) {
 				code = "unhealthy"
 			}
@@ -628,8 +632,8 @@ func (a *Server) activateProjectRelease(projectID, releaseID string, containers 
 				if e != nil {
 					return e
 				}
-				c.Port, c.BuildType, c.Pipeline = d.Port, d.BuildType, d.Pipeline
 			}
+			c.Port, c.BuildType, c.Pipeline = d.Port, d.BuildType, d.Pipeline
 			d.Status, d.Finished, c.Active = "running", &now, d.ID
 			currentRuntimes[d.Container] = true
 			changes = append(changes, c, d)

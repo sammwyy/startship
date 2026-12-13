@@ -1,13 +1,74 @@
 package server
 
 import (
-	"github.com/sammwyy/startship/internal/pipeline"
-	"github.com/sammwyy/startship/internal/store"
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/sammwyy/startship/internal/pipeline"
+	"github.com/sammwyy/startship/internal/store"
 )
+
+func (a *Server) detectGitAPI(w http.ResponseWriter, r *http.Request, x *access) {
+	var input struct {
+		WorkspaceID string `json:"workspace_id"`
+		GitURL      string `json:"git_url"`
+		Branch      string `json:"branch"`
+		GitToken    string `json:"git_token"`
+	}
+	if decode(w, r, &input) != nil || strings.TrimSpace(input.GitURL) == "" {
+		fail(w, 400, "workspace and repository URL are required")
+		return
+	}
+	workspace, err := a.store.Get(input.WorkspaceID)
+	if err != nil || workspace.Kind != "workspaces" || !x.can(workspace, "projects.create") {
+		forbidden(w)
+		return
+	}
+	dir, err := os.MkdirTemp(a.data, "detect-git-")
+	if err != nil {
+		fail(w, 500, "could not prepare source checkout")
+		return
+	}
+	defer os.RemoveAll(dir)
+	branch := strings.TrimSpace(input.Branch)
+	if branch == "" {
+		branch = "main"
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	source := Record{GitURL: strings.TrimSpace(input.GitURL), GitToken: input.GitToken, Branch: branch}
+	if err := a.cloneGit(ctx, source, dir, nil); err != nil {
+		fail(w, 400, "could not check out the repository; check its URL, branch, and access")
+		return
+	}
+	candidates, err := projectCandidates(dir, Record{BuildType: "auto", RootDir: "."})
+	if err != nil {
+		fail(w, 400, "no automatic pipeline found; check the repository or configure a pipeline after creating the project")
+		return
+	}
+	names := map[string]string{}
+	for _, template := range pipeline.Templates() {
+		names[template.ID] = template.Name
+	}
+	type preview struct {
+		Root              string `json:"root_dir"`
+		Name              string `json:"name"`
+		CheckStaticOutput bool   `json:"check_static_output,omitempty"`
+	}
+	result := make([]preview, 0, len(candidates))
+	for _, candidate := range candidates {
+		name := names[candidate.Template]
+		if name == "" {
+			name = candidate.Template
+		}
+		result = append(result, preview{candidate.RootDir, name, candidate.CheckStaticOutput})
+	}
+	reply(w, 200, result)
+}
 
 type externalRootPreview struct {
 	Root    string                    `json:"root_dir"`
@@ -135,11 +196,13 @@ func (a *Server) detectAPI(w http.ResponseWriter, r *http.Request, x *access) {
 		if kind == "" {
 			continue
 		}
+		checkStaticOutput := kind == "node" && nodeStaticCandidate(root)
 		c, err := resolvedCandidate(root, relative, kind, Record{})
 		if err != nil {
 			fail(w, 400, err.Error())
 			return
 		}
+		c.CheckStaticOutput = checkStaticOutput
 		candidates = append(candidates, c)
 	}
 	reply(w, 200, candidates)

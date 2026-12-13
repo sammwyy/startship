@@ -47,28 +47,55 @@ export function WorkspaceView() {
     ui.dialog({
       title: "Create project",
       description:
-        "Choose a source. Startship detects what to build when you deploy.",
+        "Choose a source. Startship automatically detects Git pipelines.",
       submit: "Create project",
       fields: (
         <>
           <label>
-            Project name
-            <input name="name" required placeholder="My Website" />
+            Project name (optional for Git URLs)
+            <input name="name" placeholder="My Website" />
           </label>
-          <SourceFields workspaceId={id} preserveDraft />
+          <SourceFields
+            workspaceId={id}
+            preserveDraft
+            previewPipeline
+            deployOnCreate={can("deploy", workspace)}
+          />
         </>
       ),
       onSubmit: async (form) => {
+        const url = text(form, "git_url").trim();
+        const name =
+          text(form, "name").trim() ||
+          (url &&
+            new URL(url).pathname
+              .split("/")
+              .filter(Boolean)
+              .pop()
+              ?.replace(/\.git$/, ""));
+        if (!name) throw new Error("Enter a project name.");
         const project = await request<Project>(
           "projects",
           sourceRequest(form, {
-            name: text(form, "name"),
+            name,
             workspace_id: id,
           }),
         );
+        if (form.has("deploy_on_create")) {
+          try {
+            await request(`projects/${project.id}/deploy`, {});
+            ui.notify("Project created and deployment queued");
+          } catch (error) {
+            ui.notify(
+              `Project created, but deployment could not start: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+          navigate(`/project/${project.id}/deployments`);
+        } else {
+          navigate(`/project/${project.id}`);
+          ui.notify("Project created");
+        }
         await client.invalidateQueries(queries.projects(id));
-        navigate(`/project/${project.id}`);
-        ui.notify("Project created");
       },
     });
   return (
