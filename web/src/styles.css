@@ -1567,6 +1567,27 @@
 .overview-configuration .section-head p {
   margin: 7px 0 10px;
 }
+.overview-open-app .icon {
+  width: 15px;
+  height: 15px;
+}
+.overview-domains-menu {
+  min-width: 256px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+}
+.overview-domain-link .icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.overview-domain-link:hover .icon:last-child {
+  color: var(--text);
+}
+.overview-domain-address {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .subtle-link {
   display: inline-flex;
   align-items: center;

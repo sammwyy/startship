@@ -8,7 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { OverviewView } from "./OverviewView";
-import type { Container, Preview } from "../../services/types";
+import type { Container, DomainRoute, Preview } from "../../services/types";
 
 const state = vi.hoisted(() => ({
   editable: true,
@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   dialog: vi.fn(),
   previews: [] as Preview[],
   containers: [] as Container[],
+  routes: [] as DomainRoute[],
   project: {
     id: "p1",
     name: "Storefront",
@@ -46,7 +47,6 @@ const state = vi.hoisted(() => ({
 vi.mock("../../layouts/ProjectLayout", () => ({
   useProject: () => ({
     ...state,
-    routes: [],
     productionContainers: state.containers,
   }),
 }));
@@ -66,6 +66,7 @@ describe("project overview", () => {
     state.project.sleep_after = 0;
     state.project.sleeping = false;
     state.containers = [];
+    state.routes = [];
     state.previews = [];
     state.project.previews = false;
   });
@@ -331,5 +332,126 @@ describe("project overview", () => {
     const link = screen.getByRole("link", { name: /abcdef1/ });
     expect(link.querySelector(".badge.sleeping")).toHaveTextContent("sleeping");
     expect(state.releases[0].status).toBe("running");
+  });
+  it("omits the open app action when no valid connected domains exist", () => {
+    state.routes = [
+      {
+        id: "r-invalid",
+        host: "bad.example.com",
+        path_prefix: "/",
+        strip_prefix: false,
+        url: "javascript:alert(1)",
+      },
+    ];
+    show();
+    expect(screen.queryByRole("link", { name: "Open app" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open app" })).toBeNull();
+  });
+  it("links directly to the app when a single domain is connected", () => {
+    state.editable = false;
+    state.routes = [
+      {
+        id: "r1",
+        host: "shop.example.com",
+        path_prefix: "/",
+        strip_prefix: false,
+        url: "https://shop.example.com/",
+      },
+    ];
+    show();
+    const link = screen.getByRole("link", { name: "Open app" });
+    expect(link).toHaveAttribute("href", "https://shop.example.com/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("button", { name: "Open app" })).toBeNull();
+  });
+  it("links directly to the root when one domain has multiple path routes", () => {
+    state.routes = [
+      {
+        id: "r-api",
+        host: "shop.example.com",
+        path_prefix: "/api",
+        strip_prefix: true,
+        url: "https://shop.example.com/api",
+      },
+      {
+        id: "r-root",
+        host: "Shop.Example.com",
+        path_prefix: "/",
+        strip_prefix: false,
+        url: "https://shop.example.com/",
+      },
+    ];
+    show();
+    const link = screen.getByRole("link", { name: "Open app" });
+    expect(link).toHaveAttribute("href", "https://shop.example.com/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("button", { name: "Open app" })).toBeNull();
+  });
+  it("preserves a non-root destination when a single host has no root route", () => {
+    state.routes = [
+      {
+        id: "r-docs",
+        host: "api.example.com",
+        path_prefix: "/v1/docs",
+        strip_prefix: false,
+        url: "https://api.example.com/v1/docs",
+      },
+      {
+        id: "r-v1",
+        host: "api.example.com",
+        path_prefix: "/v1",
+        strip_prefix: true,
+        url: "https://api.example.com/v1",
+      },
+    ];
+    show();
+    const link = screen.getByRole("link", { name: "Open app" });
+    expect(link).toHaveAttribute("href", "https://api.example.com/v1");
+    expect(screen.queryByRole("button", { name: "Open app" })).toBeNull();
+  });
+  it("opens a domain dropdown when multiple distinct domains are connected", () => {
+    state.routes = [
+      {
+        id: "r1-api",
+        host: "shop.example.com",
+        path_prefix: "/api",
+        strip_prefix: true,
+        url: "https://shop.example.com/api",
+      },
+      {
+        id: "r1",
+        host: "shop.example.com",
+        path_prefix: "/",
+        strip_prefix: false,
+        url: "https://shop.example.com/",
+      },
+      {
+        id: "r2",
+        host: "api.example.com",
+        path_prefix: "/v1",
+        strip_prefix: true,
+        url: "http://api.example.com/v1",
+      },
+    ];
+    show();
+    const trigger = screen.getByRole("button", { name: "Open app" });
+    expect(trigger).toHaveAttribute("popovertarget", "project-domains-p1");
+    expect(screen.queryByRole("link", { name: "Open app" })).toBeNull();
+    const menu = document.getElementById("project-domains-p1");
+    expect(menu).toBeTruthy();
+    expect(menu?.querySelectorAll("a")).toHaveLength(2);
+    const primaryLink = screen.getByRole("link", { name: "shop.example.com" });
+    expect(primaryLink).toHaveAttribute("href", "https://shop.example.com/");
+    expect(primaryLink).toHaveAttribute("target", "_blank");
+    expect(primaryLink).toHaveAttribute("rel", "noopener noreferrer");
+    const apiLink = screen.getByRole("link", {
+      name: /api\.example\.com\s*\/v1/,
+    });
+    expect(apiLink).toHaveTextContent("api.example.com/v1");
+    expect(apiLink).toHaveAttribute("href", "http://api.example.com/v1");
+    expect(apiLink).toHaveAttribute("target", "_blank");
+    expect(apiLink).toHaveAttribute("rel", "noopener noreferrer");
   });
 });
