@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/sammwyy/startship/internal/server/integrations/github"
 )
 
 var githubOrganization = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
@@ -143,7 +145,7 @@ func (a *Server) githubManifestCallback(w http.ResponseWriter, r *http.Request) 
 		failed("Could not exchange the GitHub App creation code. " + err.Error())
 		return
 	}
-	_, keyErr := githubPrivateKey(app.Key)
+	_, keyErr := github.ParsePrivateKey(app.Key)
 	if app.ID <= 0 || !githubSlug.MatchString(app.Slug) || strings.TrimSpace(app.ClientID) == "" ||
 		len(app.ClientID) > 100 || strings.TrimSpace(app.ClientSecret) == "" || len(strings.TrimSpace(app.Webhook)) < 16 || keyErr != nil {
 		failed("GitHub returned an incomplete App registration.")
