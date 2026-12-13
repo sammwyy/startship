@@ -173,20 +173,24 @@ it.each([
         within(nav).getByRole("link", { name: activeLink }),
       ).toHaveAttribute("aria-current", "page");
     expect(within(nav).queryByRole("link", { name: "Roles" })).toBeNull();
+    const sidebar = within(
+      screen.getByRole("complementary", { name: "Dashboard sidebar" }),
+    );
     expect(
-      within(nav).getByRole("status", { name: "Loading project name" }),
+      sidebar.getByRole("status", { name: "Loading project name" }),
     ).toBeVisible();
+    expect(sidebar.getByTitle("Project")).toHaveTextContent("Project");
     expect(
-      screen.getByRole("button", { name: "Loading workspace" }),
-    ).toBeVisible();
+      sidebar.queryByRole("button", { name: /^Workspace:/ }),
+    ).not.toBeInTheDocument();
     expect(!!container.querySelector(".project-skeleton-tabs")).toBe(showsTabs);
     expect(screen.getByRole("main")).toHaveClass("project-main");
     await act(async () => resolve(project));
     expect(await screen.findByText("Project ready")).toBeVisible();
     expect(within(nav).queryByRole("link", { name: "Traffic" })).toBeNull();
-    expect(within(nav).getByText("Production API")).toBeVisible();
+    expect(sidebar.getByText("Production API")).toBeVisible();
     expect(
-      within(nav).getByRole("link", { name: "All projects" }),
+      within(nav).getByRole("link", { name: "Back to workspace" }),
     ).toHaveAttribute("href", "/workspace/studio");
     expect(within(nav).getByRole("link", { name: "Overview" })).toBe(overview);
   },
@@ -223,6 +227,14 @@ it("omits the live connection footer but shows workspace selection and update av
     "true",
   );
   expect(screen.getByText("System: update available")).toBeVisible();
+  const selector = within(
+    screen.getByRole("button", { name: "Workspace: Studio" }),
+  );
+  expect(selector.getByText("Workspace", { exact: true })).toBeVisible();
+  expect(selector.getByText("Studio")).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "System: update available" }),
+  ).not.toHaveAttribute("aria-current");
   expect(
     within(
       screen.getByRole("complementary", { name: "Dashboard sidebar" }),

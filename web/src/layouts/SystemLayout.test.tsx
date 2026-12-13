@@ -105,6 +105,20 @@ const useSessionDefaults: ReturnType<typeof useSession> = {
 
 it("uses one grouped sidebar and keeps appearance separate from platform settings", () => {
   const nav = renderSystem("/system/appearance");
+  const sidebar = within(
+    screen.getByRole("complementary", { name: "Dashboard sidebar" }),
+  );
+  expect(
+    sidebar.getByTitle(`System settings: ${window.location.hostname}`),
+  ).toHaveTextContent("System settings");
+  expect(sidebar.getByText(window.location.hostname)).toBeVisible();
+  expect(
+    sidebar.queryByRole("button", { name: /^Workspace:/ }),
+  ).not.toBeInTheDocument();
+  expect(sidebar.getByRole("link", { name: "System" })).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
   expect(nav.getByText("Platform")).toBeVisible();
   expect(nav.getByText("Preferences")).toBeVisible();
   expect(nav.getByRole("link", { name: "Back to workspace" })).toHaveAttribute(
