@@ -173,10 +173,10 @@ See [the recipe format](docs/recipes.md) and [catalog refresh and remote registr
 
 ## How it fits together
 
-- **Control plane:** The Go daemon (`startshipd`) embeds the React dashboard, serves the API and live WebSocket updates, and stores platform state in SQLite. No separate web server or database is required for the control plane.
+- **Control plane:** The Go daemon (`startshipd`) embeds the React dashboard, serves the API and live WebSocket updates, and stores platform state in PostgreSQL. The installer and Compose file provision a private PostgreSQL container; no separate web server is required.
 - **Builds and runtime:** A project has one source (a Git repository or ZIP archive), one pipeline, and one release history. The daemon uses Docker and Buildx to build and run workloads, can serve static artifacts directly, and can deploy multiple detected components together.
 - **Application router:** The daemon routes application traffic by hostname and path. By default, the dashboard and API listen on port `9000`, separate from the application router on ports `80` and `443`.
-- **Management clients:** The dashboard, `startship` CLI, and MCP clients use the daemon's API. The CLI does not need direct access to Docker or SQLite.
+- **Management clients:** The dashboard, `startship` CLI, and MCP clients use the daemon's API. The CLI does not need direct access to Docker or the database.
 
 ## Documentation
 

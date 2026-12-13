@@ -63,8 +63,8 @@ func (tx *Tx) RuntimeLogTargets(after string, limit int) ([]LogTarget, error) {
 		LEFT JOIN observability_policies w ON w.scope_kind='workspace' AND w.scope_id=e.workspace_id
 		LEFT JOIN observability_policies p ON p.scope_kind='platform' AND p.scope_id=''
 		WHERE o.id>? AND o.kind='container' AND o.runtime_id IS NOT NULL AND e.state IN ('enabled','disabled')
-		AND json_extract(w.settings,'$.log_days')>0 AND json_extract(w.settings,'$.log_bytes')>0
-		AND COALESCE(json_extract(p.settings,'$.log_days'),7)>0 AND COALESCE(json_extract(p.settings,'$.log_bytes'),16777216)>0
+		AND json_extract(w.settings,'$.log_days')::numeric>0 AND json_extract(w.settings,'$.log_bytes')::numeric>0
+		AND COALESCE(json_extract(p.settings,'$.log_days')::numeric,7)>0 AND COALESCE(json_extract(p.settings,'$.log_bytes')::numeric,16777216)>0
 		ORDER BY o.id LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
@@ -86,18 +86,20 @@ func (tx *Tx) WriteRuntimeLogs(t LogTarget, first, last int64, text string, trun
 		text = text[len(text)-p.LogBytes:]
 		truncated = true
 	}
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO log_streams(id,workspace_id,environment_id,deployment_id,source,logical_key,created_at)
+	if _, err := tx.Exec(`INSERT INTO log_streams(id,workspace_id,environment_id,deployment_id,source,logical_key,created_at)
 		SELECT o.id,e.workspace_id,e.id,a.deployment_id,'runtime',o.logical_key,?
 		FROM deployment_outputs o JOIN active_environment_deployments a ON a.deployment_id=o.deployment_id
 		JOIN environments e ON e.id=a.environment_id
-		WHERE o.id=? AND o.runtime_id=? AND o.kind='container' AND e.id=? AND e.workspace_id=? AND a.deployment_id=?`,
+		WHERE o.id=? AND o.runtime_id=? AND o.kind='container' AND e.id=? AND e.workspace_id=? AND a.deployment_id=?
+		ON CONFLICT DO NOTHING`,
 		t.CreatedAt, t.ID, t.RuntimeID, t.Environment, t.Workspace, t.Deployment); err != nil {
 		return false, err
 	}
-	result, err := tx.Exec(`INSERT OR IGNORE INTO log_chunks(stream_id,sequence,first_at_ms,last_at_ms,byte_count,payload,truncated)
+	result, err := tx.Exec(`INSERT INTO log_chunks(stream_id,sequence,first_at_ms,last_at_ms,byte_count,payload,truncated)
 		SELECT s.id,?,?,?,?,?,? FROM log_streams s JOIN environments e ON e.id=s.environment_id AND e.workspace_id=s.workspace_id
 		JOIN active_environment_deployments a ON a.environment_id=e.id AND a.deployment_id=s.deployment_id
-		WHERE s.id=? AND s.environment_id=? AND s.workspace_id=? AND s.deployment_id=?`,
+		WHERE s.id=? AND s.environment_id=? AND s.workspace_id=? AND s.deployment_id=?
+		ON CONFLICT DO NOTHING`,
 		last, first, last, len(text), []byte(text), truncated, t.ID, t.Environment, t.Workspace, t.Deployment)
 	if err != nil {
 		return false, err
@@ -130,7 +132,7 @@ func (tx *Tx) PruneRuntimeLogs(now time.Time) error {
 		SELECT c.stream_id,c.sequence FROM log_chunks c JOIN log_streams s ON s.id=c.stream_id
 		LEFT JOIN observability_policies w ON w.scope_kind='workspace' AND w.scope_id=s.workspace_id
 		LEFT JOIN observability_policies p ON p.scope_kind='platform' AND p.scope_id=''
-		WHERE c.last_at_ms<?-MIN(COALESCE(json_extract(w.settings,'$.log_days'),0),COALESCE(json_extract(p.settings,'$.log_days'),7))*86400000
+		WHERE c.last_at_ms<?-LEAST(COALESCE(json_extract(w.settings,'$.log_days')::numeric,0),COALESCE(json_extract(p.settings,'$.log_days')::numeric,7))*86400000
 		OR NOT EXISTS(SELECT 1 FROM environments e WHERE e.id=s.environment_id AND e.workspace_id=s.workspace_id)
 		ORDER BY c.last_at_ms LIMIT 2048)`, now.UnixMilli()); err != nil {
 		return err
@@ -173,8 +175,8 @@ func (tx *Tx) RetainedBuildLog(env, deployment string) ([]LogEntry, error) {
 	var entry LogEntry
 	var text []byte
 	err := tx.QueryRow(`SELECT COALESCE(d.finished_at,d.created_at)*1000,
-		SUBSTR(CAST(json_extract(r.body,'$.log') AS BLOB),1,?),
-		LENGTH(CAST(json_extract(r.body,'$.log') AS BLOB))>?
+		substring(convert_to(json_extract(r.body,'$.log'),'UTF8') FROM 1 FOR ?),
+		octet_length(json_extract(r.body,'$.log'))>?
 		FROM environment_deployments d JOIN records r ON r.id=d.id AND r.kind='releases'
 		WHERE d.environment_id=? AND d.id=? AND length(json_extract(r.body,'$.log'))>0`,
 		limit, limit, env, deployment).Scan(&entry.At, &text, &entry.Truncated)

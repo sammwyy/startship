@@ -161,7 +161,7 @@ endpoints. Ban actions, manual bans and workspace-rate bans persist here.
 `expires_at` is RFC3339; omitted means permanent. Entry-add and ban requests take
 `ttl_seconds` (zero/omitted = permanent) and the server computes expiration.
 Expired entries are ignored immediately by the engine and purged lazily from
-SQLite when configuration is next read/refreshed. Manual unban also clears the
+the database when configuration is next read/refreshed. Manual unban also clears the
 old in-memory ban, without resetting rate/concurrency counters.
 
 ## REST and permissions
@@ -192,7 +192,7 @@ actor and writes policy update metadata. All mutations are audited as
 `firewall.policy.update`, `firewall.rule.create|update|delete|order`,
 `firewall.list.create|update|delete|expire`, `firewall.entry.create|delete`,
 `firewall.ban.create|delete`; automatic bans/expiry use actor `firewall`.
-Configuration and audit records commit in the same SQLite transaction.
+Configuration and audit records commit in the same database transaction.
 
 Workspace visibility plus `firewall.view` is required to read policy/lists/events
 or subscribe to live data. Mutations require `firewall.manage`. Administrator
@@ -332,7 +332,7 @@ Stored/returned `NetworkRule` is `{id, kind, value, ports, expires_at?, note}`.
 Mutations while disabled return 409:
 `network firewall is disabled in the daemon config (network_firewall = true)`.
 All mutations/expiry are audited as `network.rule.create`, `.delete`, `.expire`
-at platform scope. SQLite stores `network_rules(id PRIMARY KEY, body JSON)`.
+at platform scope. The database stores `network_rules(id PRIMARY KEY, body JSON)`.
 Storage/audit failures do not publish new kernel rules; reconciliation/commit
 failure attempts to restore the previous kernel state and reports any failure.
 
@@ -373,8 +373,8 @@ re-enabling. Status reports errors; do not assume protection if `error` is prese
 ## Implementer contract: daemon and router
 
 `internal/firewall` owns the JSON types, catalog, validation, compiled evaluation,
-identity resolution and state. Daemon `internal/server` owns SQLite, authorization,
-audits, GeoIP lifecycle, telemetry and live distribution. SQLite tables are
+identity resolution and state. Daemon `internal/server` owns the database, authorization,
+audits, GeoIP lifecycle, telemetry and live distribution. Database tables are
 `firewall_policies(workspace_id PRIMARY KEY, body, updated, updated_by)` and
 `firewall_lists(id, workspace_id, body, PRIMARY KEY(workspace_id,id))`; composite
 list identity permits the same logical `banned` ID in every workspace.
@@ -400,5 +400,5 @@ copies snapshot routing slices/maps; compiled engines own their policy/lists.
 handled), `Traffic`, `Event`, `Observe`, and a synchronous `Ban` persistence hook.
 Ban persistence failures fail closed with 503. `router.Options` supplies trusted
 proxy prefixes, the GeoIP interface and HTTPS port. The router has no access to
-SQLite, RBAC or API handlers beyond those hooks. Listeners remain owned by the
+the database, RBAC or API handlers beyond those hooks. Listeners remain owned by the
 daemon; this is a package boundary, not a separate process.

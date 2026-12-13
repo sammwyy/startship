@@ -13,7 +13,7 @@ sudo sh install.sh
 sudo journalctl -u startshipd
 ```
 
-The installer verifies release checksums, installs `startship` and `startshipd` in `/usr/local/bin`, installs Nixpacks, and starts the daemon. It keeps existing settings in the root-owned `/etc/startship/startshipd.env` and the daemon-writable `/etc/startship/config/startship.toml`. By default, state lives in `/var/lib/startship`, including the SQLite database `startship.db`. The service runs as `startship` with Docker access. Without a running systemd, the script writes the units but cannot start them.
+The installer verifies release checksums, installs `startship` and `startshipd` in `/usr/local/bin`, installs Nixpacks, and starts the daemon. It keeps existing settings in the root-owned `/etc/startship/startshipd.env` and the daemon-writable `/etc/startship/config/startship.toml`. It also starts PostgreSQL in the `startship-postgres` container with no network access, generates its password in `/etc/startship/database/password`, and the daemon creates and seeds the schema on first start. By default, other state lives in `/var/lib/startship`. See [Database](docs/configuration.md#database). The service runs as `startship` with Docker access. Without a running systemd, the script writes the units but cannot start them.
 
 To install a specific release instead of the latest, replace `vX.Y.Z` with a tag from the [releases page](https://github.com/sammwyy/startship/releases). Use the installer from that tag and pass the same version:
 

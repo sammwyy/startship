@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/pipeline"
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 var (
@@ -116,8 +114,7 @@ const artifactColumns = "id,project_id,strategy,source_revision,platform,build_h
 const outputColumns = "id,deployment_id,logical_key,replica,kind,runtime_id,image_digest,health,endpoints"
 
 func asConflict(err error) error {
-	var sqliteErr *sqlite.Error
-	if errors.As(err, &sqliteErr) && (sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE || sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY) {
+	if IsUniqueViolation(err) {
 		return fmt.Errorf("%w: %w", ErrConflict, err)
 	}
 	return err
@@ -453,7 +450,7 @@ func (tx *Tx) UpsertOutput(o DeploymentOutput) error {
 	return requireChange(tx.Exec(`INSERT INTO deployment_outputs(`+outputColumns+`) VALUES(?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(deployment_id,logical_key,replica) DO UPDATE SET
 			runtime_id=excluded.runtime_id,image_digest=excluded.image_digest,health=excluded.health,endpoints=excluded.endpoints
-		WHERE kind=excluded.kind`,
+		WHERE deployment_outputs.kind=excluded.kind`,
 		o.ID, o.DeploymentID, o.LogicalKey, o.Replica, o.Kind, o.RuntimeID, o.ImageDigest, o.Health, string(endpoints)))
 }
 

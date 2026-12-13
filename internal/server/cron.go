@@ -649,7 +649,7 @@ func (a *Server) cronSnapshot(project Record, x *access) (CronSnapshot, error) {
 	now := time.Now().UTC()
 
 	rows, err := a.store.DB.Query(
-		"SELECT id,project_id,name,schedule,command,container_id,timezone,timeout_seconds,enabled,created_at,updated_at FROM cron_jobs WHERE project_id=? ORDER BY created_at ASC, rowid ASC",
+		"SELECT id,project_id,name,schedule,command,container_id,timezone,timeout_seconds,enabled,created_at,updated_at FROM cron_jobs WHERE project_id=? ORDER BY created_at ASC, seq ASC",
 		project.ID,
 	)
 	if err != nil {
@@ -670,7 +670,7 @@ func (a *Server) cronSnapshot(project Record, x *access) (CronSnapshot, error) {
 	rows.Close()
 
 	runRows, err := a.store.DB.Query(
-		"SELECT id,job_id,project_id,trigger,status,exit_code,started_at,finished_at,duration_ms,image,command,error FROM cron_runs WHERE project_id=? ORDER BY started_at DESC, rowid DESC LIMIT 60",
+		"SELECT id,job_id,project_id,trigger,status,exit_code,started_at,finished_at,duration_ms,image,command,error FROM cron_runs WHERE project_id=? ORDER BY started_at DESC, seq DESC LIMIT 60",
 		project.ID,
 	)
 	if err != nil {
@@ -1023,7 +1023,7 @@ func (a *Server) projectCronAPI(w http.ResponseWriter, r *http.Request, project 
 			return
 		}
 		rows, err := a.store.DB.Query(
-			"SELECT id,job_id,project_id,trigger,status,exit_code,started_at,finished_at,duration_ms,image,command,error FROM cron_runs WHERE project_id=? AND job_id=? ORDER BY started_at DESC, rowid DESC LIMIT 50",
+			"SELECT id,job_id,project_id,trigger,status,exit_code,started_at,finished_at,duration_ms,image,command,error FROM cron_runs WHERE project_id=? AND job_id=? ORDER BY started_at DESC, seq DESC LIMIT 50",
 			project.ID, job.ID,
 		)
 		if err != nil {

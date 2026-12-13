@@ -397,7 +397,7 @@ func (a *Server) overridesAPI(w http.ResponseWriter, r *http.Request, uid string
 	}
 	allow, _ := json.Marshal(v.Allow)
 	deny, _ := json.Marshal(v.Deny)
-	if _, err := a.store.DB.Exec("INSERT INTO permission_overrides VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET allow=excluded.allow,deny=excluded.deny,updated=excluded.updated,updated_by=excluded.updated_by", v.Scope, v.ScopeID, v.SubjectType, v.SubjectID, string(allow), string(deny), nowStamp(), uid); err != nil {
+	if _, err := a.store.DB.Exec("INSERT INTO permission_overrides VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(scope,scope_id,subject_type,subject_id) DO UPDATE SET allow=excluded.allow,deny=excluded.deny,updated=excluded.updated,updated_by=excluded.updated_by", v.Scope, v.ScopeID, v.SubjectType, v.SubjectID, string(allow), string(deny), nowStamp(), uid); err != nil {
 		fail(w, 500, "save failed")
 		return
 	}

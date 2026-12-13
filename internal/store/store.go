@@ -6,12 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/sammwyy/startship/internal/pipeline"
-	_ "modernc.org/sqlite"
-	"net/url"
-	"path/filepath"
+	"os"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/sammwyy/startship/internal/pipeline"
 )
 
 type GitHubSource struct {
@@ -116,158 +118,80 @@ func RandomID() string {
 	}
 	return hex.EncodeToString(b)
 }
-func Open(path string) (*Store, error) {
-	dsn := url.URL{Scheme: "file"}
-	var dbPath string
-	if path == ":memory:" {
-		dsn.Opaque = path
-	} else {
-		absolute, err := filepath.Abs(path)
+
+// Open connects to the PostgreSQL database described by dsn (a postgres://
+// URL or key=value connection string) and creates or verifies its schema.
+// A non-empty passwordFile supplies the password so it stays out of the
+// environment and process arguments.
+func Open(dsn, passwordFile string) (*Store, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse database URL: %w", err)
+	}
+	if passwordFile != "" {
+		b, err := os.ReadFile(passwordFile)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read database password: %w", err)
 		}
-		dbPath = absolute
-		dsn.Path = filepath.ToSlash(absolute)
+		cfg.Password = strings.TrimRight(string(b), "\r\n")
 	}
-	dsn.RawQuery = url.Values{"_pragma": {"foreign_keys(1)", "busy_timeout(5000)", "journal_mode(WAL)"}}.Encode()
-	db, e := sql.Open("sqlite", dsn.String())
-	if e != nil {
-		return nil, e
-	}
+	db := sql.OpenDB(pgConnector{stdlib.GetConnector(*cfg)})
 	db.SetMaxOpenConns(1)
-	var foreignKeys int
-	if e = db.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); e != nil || foreignKeys != 1 {
+	db.SetConnMaxIdleTime(5 * time.Minute)
+	if err = initializeSchema(db); err != nil {
 		db.Close()
-		if e != nil {
-			return nil, fmt.Errorf("verify SQLite foreign keys: %w", e)
-		}
-		return nil, fmt.Errorf("SQLite foreign keys are not enabled")
-	}
-	if e = initializeSchema(db, dbPath); e != nil {
-		db.Close()
-		return nil, e
+		return nil, err
 	}
 	return &Store{DB: db}, nil
 }
 
-func initializeSchema(db *sql.DB, dbPath string) error {
-	var hasRecordsTable, hasSettingsTable bool
-	if err := db.QueryRow(`SELECT
-		EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='records'),
-		EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='settings')`).Scan(&hasRecordsTable, &hasSettingsTable); err != nil {
+// schemaLock serializes schema initialization between daemons sharing a database.
+const schemaLock = 0x5374617274736870
+
+func initializeSchema(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("connect to PostgreSQL: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("SET LOCAL client_min_messages=warning"); err != nil {
 		return err
 	}
-	var version string
-	if hasSettingsTable {
-		err := db.QueryRow("SELECT value FROM settings WHERE key='schema_version'").Scan(&version)
+	if _, err := tx.Exec("SELECT pg_advisory_xact_lock(?)", int64(schemaLock)); err != nil {
+		return err
+	}
+	var hasSettings bool
+	if err := tx.QueryRow("SELECT to_regclass('settings') IS NOT NULL").Scan(&hasSettings); err != nil {
+		return err
+	}
+	if hasSettings {
+		var version string
+		err := tx.QueryRow("SELECT value FROM settings WHERE key='schema_version'").Scan(&version)
 		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
-	}
-
-	if version == schemaVersion {
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		if _, err := tx.Exec(schema); err != nil {
-			return err
-		}
-		if err := repairRouteState(tx); err != nil {
-			return fmt.Errorf("repair routes: %w", err)
-		}
-		return tx.Commit()
-	}
-
-	hasRecords := false
-	if hasRecordsTable {
-		var err error
-		hasRecords, err = tableHasRows(db, "records")
-		if err != nil {
-			return err
+		if version != "" && version != schemaVersion {
+			return fmt.Errorf("incompatible Startship database schema (found %q, expected %q); use an empty database", version, schemaVersion)
 		}
 	}
-	legacyDomains, err := hasColumn(db, "workspace_domains", "apex")
-	if err != nil {
-		return err
+	if _, err := tx.Exec(schema); err != nil {
+		return fmt.Errorf("create Startship database schema: %w", err)
 	}
-	legacyGitHub, err := hasColumn(db, "github_deliveries", "hook_id")
-	if err != nil {
-		return err
+	if err := seed(tx); err != nil {
+		return fmt.Errorf("seed Startship database: %w", err)
 	}
-	needsMigration := version != "" || hasRecords || legacyDomains || legacyGitHub
-
-	if !needsMigration {
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		if _, err := tx.Exec(schema); err != nil {
-			return err
-		}
-		if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", schemaVersion); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
-
-	if !isMigratableSchemaVersion(version) {
-		return fmt.Errorf("incompatible Startship database schema (found %q, expected %q); start with a fresh data directory", version, schemaVersion)
-	}
-	if hasRecordsTable {
-		validRecords, err := hasAllColumns(db, "records", "id", "kind", "owner", "parent", "body")
-		if err != nil {
-			return err
-		}
-		if !validRecords {
-			return fmt.Errorf("incompatible Startship database schema (found %q, expected %q); start with a fresh data directory", version, schemaVersion)
-		}
-	}
-
-	var backupPath string
-	if dbPath != "" {
-		backupPath, err = backupDatabase(db, dbPath)
-		if err != nil {
-			return err
-		}
-	}
-
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if version != "5" && version != "6" && version != "7" && version != "8" {
-		if err := migrateToV5(tx); err != nil {
-			return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
-		}
-	}
-	if version != "6" && version != "7" && version != "8" {
-		if err := migrateToV6(tx); err != nil {
-			return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
-		}
-	}
-	if version != "7" && version != "8" {
-		if err := migrateToV7(tx); err != nil {
-			return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
-		}
-	}
-	if version != "8" {
-		if err := migrateToV8(tx); err != nil {
-			return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
-		}
-	}
-	if err := migrateToV9(tx); err != nil {
-		return fmt.Errorf("migrate Startship database schema from %q to %q: %w", version, schemaVersion, err)
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	logMigration(version, backupPath)
-	return nil
+	return tx.Commit()
 }
+
+// seed inserts the rows every installation starts with.
+func seed(tx *sql.Tx) error {
+	if _, err := tx.Exec("INSERT INTO settings(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO NOTHING", schemaVersion); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`INSERT INTO nodes(id,name,kind,state) VALUES('local','Local host','local','ready') ON CONFLICT DO NOTHING`)
+	return err
+}
+
 func (s *Store) Save(r Record) error {
 	var e error
 	if r.Kind == "projects" {
@@ -307,7 +231,7 @@ func (s *Store) Get(id string) (Record, error) {
 }
 
 const getRecordSQL = "SELECT kind,owner,parent,body FROM records WHERE id=?"
-const listRecordsSQL = "SELECT kind,owner,parent,body FROM records WHERE kind=? AND (?='' OR owner=?) ORDER BY rowid"
+const listRecordsSQL = "SELECT kind,owner,parent,body FROM records WHERE kind=? AND (?='' OR owner=?) ORDER BY seq"
 
 func saveRecord(db interface {
 	Exec(string, ...any) (sql.Result, error)

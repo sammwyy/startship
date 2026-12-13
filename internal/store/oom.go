@@ -17,9 +17,9 @@ type OOMEvent struct {
 
 // RecordOOMEvent stores e once per container exit and reports whether it is new.
 func (s *Store) RecordOOMEvent(e OOMEvent) (bool, error) {
-	result, err := s.DB.Exec(`INSERT OR IGNORE INTO container_oom_events
+	result, err := s.DB.Exec(`INSERT INTO container_oom_events
 		(project_id,environment_id,app_id,deployment_id,container,exit_code,memory_limit_bytes,finished_at,detected_at)
-		SELECT ?,NULLIF(?,''),?,NULLIF(?,''),?,?,?,?,? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND kind='projects')`,
+		SELECT ?,NULLIF(?,''),?,NULLIF(?,''),?,?,?,?,? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND kind='projects') ON CONFLICT DO NOTHING`,
 		e.ProjectID, e.EnvironmentID, e.AppID, e.DeploymentID, e.Container, e.ExitCode, e.MemoryLimitBytes, e.FinishedAt, e.DetectedAt, e.ProjectID)
 	if err != nil {
 		return false, err

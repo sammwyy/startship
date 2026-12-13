@@ -1,7 +1,6 @@
 package server
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -56,7 +55,7 @@ func TestNoisyDeploymentLogsAreBatchedAndBounded(t *testing.T) {
 }
 
 func BenchmarkDeploymentLogWriteVolume(b *testing.B) {
-	s, err := openStore(filepath.Join(b.TempDir(), "bench.db"))
+	s, err := openStore(testDatabase(b))
 	if err != nil {
 		b.Fatal(err)
 	}

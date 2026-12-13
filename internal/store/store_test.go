@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -10,23 +11,27 @@ import (
 )
 
 func TestOpenCreatesSchemaIdempotently(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "startship.db")
+	dsn := testDSN(t)
 	for range 2 {
-		s, err := Open(path)
+		s, err := Open(dsn, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		var tables int
-		if err = s.DB.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('records','users','sessions','access_tokens','audit_log','network_rules')").Scan(&tables); err != nil || tables != 6 {
+		if err = s.DB.QueryRow("SELECT count(*) FROM pg_tables WHERE schemaname=current_schema() AND tablename IN ('records','users','sessions','access_tokens','audit_log','network_rules')").Scan(&tables); err != nil || tables != 6 {
 			t.Fatal(tables, err)
+		}
+		var local int
+		if err = s.DB.QueryRow("SELECT count(*) FROM nodes WHERE id='local'").Scan(&local); err != nil || local != 1 {
+			t.Fatal("local node seed", local, err)
 		}
 		s.DB.Close()
 	}
 }
 
 func TestOpenAddsCanaryTableToExistingDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "startship.db")
-	s, err := Open(path)
+	path := testDSN(t)
+	s, err := Open(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +45,7 @@ func TestOpenAddsCanaryTableToExistingDatabase(t *testing.T) {
 	if err := s.DB.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = Open(path)
+	s, err = Open(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +60,8 @@ func TestOpenAddsCanaryTableToExistingDatabase(t *testing.T) {
 }
 
 func TestOpenAddsOOMEventsToExistingDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "startship.db")
-	s, err := Open(path)
+	path := testDSN(t)
+	s, err := Open(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +73,7 @@ func TestOpenAddsOOMEventsToExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.DB.Close()
-	if s, err = Open(path); err != nil {
+	if s, err = Open(path, ""); err != nil {
 		t.Fatal(err)
 	}
 	defer s.DB.Close()
@@ -92,81 +97,32 @@ func TestOpenAddsOOMEventsToExistingDatabase(t *testing.T) {
 	}
 }
 
-func TestOpenRejectsIncompatiblePopulatedSchema(t *testing.T) {
-	for _, old := range []string{"", "old"} {
-		t.Run(old, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "startship.db")
-			db, err := sql.Open("sqlite", path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			if _, err := db.Exec("CREATE TABLE records(id TEXT); INSERT INTO records VALUES ('legacy'); CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)"); err != nil {
-				t.Fatal(err)
-			}
-			if old != "" {
-				if _, err := db.Exec("INSERT INTO settings VALUES ('schema_version',?)", old); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if s, err := Open(path); err == nil || !strings.Contains(err.Error(), "start with a fresh data directory") {
-				if s != nil {
-					s.DB.Close()
-				}
-				t.Fatalf("incompatible database: %v", err)
-			}
-			var id string
-			if err := db.QueryRow("SELECT id FROM records").Scan(&id); err != nil || id != "legacy" {
-				t.Fatalf("legacy record changed: %q, %v", id, err)
-			}
-			var exists bool
-			if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name='environments')").Scan(&exists); err != nil || exists {
-				t.Fatalf("legacy schema changed: %v, %v", exists, err)
-			}
-		})
+func TestOpenRejectsIncompatibleSchemaVersion(t *testing.T) {
+	dsn := testDSN(t)
+	s, err := Open(dsn, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("UPDATE settings SET value='old' WHERE key='schema_version'"); err != nil {
+		t.Fatal(err)
+	}
+	s.DB.Close()
+	if s, err := Open(dsn, ""); err == nil || !strings.Contains(err.Error(), "incompatible Startship database schema") {
+		if s != nil {
+			s.DB.Close()
+		}
+		t.Fatalf("incompatible database: %v", err)
 	}
 }
 
-func TestForeignKeysOnEveryConnection(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "startship ?#.db")
-	for range 2 {
-		s, err := Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { s.DB.Close() })
-		s.DB.SetMaxOpenConns(2)
-		s.DB.SetMaxIdleConns(0)
-		first, err := s.DB.Conn(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		second, err := s.DB.Conn(t.Context())
-		if err != nil {
-			first.Close()
-			t.Fatal(err)
-		}
-		for _, conn := range []*sql.Conn{first, second} {
-			var enabled, timeout int
-			var journal string
-			err := errors.Join(
-				conn.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&enabled),
-				conn.QueryRowContext(t.Context(), "PRAGMA busy_timeout").Scan(&timeout),
-				conn.QueryRowContext(t.Context(), "PRAGMA journal_mode").Scan(&journal),
-				conn.Close(),
-			)
-			if err != nil || enabled != 1 || timeout != 5000 || journal != "wal" {
-				t.Fatalf("foreign keys=%d busy timeout=%d journal mode=%q err=%v", enabled, timeout, journal, err)
-			}
-		}
-		s.DB.SetMaxOpenConns(1)
-		var enabled int
-		if err := s.DB.QueryRow("PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
-			t.Fatalf("replacement connection: foreign keys=%d err=%v", enabled, err)
-		}
-		if err := s.DB.Close(); err != nil {
-			t.Fatal(err)
-		}
+func TestOpenReadsPasswordFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "password")
+	if err := os.WriteFile(file, []byte("wrong-password\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Open(testDSN(t), file); err == nil {
+		s.DB.Close()
+		t.Fatal("password file was ignored")
 	}
 }
 
@@ -230,9 +186,19 @@ func TestTxRecordNotificationsAfterCommit(t *testing.T) {
 	}
 }
 
+func testDSN(t testing.TB) string {
+	t.Helper()
+	dsn, drop, err := CreateTestDatabase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(drop)
+	return dsn
+}
+
 func testStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "startship.db"))
+	s, err := Open(testDSN(t), "")
 	if err != nil {
 		t.Fatal(err)
 	}

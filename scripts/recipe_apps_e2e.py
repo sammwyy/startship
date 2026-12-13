@@ -12,6 +12,8 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlencode
 
+import e2e_database
+
 
 IMAGE = "mirror.gcr.io/library/busybox:1.37"
 SCHEMA = {"type": "object", "properties": {"message": {"type": "string", "default": "recipe app working"}}}
@@ -96,7 +98,8 @@ def run():
     with tempfile.TemporaryDirectory(prefix="startship-recipes-e2e-") as data, ThreadingHTTPServer(("127.0.0.1", 0), RegistryHandler) as registry:
         threading.Thread(target=registry.serve_forever, daemon=True).start()
         dashboard, proxy, https, published = port(), port(), port(), port()
-        env = dict(os.environ, STARTSHIP_DATA=data, STARTSHIP_SOCKET=data + "/startship.sock",
+        env = dict(os.environ, STARTSHIP_DATA=data, STARTSHIP_DATABASE_URL=e2e_database.create(),
+                   STARTSHIP_SOCKET=data + "/startship.sock",
                    STARTSHIP_DASHBOARD_ADDR=f"127.0.0.1:{dashboard}", STARTSHIP_HTTP_ADDR=f"127.0.0.1:{proxy}",
                    STARTSHIP_HTTPS_ADDR=f"127.0.0.1:{https}",
                    STARTSHIP_RECIPES_URL=f"http://127.0.0.1:{registry.server_port}/recipes",

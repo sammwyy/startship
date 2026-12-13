@@ -129,12 +129,7 @@ func TestNetworkAPI(t *testing.T) {
 		t.Fatal(rules, err)
 	}
 	// A second connection sees durable rules after reopening the store.
-	var seq int
-	var name, dbpath string
-	if err = f.a.store.DB.QueryRow("PRAGMA database_list").Scan(&seq, &name, &dbpath); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := openStore(dbpath)
+	reopened, err := openStore(storeDatabaseURL(t, f.a.store))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +217,7 @@ func TestNetworkAuditFailureDoesNotPublish(t *testing.T) {
 	ex := &networkTestExecutor{}
 	f.a.network.enabled = true
 	f.a.network.manager = &netfw.Manager{Executor: ex, Ports: []string{"80"}}
-	if _, err := f.a.store.DB.Exec("CREATE TRIGGER reject_network BEFORE INSERT ON audit_log WHEN NEW.action LIKE 'network.%' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END"); err != nil {
+	if _, err := f.a.store.DB.Exec(failAuditTrigger("network.%")); err != nil {
 		t.Fatal(err)
 	}
 	accountRequest(t, f.h, "POST", "system/network-firewall/rules", `{"kind":"ip","value":"127.0.0.2"}`, f.root, 500)

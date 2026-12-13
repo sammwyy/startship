@@ -145,8 +145,8 @@ func (a *Server) updateExportSettings(tx *store.Tx, policy *store.ObservabilityP
 		return errInvalid
 	}
 	// The policy row is installed by the caller before setting this reference.
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO observability_policies(scope_kind,scope_id,settings,version)
-		VALUES('platform','','{}',0)`); err != nil {
+	if _, err := tx.Exec(`INSERT INTO observability_policies(scope_kind,scope_id,settings,version)
+		VALUES('platform','','{}',0) ON CONFLICT DO NOTHING`); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE observability_policies SET export_secret_id=NULLIF(?,'') WHERE scope_kind='platform' AND scope_id=''`, id); err != nil {

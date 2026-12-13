@@ -270,7 +270,7 @@ func TestSignature(t *testing.T) {
 }
 func testServer(t *testing.T) *Server {
 	t.Helper()
-	s, e := openStore(filepath.Join(t.TempDir(), "test.db"))
+	s, e := openStore(testDatabase(t))
 	if e != nil {
 		t.Fatal(e)
 	}

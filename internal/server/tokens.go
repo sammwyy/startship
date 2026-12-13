@@ -126,7 +126,7 @@ func unixStamp(v int64) string {
 
 func (a *Server) accountTokens(uid string) ([]accessToken, error) {
 	rows, err := a.store.DB.Query(`SELECT id,name,prefix,all_workspaces,workspaces,access,api,mcp,created,expires,last_used_at,last_used_ip,last_user_agent
-		FROM access_tokens WHERE user_id=? AND (expires=0 OR expires>?) ORDER BY created DESC,rowid DESC`, uid, time.Now().Unix())
+		FROM access_tokens WHERE user_id=? AND (expires=0 OR expires>?) ORDER BY created DESC,seq DESC`, uid, time.Now().Unix())
 	if err != nil {
 		return nil, err
 	}

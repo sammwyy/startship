@@ -16,7 +16,7 @@ func (a *Server) setupComplete() bool {
 }
 
 func (a *Server) markSetupComplete() error {
-	_, err := a.store.DB.Exec("INSERT OR IGNORE INTO settings VALUES('setup_completed',strftime('%Y-%m-%dT%H:%M:%SZ','now'))")
+	_, err := a.store.DB.Exec(`INSERT INTO settings VALUES('setup_completed',to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')) ON CONFLICT DO NOTHING`)
 	return err
 }
 
@@ -36,7 +36,7 @@ func (a *Server) bootstrapAdmin(username, password string) error {
 		if a.setupComplete() {
 			return nil
 		}
-		if err := a.store.DB.QueryRow("SELECT u.id,u.username FROM users u JOIN role_assignments a ON a.user_id=u.id AND a.role_id=? AND a.scope=? WHERE u.must_change_password=1 ORDER BY u.rowid LIMIT 1", platformAdminRole, scopePlatform).Scan(&id, &username); err != nil {
+		if err := a.store.DB.QueryRow("SELECT u.id,u.username FROM users u JOIN role_assignments a ON a.user_id=u.id AND a.role_id=? AND a.scope=? WHERE u.must_change_password=1 ORDER BY u.seq LIMIT 1", platformAdminRole, scopePlatform).Scan(&id, &username); err != nil {
 			if err != sql.ErrNoRows {
 				return err
 			}

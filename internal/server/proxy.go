@@ -336,7 +336,7 @@ func (a *Server) refreshLocked() error {
 			continue
 		}
 		body, _ := json.Marshal(values)
-		if _, err := a.store.DB.Exec("UPDATE records SET body=json_set(body,'$.addresses',json(?)) WHERE id=?", string(body), id); err != nil {
+		if _, err := a.store.DB.Exec("UPDATE records SET body=jsonb_set(body::jsonb,'{addresses}',?::jsonb)::text WHERE id=?", string(body), id); err != nil {
 			return err
 		}
 		if p, err = a.store.Get(id); err == nil {

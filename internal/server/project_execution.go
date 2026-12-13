@@ -94,7 +94,7 @@ func (a *Server) persistProjectIntent(ctx context.Context, job *Record, dispatch
 						return store.ErrConflict
 					}
 					var previousRebuild bool
-					if err := tx.QueryRow("SELECT json_extract(snapshot,'$.rebuild_if_incompatible') IS TRUE FROM environment_deployments WHERE id=?", existing.ID).Scan(&previousRebuild); err != nil {
+					if err := tx.QueryRow("SELECT COALESCE(json_extract(snapshot,'$.rebuild_if_incompatible')='1',false) FROM environment_deployments WHERE id=?", existing.ID).Scan(&previousRebuild); err != nil {
 						return err
 					}
 					if previousRebuild != dispatch.promotion.RebuildIfIncompatible {

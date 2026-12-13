@@ -76,8 +76,8 @@ func inventoryAllowsPlacement(tx *store.Tx, p store.WorkloadPlacement, node stor
 			i.observed_at<? OR (i.observed_at>p.last_observed_at AND NOT EXISTS (
 				SELECT 1 FROM json_each(i.entries) j WHERE json_extract(j.value,'$.kind')=p.target_kind
 				AND json_extract(j.value,'$.id')=p.target_id AND json_extract(j.value,'$.workspace_id')=p.workspace_id
-				AND json_extract(j.value,'$.generation')=p.generation
-				AND (p.target_kind='volume' OR json_extract(j.value,'$.running')=1)
+				AND json_extract(j.value,'$.generation')=p.generation::text
+				AND (p.target_kind='volume' OR json_extract(j.value,'$.running')='1')
 			))
 		)
 	)`, p.ID, node.ID, node.Generation, time.Now().Add(-nodeStaleAfter).Unix()).Scan(&allowed)

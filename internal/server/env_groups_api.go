@@ -203,7 +203,10 @@ func (a *Server) workspaceEnvGroupsAPI(w http.ResponseWriter, r *http.Request, x
 				res, err = tx.Exec("INSERT INTO workspace_env_groups(id,workspace_id,name) VALUES(?,?,?) ON CONFLICT(workspace_id,name) DO NOTHING", group.ID, workspace, name)
 				status = 201
 			} else {
-				res, err = tx.Exec("UPDATE OR IGNORE workspace_env_groups SET name=? WHERE id=?", name, group.ID)
+				res, err = tx.Exec("UPDATE workspace_env_groups SET name=? WHERE id=?", name, group.ID)
+				if store.IsUniqueViolation(err) {
+					return store.ErrConflict
+				}
 			}
 			if err != nil {
 				return err

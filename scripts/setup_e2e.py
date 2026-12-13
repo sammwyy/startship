@@ -12,6 +12,8 @@ import time
 import urllib.error
 import urllib.request
 
+import e2e_database
+
 root = Path(__file__).resolve().parent.parent
 work = Path(tempfile.mkdtemp(prefix="startship-setup-e2e-", dir=Path.home()))
 dashboard_port = os.getenv("STARTSHIP_SETUP_E2E_DASHBOARD_PORT", "18180")
@@ -19,7 +21,8 @@ api = "http://127.0.0.1:" + dashboard_port + "/api/"
 client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 config = work / "config" / "startship.toml"
 policies_file = config.parent / "setup-policies.json"
-environment = dict(os.environ, STARTSHIP_DATA=str(work / "data"), STARTSHIP_SOCKET=str(work / "startship.sock"),
+environment = dict(os.environ, STARTSHIP_DATA=str(work / "data"), STARTSHIP_DATABASE_URL=e2e_database.create(),
+                   STARTSHIP_SOCKET=str(work / "startship.sock"),
                    STARTSHIP_CONFIG=str(config), STARTSHIP_HTTP_ADDR="127.0.0.1:18181", STARTSHIP_HTTPS_ADDR="127.0.0.1:18543",
                    STARTSHIP_ADMIN_USER="admin", STARTSHIP_ADMIN_PASSWORD="test-password",
                    STARTSHIP_ACME_EMAIL="", STARTSHIP_DASHBOARD_DOMAIN="", STARTSHIP_TRUSTED_PROXIES="",

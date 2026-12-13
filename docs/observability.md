@@ -1,6 +1,6 @@
 # Observability
 
-Startship keeps short live traffic and host views, plus optional, durable rollups in its SQLite database. New installations retain minute rollups for seven days and hourly rollups for 30 days by default. Workspace limits cannot exceed the platform's policy. A zero day limit disables that tier. Metrics are intentionally lossy under load; the host trends panel exposes dropped observations and export batches.
+Startship keeps short live traffic and host views, plus optional, durable rollups in its PostgreSQL database. New installations retain minute rollups for seven days and hourly rollups for 30 days by default. Workspace limits cannot exceed the platform's policy. A zero day limit disables that tier. Metrics are intentionally lossy under load; the host trends panel exposes dropped observations and export batches.
 
 Environment history includes request counts by HTTP status class, latency histograms, and sampled CPU and memory usage. Services have CPU and memory history, and the local node has CPU, memory and disk history. Gauge averages are weighted by sample count. A missing bucket means there were no samples; it is not a measured zero. Histograms use disjoint upper-bound buckets plus an overflow bucket. The newest buckets may still be partial. Deployments appear separately as events and are not metric labels.
 

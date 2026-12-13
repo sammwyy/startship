@@ -946,7 +946,7 @@ func (a *Server) persistMigrationJobsLocked() {
 	if err != nil {
 		return
 	}
-	_, _ = a.store.DB.Exec(`INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)`, migrationJobsSettingKey, string(b))
+	_, _ = a.store.DB.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, migrationJobsSettingKey, string(b))
 }
 
 func (a *Server) upsertMigrationJob(job *migrate.MigrationJob) {

@@ -13,6 +13,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlencode, urlsplit
 
+import e2e_database
+
 root = Path(__file__).resolve().parent.parent
 work = Path(tempfile.mkdtemp(prefix="startship-e2e-", dir=Path.home()))
 app_ids = []
@@ -156,7 +158,8 @@ fn main() {
     for args in (["init", "-b", "main"], ["add", "."],
                  ["-c", "user.name=Startship E2E", "-c", "user.email=e2e@localhost", "commit", "-m", "fixture"]):
         subprocess.run(["git", "-C", str(repo)] + args, check=True, stdout=subprocess.DEVNULL)
-    environment = dict(os.environ, STARTSHIP_DATA=str(work / "data"), STARTSHIP_DASHBOARD_ADDR="127.0.0.1:" + dashboard_port,
+    environment = dict(os.environ, STARTSHIP_DATA=str(work / "data"), STARTSHIP_DATABASE_URL=e2e_database.create(),
+                       STARTSHIP_DASHBOARD_ADDR="127.0.0.1:" + dashboard_port,
                        STARTSHIP_SOCKET=str(work / "startship.sock"),
                        STARTSHIP_HTTP_ADDR="127.0.0.1:" + proxy_port, STARTSHIP_HTTPS_ADDR="127.0.0.1:" + https_port, STARTSHIP_ADMIN_USER="admin",
                        STARTSHIP_ADMIN_PASSWORD="test-password", STARTSHIP_ACME_EMAIL="", STARTSHIP_DASHBOARD_DOMAIN="")
@@ -356,7 +359,7 @@ fn main() {
     status = subprocess.check_output(["curl", "-sS", "-o", os.devnull, "-w", "%{http_code}",
                                       proxy_url + "/static/"], text=True)
     assert status == "404", status
-    # Verify every route is restored from SQLite after daemon restart.
+    # Verify every route is restored from the database after daemon restart.
     process.terminate()
     process.wait(timeout=15)
     process = subprocess.Popen([str(root / "startshipd")], env=environment, stdout=log, stderr=log)
