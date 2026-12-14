@@ -1,5 +1,8 @@
 <h1 align="center">
-  <img src="https://raw.githubusercontent.com/sammwyy/startship-branding/main/assets/social/og-image.png" width="400" alt="Startship">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sammwyy/startship-branding/main/assets/svg/logo-brand.svg">
+    <img src="https://raw.githubusercontent.com/sammwyy/startship-branding/main/assets/svg/logo-on-light.svg" width="260" alt="Startship">
+  </picture>
 </h1>
 
 <p align="center"><strong>Deploy from Git or ZIP. Run it on your own server.</strong></p>

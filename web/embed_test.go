@@ -88,7 +88,7 @@ func TestProductionDashboardBrandKit(t *testing.T) {
 	if get("/logo-brand.svg") != string(BrandLogo) {
 		t.Error("dashboard and protection pages must use the same brand logo")
 	}
-	for _, path := range []string{"/logo-currentcolor.svg", "/mark-currentcolor.svg"} {
+	for _, path := range []string{"/logo-currentcolor.svg", "/mark-currentcolor.svg", "/logo-on-light.svg"} {
 		get(path)
 	}
 }
