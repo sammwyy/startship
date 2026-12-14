@@ -114,6 +114,10 @@ const useSessionDefaults: ReturnType<typeof useSession> = {
 
 it("uses one grouped sidebar and keeps appearance separate from platform settings", () => {
   const nav = renderSystem("/system/appearance");
+  expect(screen.getByRole("main").closest(".sidebar-layout")).toHaveAttribute(
+    "data-context",
+    "system",
+  );
   const sidebar = within(
     screen.getByRole("complementary", { name: "Dashboard sidebar" }),
   );
