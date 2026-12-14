@@ -1759,6 +1759,7 @@
 }
 .project-deployments {
   align-items: stretch;
+  gap: 16px;
 }
 .deployment-detail {
   display: grid;
@@ -1818,12 +1819,19 @@
   justify-content: flex-end;
 }
 .project-deployments .release-history {
-  align-self: start;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
   padding: 6px;
 }
 .project-deployments .release-directory {
-  max-height: 620px;
+  max-height: none;
+  min-height: 0;
   overflow: auto;
+}
+@media (min-width: 1001px) {
+  .project-deployments .release-directory {
+    contain: size;
+  }
 }
 .release-history .release-entry.select-deploy {
   border: 0;
@@ -1994,16 +2002,40 @@
   }
 }
 @media (max-width: 1000px) {
-  .project-deployments {
-    gap: 24px;
-  }
   .project-deployments .release-directory {
-    flex: none;
-    min-height: 0;
     max-height: 320px;
   }
   .project-deployments .project-log-panel .log {
     height: 400px;
+  }
+}
+@media (max-width: 500px) {
+  .sidebar-layout .heading-actions:has(.deployment-cached-action) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .sidebar-layout .heading-actions:has(.deployment-cached-action) > button {
+    white-space: normal;
+  }
+  .sidebar-layout .heading-actions:has(.deployment-cached-action) button,
+  .project-deployments .log-actions :is(button, label) {
+    min-height: 44px;
+  }
+  .sidebar-layout
+    .heading-actions:has(.deployment-cached-action)
+    .compact-picker {
+    max-width: 100%;
+  }
+  .sidebar-layout
+    .heading-actions:has(.deployment-cached-action)
+    .compact-picker-trigger {
+    width: 100%;
+  }
+  .project-deployments .project-log-panel .log {
+    flex: none;
+    height: clamp(220px, 45dvh, 400px);
+    min-height: 0;
   }
 }
 @media (max-width: 700px) {
