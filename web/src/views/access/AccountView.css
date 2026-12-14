@@ -160,6 +160,10 @@
   gap: 12px;
   padding: 19px 22px;
   border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.account-panel-header > div {
+  min-width: 0;
 }
 .account-panel-header h2 {
   margin: 0 0 5px;
@@ -202,6 +206,15 @@
   margin-top: 18px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.account-form-actions > small {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-form-actions > button {
+  flex-shrink: 0;
 }
 .account-form-actions small,
 .account-theme small,
@@ -392,6 +405,19 @@
   margin: 14px 22px;
 }
 @media (max-width: 760px) {
+  .account-form-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .account-form-actions > small {
+    flex: none;
+  }
+  .account-form-actions > button {
+    min-height: 44px;
+  }
+  .account-fields input {
+    font-size: 16px;
+  }
   .account-password,
   .account-theme-options {
     grid-template-columns: 1fr;

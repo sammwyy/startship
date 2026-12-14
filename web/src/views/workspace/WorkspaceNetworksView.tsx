@@ -55,15 +55,25 @@ function NetworkCard({
   }
   return (
     <section
-      className="panel service-panel"
+      className="panel service-panel network-card"
       aria-label={network.name}
       id={`network-${network.id}`}
       tabIndex={-1}
     >
       <div className="service-section-head">
-        <h2>
-          <Icon name="share" /> {network.name}
-        </h2>
+        <div className="network-identity">
+          <span className="network-symbol" aria-hidden="true">
+            <Icon name="share" />
+          </span>
+          <div>
+            <h2>{network.name}</h2>
+            <p>
+              {network.members.length}{" "}
+              {network.members.length === 1 ? "member" : "members"} · Private
+              network
+            </p>
+          </div>
+        </div>
         {manage && (
           <div className="row">
             <button
@@ -133,7 +143,7 @@ function NetworkCard({
         </p>
       )}
       {manage && candidates.length > 0 && (
-        <div className="row">
+        <div className="network-member-editor">
           <ServicePicker
             label="Add member"
             value={member}
@@ -202,7 +212,7 @@ export function WorkspaceNetworksView() {
   }
   const links = connections.data?.connections || [];
   return (
-    <div className="services-page">
+    <div className="services-page networks-page">
       <Heading
         title="Networks"
         subtitle="Everything is isolated by default. Connect two resources one-to-one, or group several in a named network."
