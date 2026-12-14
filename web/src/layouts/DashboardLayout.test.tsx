@@ -289,7 +289,9 @@ it.each([
     await act(async () => resolve(project));
     expect(await screen.findByText("Project ready")).toBeVisible();
     expect(within(nav).queryByRole("link", { name: "Traffic" })).toBeNull();
-    expect(sidebar.getByText("Production API")).toBeVisible();
+    expect(
+      sidebar.getByRole("button", { name: "Project: Production API" }),
+    ).toBeVisible();
     expect(within(nav).queryByRole("link", { name: "main" })).toBeNull();
     expect(within(nav).getByText("sleeping")).toBeVisible();
     expect(within(nav).getByRole("link", { name: "Source" })).toHaveAttribute(
@@ -560,4 +562,46 @@ it("opens the item menu with a long press and shows project favorites", () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("switches between projects of the same workspace from the project header", () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  HTMLDialogElement.prototype.close = vi.fn();
+  vi.mocked(request).mockReset().mockResolvedValue([]);
+  client.setQueryData(queries.workspaces().queryKey, [
+    { id: "studio", name: "Studio" },
+  ]);
+  client.setQueryData(queries.project("api").queryKey, {
+    id: "api",
+    name: "API",
+    workspace_id: "studio",
+  } as Project);
+  client.setQueryData(queries.projects("studio").queryKey, [
+    { id: "web", name: "Website", workspace_id: "studio" },
+    { id: "api", name: "API", workspace_id: "studio" },
+  ] as Project[]);
+  client.setQueryData(queries.preferences().queryKey, {
+    sidebar: { favorites: [], hidden: [] },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/project/api/logs"]}>
+        <DashboardLayout />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const sidebar = within(
+    screen.getByRole("complementary", { name: "Dashboard sidebar" }),
+  );
+  const trigger = sidebar.getByRole("button", { name: "Project: API" });
+  const menu = document.getElementById(trigger.getAttribute("aria-controls")!)!;
+  const links = within(menu).getAllByRole("link", { hidden: true });
+  expect(links.map((link) => link.textContent)).toEqual([
+    "APICurrent",
+    "Website",
+  ]);
+  expect(links[0]).toHaveAttribute("aria-current", "true");
+  expect(links[1]).toHaveAttribute("href", "/project/web/logs");
 });

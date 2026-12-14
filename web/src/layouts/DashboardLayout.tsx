@@ -85,6 +85,13 @@ export function DashboardLayout() {
     ...queries.project(projectId || ""),
     enabled: !!projectId,
   });
+  const { data: siblingProjects = [], isLoading: siblingProjectsLoading } =
+    useQuery({
+      ...queries.projects(project?.workspace_id || ""),
+      enabled: !!project?.workspace_id,
+      select: (projects) =>
+        [...projects].sort((a, b) => a.name.localeCompare(b.name)),
+    });
   const { data: environments } = useQuery({
     ...queries.environments(projectId || ""),
     enabled: !!projectId && !!project && can("traffic.view", project),
@@ -379,32 +386,70 @@ export function DashboardLayout() {
             </span>
           </div>
         ) : projectId ? (
-          <div
-            className="sidebar-mode"
-            title={project ? `Project: ${project.name}` : "Project"}
-          >
-            <span className="sidebar-mode-icon">
-              {project ? (
-                <ProjectIcon project={project} fallback="box" />
-              ) : (
-                <Icon name="box" />
-              )}
-            </span>
-            <span className="sidebar-mode-copy">
-              <span className="sidebar-mode-title">Project</span>
-              <span className="sidebar-mode-detail">
-                {project ? (
-                  project.name
-                ) : projectPending ? (
-                  <span role="status" aria-label="Loading project name">
-                    <Skeleton width="5.5rem" />
+          <Popover
+            id={`project-menu-${mobile}`}
+            className="sidebar-selector project-selector sidebar-mode"
+            label={project ? `Project: ${project.name}` : "Project"}
+            disabled={!project}
+            trigger={
+              <>
+                <span className="sidebar-mode-icon">
+                  {project ? (
+                    <ProjectIcon project={project} fallback="box" />
+                  ) : (
+                    <Icon name="box" />
+                  )}
+                </span>
+                <span className="sidebar-mode-copy">
+                  <span className="sidebar-mode-title">Project</span>
+                  <span className="sidebar-mode-detail">
+                    {project ? (
+                      project.name
+                    ) : projectPending ? (
+                      <span role="status" aria-label="Loading project name">
+                        <Skeleton width="5.5rem" />
+                      </span>
+                    ) : (
+                      "Project unavailable"
+                    )}
                   </span>
-                ) : (
-                  "Project unavailable"
-                )}
-              </span>
-            </span>
-          </div>
+                </span>
+                {project && <Icon name="chevron" />}
+              </>
+            }
+          >
+            <div className="menu-caption">
+              Switch project in{" "}
+              <strong>{workspace?.name || "workspace"}</strong>
+            </div>
+            <div className="workspace-options">
+              {(siblingProjects.length
+                ? siblingProjects
+                : project
+                  ? [project]
+                  : []
+              ).map((p) => (
+                <Link
+                  key={p.id}
+                  to={`/project/${p.id}/${projectSection}`}
+                  aria-current={p.id === projectId ? "true" : undefined}
+                >
+                  <span className="sidebar-mode-icon">
+                    <ProjectIcon project={p} fallback="box" />
+                  </span>
+                  <span>{p.name}</span>
+                  {p.id === projectId && (
+                    <small className="current-workspace">Current</small>
+                  )}
+                </Link>
+              ))}
+              {siblingProjectsLoading && (
+                <span role="status" aria-label="Loading projects">
+                  <Skeleton width="100%" />
+                </span>
+              )}
+            </div>
+          </Popover>
         ) : (
           <Popover
             id={`workspace-menu-${mobile}`}
