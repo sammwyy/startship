@@ -50,6 +50,9 @@ func TestProductionDashboardBrandKit(t *testing.T) {
 		return r.Body.String()
 	}
 	index := get("/")
+	if !strings.Contains(index, `content="https://raw.githubusercontent.com/sammwyy/startship/main/assets/social/og-image.png"`) {
+		t.Error("dashboard does not link to the current Startship social image")
+	}
 	for _, path := range []string{"/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/site.webmanifest"} {
 		if !strings.Contains(index, `href="`+path+`"`) {
 			t.Errorf("dashboard does not link to %s", path)
@@ -63,7 +66,10 @@ func TestProductionDashboardBrandKit(t *testing.T) {
 		}
 		get(path)
 	}
-	for _, path := range []string{"/logo-brand.svg", "/logo-currentcolor.svg", "/mark-currentcolor.svg"} {
+	if get("/logo-brand.svg") != string(BrandLogo) {
+		t.Error("dashboard and protection pages must use the same brand logo")
+	}
+	for _, path := range []string{"/logo-currentcolor.svg", "/mark-currentcolor.svg"} {
 		get(path)
 	}
 }
