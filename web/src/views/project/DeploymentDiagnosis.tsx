@@ -117,10 +117,12 @@ export function DeploymentDiagnosis({ release }: { release: string }) {
                           <del>
                             <code>{settingValue(current)}</code>
                           </del>
-                          <span aria-hidden="true">→</span>
-                          <strong>
-                            <code>{settingValue(proposed)}</code>
-                          </strong>
+                          <span className="diagnosis-change-next">
+                            <span aria-hidden="true">→</span>
+                            <strong>
+                              <code>{settingValue(proposed)}</code>
+                            </strong>
+                          </span>
                         </div>
                       </td>
                     </tr>

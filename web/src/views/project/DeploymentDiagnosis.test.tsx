@@ -73,6 +73,26 @@ it("shows evidence for an inconclusive result without offering a fix", async () 
   ).not.toBeInTheDocument();
 });
 
+it("shows full long values with the arrow grouped with the proposed value", async () => {
+  const current = "node ./scripts/" + "old-release-".repeat(8) + "start.mjs";
+  const proposed = "node ./scripts/" + "new-release-".repeat(8) + "start.mjs";
+  vi.mocked(request).mockResolvedValueOnce({
+    ...report,
+    changes: [{ field: "deploy.command", current, proposed }],
+  });
+  showDiagnosis();
+  fireEvent.click(await screen.findByRole("button", { name: "Preview fix" }));
+  const change = screen.getByRole("cell", {
+    name: `Current: ${current}. Proposed: ${proposed}.`,
+  });
+  expect(within(change).getByText(current).closest("del")).toBeInTheDocument();
+  const next = within(change)
+    .getByText(proposed)
+    .closest("strong")?.parentElement;
+  expect(next).toHaveTextContent(/→/);
+  expect(within(next!).getByText(proposed)).toBeInTheDocument();
+});
+
 it("flags a stale preview and does not offer to apply it again", async () => {
   vi.mocked(request)
     .mockResolvedValueOnce(report)

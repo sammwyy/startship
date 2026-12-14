@@ -142,7 +142,6 @@
 }
 
 .requests-table-wrap .traffic-method {
-  font-size: 10px;
   margin: 0;
 }
 
@@ -158,7 +157,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .requests-drawer {

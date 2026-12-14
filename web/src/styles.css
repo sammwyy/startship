@@ -1755,9 +1755,11 @@
 }
 .diagnosis-preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .diagnosis-preview table {
+  table-layout: fixed;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1775,11 +1777,24 @@
   align-items: baseline;
   gap: 4px 10px;
 }
-.diagnosis-change :is(del, span) {
+.diagnosis-change > del,
+.diagnosis-change-next > span {
   color: var(--muted);
 }
-.diagnosis-change code {
-  font-size: inherit;
+.diagnosis-change-next {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+.diagnosis-change > * {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  .diagnosis-preview :is(th, td) {
+    padding-inline: 6px;
+  }
 }
 .diagnosis-actions {
   justify-content: flex-end;

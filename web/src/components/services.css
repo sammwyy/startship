@@ -99,6 +99,17 @@
   font-weight: 550;
   overflow-wrap: anywhere;
 }
+.service-table-row .service-identity strong,
+.volume-table-row .volume-name strong {
+  font-size: 13px;
+}
+.service-table-row :is(.badge, .small, .attachment-chip, .service-version),
+.service-table-row .service-identity > span > span,
+.service-table-row .copy-value code,
+.volume-table-row
+  :is(.volume-path, .volume-created, .volume-size, .attachment-chip, .small) {
+  font-size: 12px;
+}
 .service-identity > span > span,
 .service-detail-banner > div > span,
 .service-engine-summary > div > span {
