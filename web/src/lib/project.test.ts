@@ -39,6 +39,7 @@ describe("project configuration", () => {
       "source",
       "pipeline",
       "environment",
+      "settings",
     ]);
   });
   it("parses environment values without losing equals signs or whitespace", () => {

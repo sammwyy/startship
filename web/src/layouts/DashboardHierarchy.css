@@ -1,0 +1,126 @@
+.sidebar-layout .content {
+  padding-top: 32px;
+}
+.sidebar-layout .heading {
+  margin-bottom: 28px;
+}
+.sidebar-layout .heading h1 {
+  font-size: 28px;
+  font-weight: 550;
+  letter-spacing: -0.9px;
+}
+.sidebar-layout .heading .eyebrow {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.sidebar-layout .heading p {
+  line-height: 1.65;
+}
+.sidebar-layout .heading-actions {
+  row-gap: 10px;
+}
+.sidebar-group + .sidebar-group {
+  margin-top: 18px;
+}
+.sidebar-group .sidebar-caption {
+  padding: 4px 11px 8px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.sidebar-group a {
+  min-height: 35px;
+  font-size: 12px;
+}
+.sidebar-nav a[aria-current="page"] {
+  background: var(--raised);
+  border-color: transparent;
+  box-shadow: none;
+}
+.sidebar-nav a[aria-current="page"] > .icon {
+  color: var(--text);
+}
+.sidebar .command-trigger {
+  display: flex;
+  width: calc(100% - 12px);
+  margin: 12px 6px 2px;
+  padding: 9px 10px;
+  min-height: 36px;
+  gap: 9px;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  text-align: left;
+  background: transparent;
+}
+.command-trigger > span {
+  flex: 1;
+  font-size: 11px;
+}
+.command-trigger > kbd {
+  font-family: inherit;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--faint);
+}
+.sidebar .command-trigger:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.sidebar .sidebar-context-row {
+  margin-bottom: 0;
+}
+.system-page > .heading {
+  padding-bottom: 26px;
+  margin-bottom: 28px;
+  border-bottom: 1px solid var(--line);
+}
+.system-heading-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.system-heading-icon .icon {
+  width: 21px;
+  height: 21px;
+}
+@media (min-width: 761px) {
+  .sidebar-collapsed .sidebar .command-trigger {
+    width: 36px;
+    margin-inline: auto;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .sidebar-collapsed .command-trigger :is(span, kbd) {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .sidebar-layout .content {
+    padding-top: 22px;
+  }
+  .sidebar-layout .heading h1 {
+    font-size: 25px;
+  }
+  #navigation-drawer .command-trigger {
+    min-height: 44px;
+  }
+  .sidebar-group a {
+    min-height: 42px;
+  }
+  .system-heading-icon {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-nav a,
+  .project-row > .icon {
+    transition: none;
+  }
+}

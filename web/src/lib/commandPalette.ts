@@ -52,19 +52,23 @@ export function contextualCommands(
     commands.push(
       ...projectSections
         .filter(([section]) =>
-          section === "logs"
-            ? can("logs.view", project)
-            : section === "traffic" || section === "requests"
-              ? can("traffic.view", project)
-              : true,
+          section === "settings"
+            ? can("project.settings", project)
+            : section === "logs"
+              ? can("logs.view", project)
+              : section === "traffic" || section === "requests"
+                ? can("traffic.view", project)
+                : true,
         )
         .map(([section, label, icon]) => ({
           ...page(`${base}/${section}`, label, project.name, icon),
           // Keep the named global project result alongside its contextual overview.
           id:
-            section === "overview"
-              ? `project-overview:${project.id}`
-              : `${base}/${section}`,
+            section === "settings"
+              ? `project-settings:${project.id}`
+              : section === "overview"
+                ? `project-overview:${project.id}`
+                : `${base}/${section}`,
           group,
           keywords: "project configuration settings",
         })),
@@ -79,19 +83,6 @@ export function contextualCommands(
       group,
       keywords: "edge redirects rewrites response headers rule tester",
     });
-    if (can("project.settings", project)) {
-      commands.unshift({
-        ...page(
-          `${base}/overview`,
-          "Project settings",
-          project.name,
-          "settings",
-        ),
-        id: `project-settings:${project.id}`,
-        group,
-        keywords: "project configuration general health resources limits",
-      });
-    }
     if (can("project.environment", project)) {
       commands.push({
         ...page(
@@ -222,6 +213,7 @@ export function workspaceCommands(
     );
     for (const [section, label, icon] of projectSections) {
       if (section === "overview") continue;
+      if (section === "settings" && !can("project.settings", project)) continue;
       if (section === "logs" && !can("logs.view", project)) continue;
       if (
         (section === "traffic" || section === "requests") &&
