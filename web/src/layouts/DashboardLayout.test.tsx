@@ -5,7 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { Heading } from "../components/Heading";
 import { UIProvider } from "../providers/UIProvider";
@@ -46,6 +46,44 @@ afterEach(() => {
   HTMLDialogElement.prototype.close = dialogClose;
   HTMLDialogElement.prototype.showModal = dialogShowModal;
   vi.unstubAllGlobals();
+});
+
+it("exposes the routed context to UI outside the shell and removes it on exit", async () => {
+  HTMLDialogElement.prototype.close = vi.fn();
+  const client = new QueryClient();
+  client.setQueryData(queries.workspaces().queryKey, []);
+  render(
+    <QueryClientProvider client={client}>
+      <UIProvider>
+        <MemoryRouter initialEntries={["/workspaces"]}>
+          <Routes>
+            <Route element={<DashboardLayout />}>
+              <Route
+                path="/workspaces"
+                element={<Link to="/system/appearance">Open System</Link>}
+              />
+              <Route
+                path="/system/appearance"
+                element={<Link to="/outside">Leave dashboard</Link>}
+              />
+            </Route>
+            <Route path="/outside" element={<div>Outside</div>} />
+          </Routes>
+        </MemoryRouter>
+      </UIProvider>
+    </QueryClientProvider>,
+  );
+
+  const modal = document.getElementById("modal")!;
+  expect(modal).toBeInTheDocument();
+  expect(modal.closest(".sidebar-layout")).toBeNull();
+  const root = document.documentElement;
+  expect(root).toHaveAttribute("data-dashboard-context", "workspace");
+  const keyboard = userEvent.setup();
+  await keyboard.click(screen.getByRole("link", { name: "Open System" }));
+  expect(root).toHaveAttribute("data-dashboard-context", "system");
+  await keyboard.click(screen.getByRole("link", { name: "Leave dashboard" }));
+  expect(root).not.toHaveAttribute("data-dashboard-context");
 });
 
 it("closes an open mobile navigation drawer when the viewport becomes desktop", async () => {
@@ -183,6 +221,10 @@ it("keeps the dashboard sidebar visible when outlet data suspends", async () => 
   expect(
     screen.getByRole("complementary", { name: "Dashboard sidebar" }),
   ).toBeVisible();
+  expect(container.querySelector(".sidebar-layout")).toHaveAttribute(
+    "data-context",
+    "workspace",
+  );
   const brand = screen.getByRole("link", { name: "Startship" });
   expect(brand).toHaveClass("dashboard-brand");
   const fold = screen.getByRole("button", { name: "Collapse sidebar" });
@@ -267,6 +309,14 @@ it.each([
     );
 
     const nav = screen.getByRole("navigation", { name: "Project navigation" });
+    expect(nav.closest(".sidebar-layout")).toHaveAttribute(
+      "data-context",
+      "project",
+    );
+    expect(document.documentElement).toHaveAttribute(
+      "data-dashboard-context",
+      "project",
+    );
     const overview = within(nav).getByRole("link", { name: "Overview" });
     expect(overview).toHaveAttribute("href", "/project/api/overview");
     if (activeLink)

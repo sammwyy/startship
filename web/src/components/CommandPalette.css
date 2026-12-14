@@ -59,7 +59,8 @@
   flex-shrink: 0;
   gap: 12px;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--dashboard-field-line, var(--line));
+  background: var(--field);
 }
 
 .command-input-row > .icon {

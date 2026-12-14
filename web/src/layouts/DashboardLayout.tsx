@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -74,6 +75,18 @@ export function DashboardLayout() {
   const projectMatch = useMatch("/project/:projectId/*"),
     workspaceMatch = useMatch("/workspace/:workspaceId/*"),
     systemMatch = useMatch("/system/*");
+  const dashboardContext = systemMatch
+    ? "system"
+    : projectMatch
+      ? "project"
+      : "workspace";
+  useLayoutEffect(() => {
+    const { dataset } = document.documentElement;
+    dataset.dashboardContext = dashboardContext;
+    return () => {
+      delete dataset.dashboardContext;
+    };
+  }, [dashboardContext]);
   const {
     data: workspaces = [],
     isPending: workspacesPending,
@@ -602,6 +615,7 @@ export function DashboardLayout() {
     >
       <div
         className={`dashboard sidebar-layout${collapsed ? " sidebar-collapsed" : ""}`}
+        data-context={dashboardContext}
       >
         <div id="desktop-sidebar">{sidebar(false)}</div>
         <dialog
