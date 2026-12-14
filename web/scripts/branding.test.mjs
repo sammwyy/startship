@@ -50,6 +50,7 @@ beforeEach(async () => {
     "assets/favicon/android-chrome-512x512.png",
     "assets/favicon/maskable-512x512.png",
     "assets/favicon/site.webmanifest",
+    "assets/social/og-image.png",
     "assets/tokens.css",
   ];
   manifest = {
@@ -82,6 +83,10 @@ beforeEach(async () => {
     fixtureMark,
   );
   await writeFile(join(source, "assets/tokens.css"), fixtureTokens);
+  await cp(
+    join(kit, "social/avatar.png"),
+    join(source, "assets/social/og-image.png"),
+  );
   logger = { info: vi.fn(), warn: vi.fn() };
 });
 
@@ -100,6 +105,9 @@ it("uses the complete local kit and leaves the bundled files as-is", async () =>
   const { output } = await sync({ STARTSHIP_BRANDING_DIR: source });
   expect(output["mark-currentcolor.svg"].toString()).toBe(fixtureMark);
   expect(output["tokens.css"].toString()).toBe(fixtureTokens);
+  expect(output["og-image.png"]).toEqual(
+    await readFile(join(source, "assets/social/og-image.png")),
+  );
   expect(logger.info).toHaveBeenCalledWith(
     expect.stringContaining("synced 1.2.3"),
   );

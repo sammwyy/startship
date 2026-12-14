@@ -19,6 +19,7 @@ const required = [
   "assets/favicon/android-chrome-512x512.png",
   "assets/favicon/maskable-512x512.png",
   "assets/favicon/site.webmanifest",
+  "assets/social/og-image.png",
   "assets/tokens.css",
 ];
 const tokenNames = ["lime", "ink", "white", "lime-on-light"];

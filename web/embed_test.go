@@ -52,8 +52,11 @@ func TestProductionDashboardBrandKit(t *testing.T) {
 		return r.Body.String()
 	}
 	index := get("/")
-	if !strings.Contains(index, `content="https://raw.githubusercontent.com/sammwyy/startship-branding/main/assets/social/og-image.png"`) {
-		t.Error("dashboard does not link to the current Startship social image")
+	if !strings.Contains(index, `property="og:image" content="/og-image.png"`) {
+		t.Error("dashboard does not link to the local Startship social image")
+	}
+	if !strings.HasPrefix(get("/og-image.png"), "\x89PNG\r\n\x1a\n") {
+		t.Error("dashboard social image is not a PNG")
 	}
 	for _, path := range []string{"/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/site.webmanifest", "/tokens.css"} {
 		if !strings.Contains(index, `href="`+path+`"`) {
