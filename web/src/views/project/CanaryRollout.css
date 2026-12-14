@@ -146,7 +146,43 @@
   margin-inline-end: auto;
 }
 @media (max-width: 420px) {
-  .canary-header {
-    flex-wrap: wrap;
+  .canary-panel {
+    padding-inline: 12px;
+  }
+  .canary-header > button,
+  .canary-actions > button {
+    min-height: 44px;
+  }
+  .canary-comparison {
+    padding-inline: 12px;
+  }
+  .canary-comparison th,
+  .canary-comparison td {
+    padding-inline-start: 8px;
+  }
+  .canary-comparison th {
+    white-space: normal;
+  }
+  .canary-form input[type="range"] {
+    min-height: 32px;
+  }
+  .canary-options {
+    gap: 0 12px;
+  }
+  .canary-options label {
+    min-height: 44px;
+  }
+  .canary-actions {
+    gap: 8px;
+  }
+  .canary-actions:has(.canary-save) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .canary-actions:has(.canary-save) > button {
+    margin: 0;
+    padding-inline: 6px;
+    white-space: normal;
   }
 }
