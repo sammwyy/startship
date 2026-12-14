@@ -565,6 +565,7 @@ func (a *Server) startRelease(app Record, id, image, network string, logger io.W
 	var ip string
 	ip, e = containerIP(container, network)
 	if e != nil {
+		logFailedRuntime(logger, container)
 		return fmt.Errorf("%w: %v", errUnhealthy, e)
 	}
 	if e = probeRelease(app, container, ip, logger); e != nil {
@@ -603,13 +604,20 @@ func probeRelease(app Record, container, ip string, logger io.Writer) (e error) 
 			break
 		}
 		if time.Now().After(deadline) {
-			command("", logger, "docker", "logs", "--tail", "100", container)
+			logFailedRuntime(logger, container)
 			e = fmt.Errorf("health check timed out after %s on port %d: %w", timeout, app.Port, e)
 			return
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
 	return nil
+}
+
+func logFailedRuntime(logger io.Writer, container string) {
+	if logger != nil {
+		fmt.Fprintln(logger, runtimeFailureLogHeader)
+		command("", logger, "docker", "logs", "--tail", "100", container)
+	}
 }
 
 func probeOnce(app Record, ip string) error {

@@ -671,6 +671,10 @@ func (a *Server) api() http.Handler {
 			a.projectEnvironmentsAPI(w, r, x, old, p[4:])
 			return
 		}
+		if kind == "releases" && len(p) == 4 && p[3] == "diagnosis" {
+			a.deploymentDiagnosisAPI(w, r, x, uid, old)
+			return
+		}
 		if kind == "projects" && len(p) >= 4 && p[3] == "strategy" {
 			a.projectStrategyAPI(w, r, x, old, p[4:])
 			return

@@ -1722,6 +1722,63 @@
 .project-deployments {
   align-items: stretch;
 }
+.deployment-detail {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+.deployment-detail > .project-log-panel {
+  grid-row: 2;
+}
+.deployment-diagnosis {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.diagnosis-heading,
+.diagnosis-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.deployment-diagnosis h3,
+.deployment-diagnosis p,
+.diagnosis-evidence pre {
+  margin: 0;
+}
+.diagnosis-evidence pre {
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diagnosis-preview {
+  display: grid;
+  gap: 12px;
+}
+.diagnosis-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.diagnosis-preview caption {
+  text-align: left;
+  font-weight: 600;
+}
+.diagnosis-preview th,
+.diagnosis-preview td {
+  padding: 7px 5px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.diagnosis-actions {
+  justify-content: flex-end;
+}
 .project-deployments .release-history {
   align-self: start;
   padding: 6px;

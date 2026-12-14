@@ -1,0 +1,165 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/sammwyy/startship/internal/pipeline"
+)
+
+const astroFailureLog = `#10 1.240 [build] directory: /app/dist/
+#10 1.731 [build] Complete!
+ERROR: failed to calculate checksum: "/app/build": not found
+Project deployment failed: docker: exit status 1`
+
+const docsFailureLog = `#10 1.240 dist/index.html  4.86 kB
+#10 1.731 build complete
+Runtime logs:
+npm error Missing script: "start"
+Container failed: container has no network IP`
+
+func TestDiagnoseDeployment(t *testing.T) {
+	for _, tc := range []struct {
+		name, template, log, confidence string
+		deploy                          pipeline.Deploy
+		evidence                        []string
+		changes                         []pipelineChange
+	}{
+		{"astro", "sveltekit", astroFailureLog, "high", pipeline.Deploy{Artifact: "build", Command: "node build", Image: "node:22-alpine"},
+			[]string{`#10 1.240 [build] directory: /app/dist/`, `ERROR: failed to calculate checksum: "/app/build": not found`},
+			[]pipelineChange{{"deploy.artifact", "build", "dist"}}},
+		{"docs", "node", docsFailureLog, "high", pipeline.Deploy{Command: "npm start"},
+			[]string{`#10 1.240 dist/index.html  4.86 kB`, `npm error Missing script: "start"`},
+			[]pipelineChange{{"deploy.artifact", "", "dist"}, {"deploy.static", false, true}, {"deploy.command", "npm start", ""}}},
+		{"inconclusive", "node", "Building project\nERROR: dependency registry timed out\nProject deployment failed: exit status 1",
+			"inconclusive", pipeline.Deploy{Command: "npm start"},
+			[]string{"ERROR: dependency registry timed out", "Project deployment failed: exit status 1"}, nil},
+		{"missing script alone", "node", "Runtime logs:\nnpm ERR! Missing script: \"start\"", "inconclusive", pipeline.Deploy{Command: "npm start"},
+			[]string{`npm ERR! Missing script: "start"`}, nil},
+		{"npm error during build", "node", "dist/index.html 4 kB\nnpm ERR! Missing script: \"start\"", "inconclusive",
+			pipeline.Deploy{Command: "npm start"}, []string{`npm ERR! Missing script: "start"`}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &pipeline.Pipeline{Build: pipeline.Build{Image: "node:22-alpine"}, Deploy: tc.deploy}
+			release := Record{Status: "failed", BuildType: tc.template, RootDir: ".", Log: tc.log, Pipeline: p}
+			got := diagnoseDeployment(release, release, release)
+			if got.Confidence != tc.confidence || got.Explanation == "" ||
+				!reflect.DeepEqual(got.Evidence, tc.evidence) || !reflect.DeepEqual(got.Changes, tc.changes) {
+				t.Fatalf("unexpected diagnosis: %+v", got)
+			}
+		})
+	}
+}
+
+func TestCorrectedPipelineRejectsChangedFields(t *testing.T) {
+	saved := pipeline.Pipeline{Build: pipeline.Build{Image: "node:22-alpine"}, Deploy: pipeline.Deploy{Command: "npm start"}}
+	release := Record{BuildType: "node", Log: docsFailureLog, Pipeline: &saved}
+	current := saved
+	current.Test.Commands = []string{"npm test"}
+	project := Record{BuildType: "node", Pipeline: &current}
+	preview := diagnoseDeployment(release, release, project).Changes
+	current.Deploy.Command = "npm run custom"
+	if _, err := correctedPipeline(release, release, project, preview); !errors.Is(err, errFixChanged) {
+		t.Fatalf("changed start command: %v", err)
+	}
+	if current.Deploy.Command != "npm run custom" {
+		t.Fatal("overwrote the custom start command")
+	}
+	current.Deploy.Command = "npm start"
+	tampered := append([]pipelineChange(nil), preview...)
+	tampered[0].Proposed = "other"
+	if _, err := correctedPipeline(release, release, project, tampered); !errors.Is(err, errFixChanged) {
+		t.Fatalf("tampered diff: %v", err)
+	}
+	updated, err := correctedPipeline(release, release, project, preview)
+	expected := current
+	expected.Deploy.Artifact, expected.Deploy.Static, expected.Deploy.Command = "dist", true, ""
+	if err != nil || updated == nil || !reflect.DeepEqual(*updated, expected) {
+		t.Fatalf("unexpected pipeline: %+v (%v)", updated, err)
+	}
+}
+
+func TestDeploymentDiagnosisApply(t *testing.T) {
+	a := testServer(t)
+	uid, err := a.createUser("fix-owner", "password123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := a.store.List("workspaces", uid)[0].ID
+	p := &pipeline.Pipeline{Build: pipeline.Build{Image: "node:22-alpine"}, Deploy: pipeline.Deploy{Command: "npm start"}}
+	project := Record{ID: "project", Kind: "projects", Owner: uid, Parent: ws, Name: "Docs", BuildType: "node", Pipeline: p}
+	release := Record{ID: "release", Kind: "releases", Owner: uid, ProjectID: project.ID, BuildType: "node",
+		Status: "failed", Log: docsFailureLog, Pipeline: p, ContainerReleases: []string{"built"}}
+	built := Record{ID: "built", Kind: "deployments", Owner: uid, ProjectID: project.ID, ReleaseID: release.ID,
+		Status: "failed", BuildType: "node", Pipeline: p}
+	for _, r := range []Record{project, release, built} {
+		if err := a.store.Save(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedProduction(t, a, project.ID)
+	queue := make(chan string, 10)
+	deploymentChannels(a)["project:"+project.ID] = queue
+	h := a.api()
+	login := httptest.NewRecorder()
+	h.ServeHTTP(login, httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"username":"fix-owner","password":"password123"}`)))
+	if login.Code != 200 {
+		t.Fatal(login.Body.String())
+	}
+	request := func(method, body string, status int) []byte {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/releases/release/diagnosis", strings.NewReader(body))
+		r.AddCookie(login.Result().Cookies()[0])
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s: %d %s, want %d", method, w.Code, w.Body.String(), status)
+		}
+		return w.Body.Bytes()
+	}
+	var preview deploymentDiagnosis
+	if err := json.Unmarshal(request("GET", "", 200), &preview); err != nil || !preview.CanApply || len(preview.Changes) != 3 {
+		t.Fatalf("preview: %+v (%v)", preview, err)
+	}
+	body, err := json.Marshal(map[string][]pipelineChange{"changes": preview.Changes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := func(command string) {
+		t.Helper()
+		if err := a.store.Update(project.ID, func(r *Record) {
+			r.Pipeline.Deploy.Command = command
+			r.Pipeline.Test.Commands = []string{"npm test"}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() Record {
+		t.Helper()
+		r, err := a.store.Get(project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	update("npm run custom")
+	request("POST", string(body), 409)
+	if got := read().Pipeline.Deploy; got.Command != "npm run custom" || got.Static || got.Artifact != "" {
+		t.Fatalf("stale correction overwrote custom settings: %+v", got)
+	}
+	update("npm start")
+	request("POST", strings.Replace(string(body), `"proposed":"dist"`, `"proposed":"other"`, 1), 409)
+	request("POST", string(body), 200)
+	got := read()
+	if got.BuildType != "node" || !got.Pipeline.Deploy.Static || got.Pipeline.Deploy.Artifact != "dist" ||
+		got.Pipeline.Deploy.Command != "" || !reflect.DeepEqual(got.Pipeline.Test.Commands, []string{"npm test"}) {
+		t.Fatalf("correction did not preserve the other settings: %+v", got.Pipeline)
+	}
+	if len(queue) != 0 || len(a.store.List("releases", uid)) != 1 || len(a.store.List("deployments", uid)) != 1 {
+		t.Fatal("applying a correction created a deployment")
+	}
+}
