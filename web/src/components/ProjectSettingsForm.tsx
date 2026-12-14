@@ -42,7 +42,7 @@ export function ProjectSettingsForm() {
       />
       <AsyncForm
         key={project.id}
-        className="panel panel-pad project-form"
+        className="panel panel-pad project-form overview-settings-form"
         disabled={!editable}
         onSubmit={async (form) => {
           const lines = (name: string) =>
@@ -85,6 +85,20 @@ export function ProjectSettingsForm() {
             <p className="small">Shared by every container in this project.</p>
           </div>
         </div>
+        <div className="split overview-settings-fields">
+          <Field
+            label="Project name"
+            name="name"
+            defaultValue={project.name}
+            required
+          />
+          <Field
+            label={project.source_archive ? "Archive root" : "Repository root"}
+            name="root_dir"
+            defaultValue={project.root_dir || "."}
+            required
+          />
+        </div>
         {!project.source_archive && (
           <div className="webhook-filters">
             <div>
@@ -97,7 +111,7 @@ export function ProjectSettingsForm() {
                 pattern. Production still deploys only the shared branch.
               </p>
             </div>
-            <div className="split">
+            <div className="split overview-settings-fields">
               <label>
                 Branches
                 <textarea
@@ -116,7 +130,7 @@ export function ProjectSettingsForm() {
                 />
               </label>
             </div>
-            <div className="split">
+            <div className="split overview-settings-fields">
               <label>
                 Include paths
                 <textarea
@@ -138,20 +152,6 @@ export function ProjectSettingsForm() {
             </div>
           </div>
         )}
-        <div className="split">
-          <Field
-            label="Project name"
-            name="name"
-            defaultValue={project.name}
-            required
-          />
-          <Field
-            label={project.source_archive ? "Archive root" : "Repository root"}
-            name="root_dir"
-            defaultValue={project.root_dir || "."}
-            required
-          />
-        </div>
         {!project.source_archive && (
           <>
             <label className="inline-check">
@@ -162,7 +162,7 @@ export function ProjectSettingsForm() {
               />
               Deploy project on source pushes
             </label>
-            <div className="idle-sleep-settings">
+            <div className="overview-preview-settings idle-sleep-settings">
               <label className="inline-check">
                 <input
                   type="checkbox"
@@ -230,7 +230,8 @@ export function ProjectSettingsForm() {
         </p>
         <div className="configuration-actions">
           <span>
-            Idle sleep applies immediately; repository root on next deployment.
+            Idle sleep applies immediately. Root changes take effect on the next
+            deployment.
           </span>
           <button className="primary">Save changes</button>
         </div>
