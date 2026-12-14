@@ -5,9 +5,6 @@
 .certificate-table {
   overflow-x: auto;
 }
-.certificate-table table {
-  width: 100%;
-}
 .certificate-table td {
   vertical-align: top;
 }

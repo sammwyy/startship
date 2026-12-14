@@ -71,11 +71,8 @@
 }
 .service-table-head,
 .volume-table-head {
-  color: var(--muted);
-  font-size: 10px;
   padding-top: 12px;
   padding-bottom: 12px;
-  background: color-mix(in srgb, var(--raised) 35%, var(--panel));
 }
 .service-table-row,
 .volume-table-row {
@@ -101,6 +98,17 @@
   font-size: 12px;
   font-weight: 550;
   overflow-wrap: anywhere;
+}
+.service-table-row .service-identity strong,
+.volume-table-row .volume-name strong {
+  font-size: 13px;
+}
+.service-table-row :is(.badge, .small, .attachment-chip, .service-version),
+.service-table-row .service-identity > span > span,
+.service-table-row .copy-value code,
+.volume-table-row
+  :is(.volume-path, .volume-created, .volume-size, .attachment-chip, .small) {
+  font-size: 12px;
 }
 .service-identity > span > span,
 .service-detail-banner > div > span,

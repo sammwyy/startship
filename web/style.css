@@ -157,10 +157,12 @@ p { color: var(--muted); margin: 6px 0 20px; }
 .activity-empty { padding: 18px 0 0; margin: 0; font-size: 11px; }
 .table-panel { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
-th { font-size: 9px; color: var(--muted); font-weight: 400; background: var(--raised); }
-th, td { padding: 13px 18px; border-bottom: 1px solid var(--line); }
-tr:last-child td { border-bottom: 0; }
-td { font-size: 10px; }
+th, td { padding: 10px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13px; line-height: 1.5; }
+thead th, .service-table-head, .volume-table-head { color: var(--muted); font-size: 13px; font-weight: 600; }
+tbody th { font-weight: 550; }
+tbody tr:last-child > :is(th, td) { border-bottom: 0; }
+table :is(th, td) :is(code, .domain-name, .member-name) { font-size: 13px; }
+table :is(th, td) :is(small, .small, .badge, .role-chip, .chip-add, .traffic-unit) { font-size: 12px; }
 td a:hover { color: var(--accent-ink); }
 td a .icon { width: 11px; height: 11px; margin-left: 3px; }
 tbody tr:hover { background: var(--accent-soft); }
@@ -489,7 +491,7 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
   .theme-toggle span { display: none; }
   .theme-toggle { width: 34px; padding: 8px; }
   .log { padding: 16px; min-height: 250px; }
-  th, td { padding: 12px 14px; }
+  th, td { padding-inline: 12px; }
   dialog { padding: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

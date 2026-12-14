@@ -50,9 +50,9 @@ input.switch:focus-visible { outline: 2px solid var(--accent-ink); outline-offse
 .role-actions .small { color: var(--muted); max-width: 520px; }
 .role-actions button.danger { border-color: var(--line); }
 .role-actions button.danger:hover { background: var(--error-bg); border-color: var(--error); }
-.member-name { display: inline-flex; align-items: center; gap: 9px; font-size: 11px; }
+.member-name { display: inline-flex; align-items: center; gap: 9px; }
 .member-name .avatar { margin: 0; width: 24px; height: 24px; font-size: 10px; }
-.member-name small { color: var(--faint); }
+.member-name small { color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; white-space: normal; }
 .role-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border-radius: 20px; font-size: 10px; color: var(--text); background: color-mix(in srgb, var(--role) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--role) 34%, transparent); }
 .role-chip > .icon { width: 12px; height: 12px; color: var(--role); }
@@ -66,6 +66,7 @@ input.switch:focus-visible { outline: 2px solid var(--accent-ink); outline-offse
 .chip-add .icon { width: 12px; height: 12px; }
 .row-actions { text-align: right; }
 .row-actions button { min-height: 28px; padding: 4px 11px; font-size: 10px; margin-left: 6px; border-color: var(--line); }
+td .row-actions button { font-size: 12px; }
 .row-actions .icon { width: 13px; height: 13px; }
 .override-section, .override-section + section { margin-top: 26px; }
 .override-editor { padding: 18px 20px; }
@@ -93,9 +94,9 @@ input.switch:focus-visible { outline: 2px solid var(--accent-ink); outline-offse
 .locked-note .icon { width: 14px; height: 14px; }
 .workspace-domains { margin-top: 28px; max-width: 860px; }
 .workspace-domains .section-head h2 { margin: 0 0 2px; }
-.domain-name { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; }
+.domain-name { display: inline-flex; align-items: center; gap: 8px; }
 .domain-name .icon { width: 14px; height: 14px; color: var(--muted); }
-.domain-pattern { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; padding: 2px 7px; border-radius: 6px; background: var(--raised); border: 1px solid var(--line); color: var(--text); }
+.domain-pattern { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 7px; border-radius: 6px; background: var(--raised); border: 1px solid var(--line); color: var(--text); }
 .domain-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 14px; margin-top: 14px; }
 .domain-form label { margin: 0; }
 .domain-form .inline-check { padding-bottom: 10px; white-space: nowrap; }

@@ -98,24 +98,54 @@ export function DeploymentDiagnosis({ release }: { release: string }) {
             </p>
           ) : preview?.changes ? (
             <div className="diagnosis-preview">
-              <table>
+              <table role="table">
                 <caption>Project pipeline changes</caption>
                 <thead>
                   <tr>
                     <th scope="col">Setting</th>
-                    <th scope="col">Current</th>
-                    <th scope="col">Proposed</th>
+                    <th scope="col">Change</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {preview.changes.map(({ field, current, proposed }) => (
-                    <tr key={field}>
-                      <th scope="row">{fields[field]}</th>
-                      <td>
-                        <code>{settingValue(current)}</code>
-                      </td>
-                      <td>
-                        <code>{settingValue(proposed)}</code>
+                    <tr key={field} role="row">
+                      <th scope="row" role="rowheader">
+                        {fields[field]}
+                      </th>
+                      <td
+                        role="cell"
+                        aria-label={`Current: ${settingValue(current)}. Proposed: ${settingValue(proposed)}.`}
+                      >
+                        <div className="diagnosis-change">
+                          <span className="diagnosis-change-current">
+                            <span
+                              className="diagnosis-value-label"
+                              aria-hidden="true"
+                            >
+                              Current
+                            </span>
+                            <del>
+                              <code>{settingValue(current)}</code>
+                            </del>
+                          </span>
+                          <span className="diagnosis-change-next">
+                            <span
+                              className="diagnosis-change-arrow"
+                              aria-hidden="true"
+                            >
+                              →
+                            </span>
+                            <span
+                              className="diagnosis-value-label"
+                              aria-hidden="true"
+                            >
+                              Proposed
+                            </span>
+                            <strong>
+                              <code>{settingValue(proposed)}</code>
+                            </strong>
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   ))}
