@@ -814,6 +814,68 @@ a.attachment-chip:hover {
   justify-content: space-between;
   gap: 10px;
 }
+.service-section-head > h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.service-section-head > .row {
+  flex-shrink: 0;
+  gap: 6px;
+}
+.networks-page {
+  display: grid;
+  gap: 20px;
+}
+.sidebar-layout .networks-page > .heading {
+  margin-bottom: 0;
+}
+.network-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.network-identity > div {
+  min-width: 0;
+}
+.network-identity h2 {
+  overflow-wrap: anywhere;
+}
+.network-identity p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.network-symbol {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--raised);
+}
+.network-member-editor {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.network-member-editor .service-picker {
+  flex: 1;
+  min-width: 0;
+}
+.network-member-editor > button {
+  flex-shrink: 0;
+  min-height: 41px;
+}
+@media (max-width: 760px) {
+  .network-member-editor :is(.service-picker-trigger, button) {
+    min-height: 44px;
+  }
+}
 .service-section-head > .small {
   display: flex;
   gap: 5px;

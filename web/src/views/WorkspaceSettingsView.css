@@ -59,10 +59,34 @@
 .workspace-details p {
   margin: 0;
 }
+.workspace-details .form-fields > label {
+  margin: 0;
+  max-width: 460px;
+}
+.workspace-settings-section > .status-settings .form-fields {
+  display: grid;
+  gap: 20px;
+}
+.workspace-settings-section
+  > .status-settings
+  .form-fields
+  > :is(label, fieldset, .status-settings-fields) {
+  margin: 0;
+}
+.workspace-settings-section .status-settings-fields label {
+  min-width: 0;
+  margin-bottom: 0;
+}
+.workspace-settings-section .status-option > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 .workspace-details-actions {
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 @media (max-width: 760px) {
@@ -82,5 +106,21 @@
   .workspace-settings-nav a {
     flex-shrink: 0;
     white-space: nowrap;
+    min-height: 44px;
+  }
+  .workspace-settings-content .panel-pad {
+    padding: 20px;
+  }
+  .workspace-settings-content
+    :is(input:not([type="checkbox"]), select, textarea) {
+    font-size: 16px;
+  }
+  .workspace-settings-content .row {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .workspace-settings-content button {
+    min-height: 44px;
   }
 }
