@@ -19,7 +19,7 @@
 .instance-logo {
   box-sizing: content-box;
   padding: 8px 12px;
-  background: #0d1112;
+  background: var(--startship-ink, #0d1112);
   border-radius: 7px;
 }
 .instance-main {

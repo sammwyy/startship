@@ -10,7 +10,7 @@
   --success: #b7e58a; --success-bg: #b7e58a12; --error: #f2a59c; --error-bg: #f2a59c12;
   --warning: #e7ce8d; --warning-bg: #e7ce8d12; --shadow: 0 24px 80px #0002;
 
-  --accent-green: #bef264; --accent-blue: #91bfff; --accent-violet: #c4a7ff;
+  --accent-green: var(--startship-lime, #bef264); --accent-blue: #91bfff; --accent-violet: #c4a7ff;
   --accent-pink: #ffa9ce; --accent-orange: #ffc084; --accent-cyan: #7de3e8;
   --accent: var(--accent-green); --accent-text: #172005;
   --accent-ink: var(--accent);

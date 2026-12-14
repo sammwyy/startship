@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/social/og-image.png" width="400" alt="Startship">
+  <img src="https://raw.githubusercontent.com/sammwyy/startship-branding/main/assets/social/og-image.png" width="400" alt="Startship">
 </h1>
 
 <p align="center"><strong>Deploy from Git or ZIP. Run it on your own server.</strong></p>
@@ -204,6 +204,8 @@ Visit [docs.startship.sh](https://docs.startship.sh/) for the canonical document
 | Configure WAF rules or the optional network firewall | [Firewall and WAF](https://docs.startship.sh/guides/firewall/) |
 | Integrate with dashboard live updates | [Live API](https://docs.startship.sh/api/live-updates/) |
 | Build and test a change locally | [Development](https://docs.startship.sh/development/local-build/) |
+
+Dashboard builds fetch one snapshot of [Startship Branding](https://github.com/sammwyy/startship-branding) from `main`. The dashboard serves the resulting files locally. If the fetch or validation fails, the build uses the committed kit in `web/public/`; set `STARTSHIP_BRANDING_OFFLINE=1` to use that kit without fetching, or `STARTSHIP_BRANDING_DIR` to build with a local checkout of the branding repo. The kit in `assets/` is a reference snapshot, not a build input.
 
 ## License
 
