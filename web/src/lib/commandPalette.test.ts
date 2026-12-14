@@ -74,7 +74,7 @@ it("keeps the project and its workspace configuration together without leaking o
     commands.find(({ label }) => label === "Project settings"),
   ).toMatchObject({
     group: "Project · Café Web",
-    action: { kind: "navigate", to: "/project/web/overview" },
+    action: { kind: "navigate", to: "/project/web/settings" },
   });
   expect(
     commands.find(({ label }) => label === "Workspace settings"),

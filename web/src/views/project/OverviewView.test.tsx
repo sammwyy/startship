@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { OverviewView } from "./OverviewView";
+import { ProjectSettingsView } from "./ProjectSettingsView";
 import type { Container, DomainRoute, Preview } from "../../services/types";
 
 const state = vi.hoisted(() => ({
@@ -76,13 +77,22 @@ describe("project overview", () => {
         <OverviewView />
       </MemoryRouter>,
     );
-  it("puts configuration, project information and recent deployments on the landing page", () => {
+  const showSettings = () =>
+    render(
+      <MemoryRouter>
+        <ProjectSettingsView />
+      </MemoryRouter>,
+    );
+  it("prioritizes deployment health and links to dedicated settings", () => {
     show();
     expect(screen.getByRole("heading", { name: "Storefront" })).toBeTruthy();
-    expect(screen.getByLabelText("Project name")).toHaveProperty(
-      "value",
-      "Storefront",
-    );
+    expect(screen.queryByLabelText("Project name")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Your app is running." }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Project settings" }),
+    ).toHaveAttribute("href", "/project/p1/settings");
     expect(
       screen.getByRole("heading", { name: "Project information" }),
     ).toBeTruthy();
@@ -91,8 +101,8 @@ describe("project overview", () => {
     ).toBe("/project/p1/deployments?release=release-1");
     expect(screen.getByText("production")).toBeTruthy();
   });
-  it("saves general settings from the overview and refreshes project data", async () => {
-    show();
+  it("saves general settings from the settings page and refreshes project data", async () => {
+    showSettings();
     fireEvent.change(screen.getByLabelText("Project name"), {
       target: { value: "New storefront" },
     });
@@ -117,7 +127,7 @@ describe("project overview", () => {
     state.containers = [
       { id: "web", project_id: "p1", name: "Web", port: 8080 },
     ];
-    show();
+    showSettings();
     fireEvent.click(screen.getByRole("button", { name: "Icon type" }));
     fireEvent.click(screen.getByRole("option", { name: "HTTP favicon" }));
     fireEvent.click(screen.getByRole("button", { name: "Favicon source" }));
@@ -131,16 +141,15 @@ describe("project overview", () => {
       ),
     );
   });
-  it("keeps the overview readable without configuration write permission", () => {
+  it("keeps settings readable without configuration write permission", () => {
     state.editable = false;
-    show();
+    showSettings();
     expect(
       screen.getByLabelText("Project name").closest("fieldset")?.disabled,
     ).toBe(true);
-    expect(screen.getByRole("link", { name: /abcdef1/ })).toBeTruthy();
   });
   it("saves changed webhook filters and allows clearing default skip markers", async () => {
-    show();
+    showSettings();
     fireEvent.change(screen.getByLabelText("Branches"), {
       target: { value: " main \n feature/**\n" },
     });
@@ -167,7 +176,7 @@ describe("project overview", () => {
     );
   });
   it("saves branch previews using the settings checkbox", async () => {
-    show();
+    showSettings();
     fireEvent.click(screen.getByRole("checkbox", { name: "Branch previews" }));
     fireEvent.change(screen.getByLabelText("Preview namespace"), {
       target: { value: "preview.example.com" },
@@ -234,7 +243,7 @@ describe("project overview", () => {
     expect(state.refresh).not.toHaveBeenCalled();
   });
   it("saves enabled idle sleep in minutes, defaulting to 15", async () => {
-    show();
+    showSettings();
     expect(
       screen.queryByRole("spinbutton", { name: "Idle minutes" }),
     ).toBeNull();
@@ -261,11 +270,10 @@ describe("project overview", () => {
   });
   it("saves zero when idle sleep is disabled", async () => {
     state.project.sleep_after = 30;
-    show();
+    showSettings();
     expect(
       screen.getByRole("spinbutton", { name: "Idle minutes" }),
     ).toHaveProperty("value", "30");
-    expect(screen.getByText("After 30 min")).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: "Sleep when idle" }));
     expect(
       screen.queryByRole("spinbutton", { name: "Idle minutes" }),
@@ -281,7 +289,7 @@ describe("project overview", () => {
   });
   it("shows save errors without claiming settings were applied", async () => {
     state.request.mockRejectedValueOnce(new Error("Could not save"));
-    show();
+    showSettings();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Could not save",
@@ -302,7 +310,7 @@ describe("project overview", () => {
         },
       },
     ];
-    const view = show();
+    const view = showSettings();
     expect(
       screen.getByRole("checkbox", { name: "Sleep when idle" }),
     ).toBeDisabled();
@@ -319,7 +327,7 @@ describe("project overview", () => {
     });
     view.rerender(
       <MemoryRouter>
-        <OverviewView />
+        <ProjectSettingsView />
       </MemoryRouter>,
     );
     expect(

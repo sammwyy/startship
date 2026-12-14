@@ -1,10 +1,15 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useQueryClient, useSuspenseQueries } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  useSuspenseQueries,
+} from "@tanstack/react-query";
 import { useDashboard } from "../layouts/DashboardLayout";
 import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { queries } from "../services/queries";
+import type { Container, Project, Release } from "../services/types";
 import { sortReleases } from "../lib/project";
 import { ProjectOnboarding } from "../components/ProjectOnboarding";
 import { Heading } from "../components/Heading";
@@ -13,10 +18,162 @@ import { ScopedActivityTabs } from "../components/ScopedActivityTabs";
 import { Badge, Empty } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { ProjectIcon } from "../components/ProjectIcon";
+import { WorkspaceAvatar } from "../components/WorkspaceAvatar";
+import { healthLabels, projectHealth } from "../lib/projectHealth";
+import "./WorkspaceOverview.css";
 import {
   useLiveProjects,
   useLiveSubscription,
 } from "../providers/LiveProvider";
+
+function deploymentTime(release: Release) {
+  return new Date(release.created).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function projectSource(project: Project) {
+  if (project.source_archive) return project.source_archive;
+  if (project.github?.repository) return project.github.repository;
+  if (project.git_url) {
+    try {
+      return new URL(project.git_url).pathname
+        .replace(/^\//, "")
+        .replace(/\.git$/, "");
+    } catch {
+      return "Git repository";
+    }
+  }
+  return "No source connected";
+}
+
+function WorkspaceProject({
+  project,
+  containers,
+  latest,
+  health,
+}: {
+  project: Project;
+  containers: Container[];
+  latest?: Release;
+  health: keyof typeof healthLabels;
+}) {
+  const { data: routes, isError } = useQuery(queries.routes(project.id));
+  const hosts = [...new Set(routes?.map((route) => route.host))];
+  const running = containers.filter(
+    (container) => container.status === "running",
+  ).length;
+  const base = `/project/${project.id}`;
+  const source = projectSource(project);
+  return (
+    <article className="workspace-project">
+      <div className="workspace-project-heading">
+        <Link className="workspace-project-identity" to={base}>
+          <ProjectIcon
+            project={project}
+            className="workspace-project-avatar"
+            fallback={project.source_archive ? "archive" : "code"}
+          />
+          <span>
+            <h3>{project.name}</h3>
+            <span className="workspace-project-domain" title={hosts.join(", ")}>
+              <Icon name="globe" />
+              <span>
+                {hosts[0] ||
+                  (isError
+                    ? "Domains unavailable"
+                    : routes
+                      ? "No domain connected"
+                      : "Loading domains…")}
+              </span>
+              {hosts.length > 1 && <small>+{hosts.length - 1}</small>}
+            </span>
+          </span>
+        </Link>
+        <Link className={`project-health health-${health}`} to={base}>
+          {healthLabels[health]}
+          <Icon name="next" />
+        </Link>
+      </div>
+      <div className="workspace-project-details">
+        <Link to={`${base}/source`} className="workspace-project-source">
+          <span className="workspace-detail-label">Source</span>
+          <strong title={source}>
+            <Icon name={project.source_archive ? "archive" : "code"} />
+            <span>{source}</span>
+          </strong>
+          <small>
+            <Icon name={project.source_archive ? "folder" : "branch"} />
+            {project.source_archive
+              ? project.root_dir || "."
+              : project.branch || "No branch selected"}
+          </small>
+        </Link>
+        <Link
+          to={
+            latest
+              ? `${base}/deployments?release=${encodeURIComponent(latest.id)}`
+              : `${base}/deployments`
+          }
+        >
+          <span className="workspace-detail-label">Latest deployment</span>
+          <strong>
+            <Icon name="rocket" />
+            {latest
+              ? latest.commit?.slice(0, 7) || latest.id.slice(0, 7)
+              : "Not deployed yet"}
+          </strong>
+          <small>
+            {latest ? (
+              <>
+                <Badge
+                  status={
+                    project.sleeping && latest.id === project.active_deployment
+                      ? "sleeping"
+                      : latest.status
+                  }
+                />
+                <time dateTime={latest.created}>{deploymentTime(latest)}</time>
+              </>
+            ) : (
+              "Your first release will appear here"
+            )}
+          </small>
+        </Link>
+        <Link to={`${base}/containers`}>
+          <span className="workspace-detail-label">Runtime</span>
+          <strong>
+            <Icon name="container" />
+            {project.sleeping
+              ? "Stopped while idle"
+              : containers.length
+                ? `${running} / ${containers.length} running`
+                : health === "running"
+                  ? "Static site"
+                  : "No runtime yet"}
+          </strong>
+          <small>
+            {containers.length
+              ? `${containers.length} container${containers.length === 1 ? "" : "s"}${
+                  containers.some((container) => container.port)
+                    ? ` · ${containers
+                        .filter((container) => container.port)
+                        .map((container) => `:${container.port}`)
+                        .join(", ")}`
+                    : ""
+                }`
+              : health === "running"
+                ? "Served without a container"
+                : "Created on deployment"}
+          </small>
+        </Link>
+      </div>
+    </article>
+  );
+}
 
 export function WorkspaceView() {
   const id = useParams().workspaceId!,
@@ -30,6 +187,7 @@ export function WorkspaceView() {
       queries: [queries.projects(id), queries.containers(), queries.releases()],
     });
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
   const [creating, setCreating] = useState(false);
   useLiveSubscription({ topic: "workspace", workspace_id: id });
   useLiveProjects(projects.map((project) => project.id));
@@ -39,11 +197,42 @@ export function WorkspaceView() {
   const releases = sortReleases(
     allReleases.filter((r) => projects.some((p) => p.id === r.project_id)),
   );
-  const visible = projects.filter((p) =>
-    p.name.toLowerCase().includes(search.trim().toLowerCase()),
+  const activityReleases = releases.map((release) => {
+    const project = projects.find((p) => p.id === release.project_id);
+    return {
+      ...release,
+      status:
+        project?.sleeping && release.id === project.active_deployment
+          ? "sleeping"
+          : release.status,
+    };
+  });
+  const health = new Map(
+    projects.map((project) => [
+      project.id,
+      projectHealth(
+        project,
+        containers.filter(
+          (container) =>
+            container.project_id === project.id &&
+            !!container.active_deployment,
+        ),
+        releases.find(
+          (release) => release.project_id === project.id && !release.preview_id,
+        ),
+      ),
+    ]),
+  );
+  const attention = projects.filter(
+    (project) => health.get(project.id) === "attention",
+  ).length;
+  const visible = projects.filter(
+    (p) =>
+      p.name.toLowerCase().includes(search.trim().toLowerCase()) &&
+      (filter === "all" || health.get(p.id) === filter),
   );
   return (
-    <>
+    <div className="workspace-home">
       {creating && (
         <ProjectOnboarding
           workspaceId={id}
@@ -71,7 +260,13 @@ export function WorkspaceView() {
       <Heading
         title="Projects"
         kicker={workspace?.name || "Workspace"}
-        subtitle="Your projects, deployments, and everything running."
+        avatar={
+          <WorkspaceAvatar
+            workspace={workspace}
+            className="workspace-heading-avatar"
+            ariaHidden
+          />
+        }
         actions={
           <>
             {(can("workspace.manage", workspace) ||
@@ -92,10 +287,9 @@ export function WorkspaceView() {
         scope="workspace"
         resource={workspace?.id === id ? workspace : undefined}
       />
-      <div className="stats">
+      <dl className="workspace-status">
         {[
-          ["Total projects", projects.length, "grid"],
-          ["Containers", containers.length, "container"],
+          ["Projects", projects.length, "projects"],
           [
             "Running containers",
             containers.filter(
@@ -103,21 +297,21 @@ export function WorkspaceView() {
                 c.status === "running" &&
                 !projects.find((p) => p.id === c.project_id)?.sleeping,
             ).length,
-            "activity",
+            "running",
           ],
-        ].map(([label, count, icon]) => (
-          <div
-            className={`stat ${icon === "activity" ? "stat-positive" : ""}`}
-            key={label}
-          >
-            <div>
-              <span>{label}</span>
-              <strong>{count}</strong>
-            </div>
-            <Icon name={String(icon)} />
+          ["Needs attention", attention, "attention"],
+          [
+            "Sleeping",
+            projects.filter((project) => project.sleeping).length,
+            "sleeping",
+          ],
+        ].map(([label, count, state]) => (
+          <div className={`workspace-stat workspace-stat-${state}`} key={label}>
+            <dt>{label}</dt>
+            <dd>{count}</dd>
           </div>
         ))}
-      </div>
+      </dl>
       <div className="workspace-layout">
         <section className="panel project-directory" aria-label="Projects">
           <div className="project-search">
@@ -135,48 +329,61 @@ export function WorkspaceView() {
               />
             </label>
           </div>
+          <div className="project-filters" aria-label="Filter projects">
+            {[
+              ["all", "All projects", projects.length],
+              ["attention", "Needs attention", attention],
+              [
+                "sleeping",
+                "Sleeping",
+                projects.filter((project) => project.sleeping).length,
+              ],
+            ].map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={() => setFilter(String(value))}
+              >
+                {label}
+                <span>{count}</span>
+              </button>
+            ))}
+          </div>
           {projects.length ? (
             <div>
               {visible.map((p) => {
                 const owned = containers.filter(
                     (c) => c.project_id === p.id && c.active_deployment,
                   ),
-                  latest = releases.find((r) => r.project_id === p.id);
+                  latest = releases.find(
+                    (r) => r.project_id === p.id && !r.preview_id,
+                  );
                 return (
-                  <Link
-                    className="project-row"
+                  <WorkspaceProject
                     key={p.id}
-                    to={`/project/${p.id}`}
-                  >
-                    <ProjectIcon
-                      project={p}
-                      className="card-icon"
-                      fallback={p.source_archive ? "archive" : "code"}
-                    />
-                    <span className="project-row-copy">
-                      <h3>{p.name}</h3>
-                      <span>
-                        {owned.length} container{owned.length === 1 ? "" : "s"}{" "}
-                        ·{" "}
-                        {p.source_archive ||
-                          (p.git_url ? p.branch || "main" : "Connect a source")}
-                      </span>
-                    </span>
-                    <Badge
-                      status={
-                        latest?.status ||
-                        (owned.some((c) => c.status === "running")
-                          ? "running"
-                          : "")
-                      }
-                    />
-                    <Icon name="next" />
-                  </Link>
+                    project={p}
+                    containers={owned}
+                    latest={latest}
+                    health={health.get(p.id)!}
+                  />
                 );
               })}
               {!visible.length && (
                 <p className="panel-pad small muted">
-                  No projects match your search.
+                  {search
+                    ? "No projects match your search."
+                    : "No projects in this view."}
+                  <button
+                    type="button"
+                    className="subtle-link project-clear-filter"
+                    onClick={() => {
+                      setSearch("");
+                      setFilter("all");
+                    }}
+                  >
+                    Clear filters
+                  </button>
                 </p>
               )}
             </div>
@@ -186,55 +393,80 @@ export function WorkspaceView() {
             </Empty>
           )}
         </section>
-        <aside className="panel activity-panel">
-          <div className="section-head">
-            <h2>Deployment activity</h2>
-            <Icon name="activity" />
-          </div>
-          <div className="activity-total">
-            <strong>{releases.length}</strong>
-            <span>project releases</span>
-          </div>
-          {releases.length ? (
-            <div
-              className="release-pulse"
-              aria-label="Recent deployment statuses"
-            >
-              {releases
-                .slice(0, 32)
-                .reverse()
-                .map((r) => (
-                  <span key={r.id} className={r.status} title={r.status} />
+        <aside className="workspace-rail">
+          <section
+            className="workspace-resources"
+            aria-label="Workspace resources"
+          >
+            <div className="section-head">
+              <h2>Infrastructure</h2>
+            </div>
+            {[
+              ["services", "database", "Services", "Databases & caches"],
+              ["apps", "app", "Apps", "Ready-to-run software"],
+              ["domains", "globe", "Domains", "Routes & hostnames"],
+            ].map(([path, icon, label, description]) => (
+              <Link key={path} to={`/workspace/${id}/${path}`}>
+                <span className="resource-link-icon">
+                  <Icon name={icon} />
+                </span>
+                <span>
+                  <strong>{label}</strong>
+                  <small>{description}</small>
+                </span>
+                <Icon name="next" />
+              </Link>
+            ))}
+          </section>
+          <section className="activity-panel workspace-activity">
+            <div className="section-head">
+              <h2>Recent deployments</h2>
+              <Icon name="activity" />
+            </div>
+            {!releases.length && (
+              <p className="activity-empty">
+                Your first release starts with a deploy.
+              </p>
+            )}
+            {!!releases.length && (
+              <div className="release-list">
+                {activityReleases.slice(0, 5).map((r) => (
+                  <Link
+                    key={r.id}
+                    className="release-item"
+                    to={`/project/${r.project_id}/deployments?release=${encodeURIComponent(r.id)}`}
+                  >
+                    <ProjectIcon
+                      project={projects.find((p) => p.id === r.project_id)!}
+                      className="workspace-release-avatar"
+                      fallback="code"
+                    />
+                    <div className="workspace-release-copy">
+                      <strong>
+                        {projects.find((p) => p.id === r.project_id)?.name ||
+                          "Project"}
+                      </strong>
+                      <small>
+                        {r.commit?.slice(0, 7) || r.id.slice(0, 7)} ·{" "}
+                        <time dateTime={r.created}>{deploymentTime(r)}</time>
+                      </small>
+                    </div>
+                    <Badge status={r.status} />
+                  </Link>
                 ))}
-            </div>
-          ) : (
-            <p className="activity-empty">
-              Your first release starts with a deploy.
-            </p>
-          )}
-          {!!releases.length && (
-            <div className="release-list">
-              <h2>Recent releases</h2>
-              {releases.slice(0, 4).map((r) => (
-                <Link
-                  key={r.id}
-                  className="release-item"
-                  to={`/project/${r.project_id}/deployments?release=${encodeURIComponent(r.id)}`}
-                >
-                  <div>
-                    <strong>
-                      {projects.find((p) => p.id === r.project_id)?.name ||
-                        "Project"}
-                    </strong>
-                    <small>{r.commit?.slice(0, 7) || r.id.slice(0, 7)}</small>
-                  </div>
-                  <Badge status={r.status} />
-                </Link>
-              ))}
-            </div>
-          )}
+              </div>
+            )}
+          </section>
+          <Link className="workspace-map-link" to={`/workspace/${id}/map`}>
+            <Icon name="map" />
+            <span>
+              <strong>Workspace map</strong>
+              <small>Explore resources and connections</small>
+            </span>
+            <Icon name="next" />
+          </Link>
         </aside>
       </div>
-    </>
+    </div>
   );
 }

@@ -1,5 +1,4 @@
 import {
-  Fragment,
   Suspense,
   createContext,
   useContext,
@@ -51,6 +50,7 @@ const projectCaptions: Partial<Record<string, string>> = {
   connections: "Resources",
   traffic: "Observability",
   domains: "Configuration",
+  settings: "Manage",
 };
 
 interface DashboardContext {
@@ -324,10 +324,10 @@ export function DashboardLayout() {
   const customizableNav = (mobile: boolean) => (
     <>
       {favorites.length > 0 && (
-        <>
+        <section className="sidebar-group" aria-label="Favorites">
           <div className="sidebar-caption">Favorites</div>
           {favorites.map((item) => sidebarLink(item, mobile))}
-        </>
+        </section>
       )}
       {groups.map(({ caption, items }) => {
         const visible = items.filter(
@@ -335,10 +335,14 @@ export function DashboardLayout() {
         );
         return (
           visible.length > 0 && (
-            <Fragment key={caption}>
+            <section
+              key={caption}
+              className="sidebar-group"
+              aria-label={caption}
+            >
               <div className="sidebar-caption">{caption}</div>
               {visible.map((item) => sidebarLink(item, mobile))}
-            </Fragment>
+            </section>
           )
         );
       })}
@@ -520,18 +524,20 @@ export function DashboardLayout() {
             </Link>
           </Popover>
         )}
-        <button
-          type="button"
-          className="icon-button command-trigger"
-          aria-label="Open command palette"
-          aria-haspopup="dialog"
-          aria-keyshortcuts={commandKeyShortcuts}
-          title={`Open command palette (${commandShortcut})`}
-          onClick={() => setPaletteOpen(true)}
-        >
-          <Icon name="search" />
-        </button>
       </div>
+      <button
+        type="button"
+        className="command-trigger"
+        aria-label="Open command palette"
+        aria-haspopup="dialog"
+        aria-keyshortcuts={commandKeyShortcuts}
+        title={`Open command palette (${commandShortcut})`}
+        onClick={() => setPaletteOpen(true)}
+      >
+        <Icon name="search" />
+        <span>Find anything</span>
+        <kbd>{commandShortcut}</kbd>
+      </button>
       <div className="sidebar-body">
         <nav
           className="sidebar-nav"
@@ -547,12 +553,16 @@ export function DashboardLayout() {
             <>
               {navLink(url, "Back to workspace", "back", true)}
               {systemGroups.map(({ label, sections }) => (
-                <Fragment key={label}>
+                <section
+                  key={label}
+                  className="sidebar-group"
+                  aria-label={label}
+                >
                   <div className="sidebar-caption">{label}</div>
                   {sections.map(({ path, label, icon }) =>
                     navLink(`/system/${path}`, label, icon),
                   )}
-                </Fragment>
+                </section>
               ))}
             </>
           ) : projectId ? (
@@ -686,7 +696,7 @@ export function DashboardLayout() {
         <div className="dashboard-body">
           <main className={projectId ? "main project-main" : "main"}>
             <div
-              className={`content${/\/(source|environment|pipeline)$/.test(location.pathname) || systemMatch || /^\/workspace\/[^/]+\/settings$/.test(location.pathname) ? " content-compact" : ""}`}
+              className={`content${/\/(source|environment|pipeline|settings)$/.test(location.pathname) || systemMatch ? " content-compact" : ""}`}
             >
               <Suspense
                 fallback={

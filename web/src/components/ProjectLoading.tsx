@@ -15,30 +15,12 @@ function OverviewPanels() {
   return (
     <div role="status" aria-label="Loading project overview">
       <div className="project-overview" aria-hidden="true">
-        <div className="overview-configuration">
-          <div className="panel panel-pad project-skeleton-form">
-            <Skeleton width="9rem" />
-            <Skeleton width="min(16rem, 100%)" />
-            <div className="split">
-              {[0, 1].map((field) => (
-                <div key={field} className="project-skeleton-field">
-                  <Skeleton width="5rem" />
-                  <Skeleton height="2.5rem" />
-                </div>
-              ))}
-            </div>
-            {[0, 1, 2].map((option) => (
-              <div key={option} className="project-skeleton-option">
-                <Skeleton width="0.875rem" height="0.875rem" />
-                <Skeleton width="8rem" />
-              </div>
-            ))}
-            <Skeleton width="90%" />
-            <Skeleton width="70%" />
-            <div className="configuration-actions">
-              <Skeleton width="45%" />
-              <Skeleton width="6rem" height="2.25rem" />
-            </div>
+        <div className="overview-primary">
+          <div className="panel panel-pad project-skeleton-field">
+            <Skeleton width="8rem" />
+            <Skeleton width="min(24rem, 90%)" height="2rem" />
+            <Skeleton width="min(20rem, 90%)" />
+            <Skeleton width="9rem" height="2.25rem" />
           </div>
         </div>
         <div className="overview-aside">

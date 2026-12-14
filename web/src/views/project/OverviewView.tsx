@@ -4,7 +4,6 @@ import { ProjectHeading } from "../../components/ProjectHeading";
 import { BlueprintButton } from "../../components/BlueprintDialog";
 import { ResourceTransfer } from "../../components/ResourceTransfer";
 import { ScopedActivityTabs } from "../../components/ScopedActivityTabs";
-import { ProjectSettingsForm } from "../../components/ProjectSettingsForm";
 import { Popover } from "../../components/Popover";
 import { Badge } from "../../components/ui";
 import { Icon } from "../../components/Icon";
@@ -12,6 +11,8 @@ import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
 import { request } from "../../services/api";
 import type { DomainRoute } from "../../services/types";
+import { busyRelease } from "../../lib/project";
+import "./ProjectOverview.css";
 
 function connectedDomainLinks(routes: DomainRoute[]) {
   const byHost = new Map<
@@ -111,10 +112,25 @@ function OpenAppAction({
 }
 
 export function OverviewView() {
-  const { project, releases, containers, routes, previews } = useProject();
+  const { project, releases, containers, routes, previews, environment } =
+    useProject();
   const { can } = useSession(),
     ui = useUI();
   const liveReleases = releases.filter((release) => !release.preview_id);
+  const latest = liveReleases[0];
+  const activeId =
+    environment && !environment.production
+      ? containers.find((container) => container.active_deployment)
+          ?.active_deployment
+      : project.active_deployment;
+  const active = liveReleases.find((release) => release.id === activeId);
+  const deploying = busyRelease(latest);
+  const failed = latest && ["failed", "unhealthy"].includes(latest.status);
+  const sleeping = project.sleeping && (!environment || environment.production);
+  const running =
+    !sleeping &&
+    (active?.status === "running" ||
+      containers.some((container) => container.status === "running"));
   const base = `/project/${project.id}`;
   return (
     <>
@@ -142,11 +158,113 @@ export function OverviewView() {
         }
       />
       <ScopedActivityTabs scope="project" resource={project} />
-      <div className="project-overview">
-        <div className="overview-configuration">
-          <ProjectSettingsForm />
+      <section
+        className={`deployment-spotlight${failed ? " deployment-spotlight-attention" : ""}`}
+        aria-label="Deployment overview"
+      >
+        <div className="deployment-spotlight-copy">
+          <span className="workspace-summary-label">
+            {deploying ? "Deployment in progress" : "Current deployment"}
+          </span>
+          <h2>
+            {deploying
+              ? "A new release is on its way."
+              : sleeping
+                ? "Your project is sleeping."
+                : running
+                  ? "Your app is running."
+                  : failed
+                    ? "Let's get this release running."
+                    : "Ready when you are."}
+          </h2>
+          <p>
+            {deploying
+              ? "Follow the build and release progress in Deployments."
+              : sleeping
+                ? "This project will wake when it receives a request."
+                : running
+                  ? "Manage your live release and everything behind it."
+                  : failed
+                    ? "Review the deployment output to find what needs fixing."
+                    : "Connect your source, review the pipeline, and ship your first release."}
+          </p>
+          <Link className="button" to={`${base}/deployments`}>
+            Open deployments <Icon name="next" />
+          </Link>
         </div>
-        <aside className="overview-aside" aria-label="Project at a glance">
+        <dl className="deployment-facts">
+          <div>
+            <dt>Active release</dt>
+            <dd>
+              {active ? (
+                <code>
+                  {active.commit?.slice(0, 7) || active.id.slice(0, 7)}
+                </code>
+              ) : (
+                "None yet"
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Runtime</dt>
+            <dd>
+              {sleeping
+                ? "Stopped while idle"
+                : `${containers.filter((container) => container.status === "running").length} running`}
+            </dd>
+          </div>
+          <div>
+            <dt>Deploy on push</dt>
+            <dd>
+              {(environment?.auto_deploy ?? project.auto_deploy)
+                ? "Enabled"
+                : "Disabled"}
+            </dd>
+          </div>
+        </dl>
+      </section>
+      {failed && (
+        <div className="overview-deployment-alert">
+          <Icon name="activity" />
+          <span>
+            The latest deployment needs attention.
+            {running ? " Your active release is still running." : ""}
+          </span>
+          <Link
+            to={`${base}/deployments?release=${encodeURIComponent(latest.id)}`}
+          >
+            Review deployment <Icon name="next" />
+          </Link>
+        </div>
+      )}
+      <nav className="project-destinations" aria-label="Project shortcuts">
+        {[
+          [
+            "containers",
+            "container",
+            "Runtime",
+            `${containers.length} container${containers.length === 1 ? "" : "s"}`,
+          ],
+          [
+            "domains",
+            "globe",
+            "Domains",
+            `${routes.length} connected route${routes.length === 1 ? "" : "s"}`,
+          ],
+          ["pipeline", "pipeline", "Pipeline", "Build & deploy stages"],
+        ].map(([path, icon, label, description]) => (
+          <Link key={path} to={`${base}/${path}`}>
+            <Icon name={icon} />
+            <span>
+              <strong>{label}</strong>
+              <small>{description}</small>
+            </span>
+            <Icon name="next" />
+          </Link>
+        ))}
+      </nav>
+      <div className="project-overview project-operational-overview">
+        <div className="overview-primary">
           <section className="panel overview-panel">
             <div className="section-head">
               <h2>Recent deployments</h2>
@@ -278,9 +396,18 @@ export function OverviewView() {
               )}
             </section>
           )}
-          <section className="panel overview-panel">
+        </div>
+        <aside className="overview-aside" aria-label="Project at a glance">
+          <section className="overview-information">
             <div className="section-head">
               <h2>Project information</h2>
+              <Link
+                to={`${base}/settings`}
+                className="subtle-link"
+                aria-label="Project settings"
+              >
+                <Icon name="settings" />
+              </Link>
             </div>
             <dl className="overview-details">
               <div>
@@ -318,10 +445,6 @@ export function OverviewView() {
                     {routes.length} connected <Icon name="next" />
                   </Link>
                 </dd>
-              </div>
-              <div>
-                <dt>Deploy on push</dt>
-                <dd>{project.auto_deploy ? "Enabled" : "Disabled"}</dd>
               </div>
               <div>
                 <dt>Sleep when idle</dt>

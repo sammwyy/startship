@@ -375,6 +375,14 @@ export const router = createHashRouter([
                 }),
               },
               {
+                path: "settings",
+                lazy: async () => ({
+                  Component: (
+                    await import("./views/project/ProjectSettingsView")
+                  ).ProjectSettingsView,
+                }),
+              },
+              {
                 path: "deployments",
                 lazy: async () => ({
                   Component: (await import("./views/project/DeploymentsView"))

@@ -12,9 +12,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkspaceView } from "./WorkspaceView";
 import { ProjectOnboarding } from "../components/ProjectOnboarding";
 import { SourceFields } from "../components/SourceFields";
+import type { DomainRoute, Release } from "../services/types";
 
 const state = vi.hoisted(() => ({
   sleeping: false,
+  releases: [] as Release[],
+  routes: {} as Record<string, DomainRoute[]>,
   dialog: vi.fn(),
   request: vi.fn(),
 }));
@@ -24,6 +27,8 @@ beforeEach(() => {
     this.open = true;
   };
   state.sleeping = false;
+  state.releases = [];
+  state.routes = {};
   state.dialog.mockReset();
   state.request.mockReset();
 });
@@ -33,33 +38,47 @@ afterEach(() => {
   HTMLDialogElement.prototype.showModal = showModal;
 });
 
-vi.mock("@tanstack/react-query", async (original) => ({
-  ...(await original<typeof import("@tanstack/react-query")>()),
-  useSuspenseQueries: () => [
-    {
-      data: [
-        {
-          id: "one",
-          name: "Storefront",
-          workspace_id: "w1",
-          sleeping: state.sleeping,
-        },
-        { id: "two", name: "Documentation", workspace_id: "w1" },
-      ],
+vi.mock("@tanstack/react-query", async (original) => {
+  const actual = await original<typeof import("@tanstack/react-query")>();
+  return {
+    ...actual,
+    useQuery: (options: { queryKey: readonly unknown[] }) => {
+      const path = String(options.queryKey[0]);
+      return path.startsWith("routes?project_id=")
+        ? { data: state.routes[path.split("=")[1]] || [], isError: false }
+        : actual.useQuery(options);
     },
-    {
-      data: [
-        {
-          id: "c1",
-          project_id: "one",
-          status: "running",
-          active_deployment: "release-1",
-        },
-      ],
-    },
-    { data: [] },
-  ],
-}));
+    useSuspenseQueries: () => [
+      {
+        data: [
+          {
+            id: "one",
+            name: "Storefront",
+            workspace_id: "w1",
+            sleeping: state.sleeping,
+            active_deployment: "release-1",
+            project_icon: { type: "favicon", revision: "icon-1" },
+            git_url: "https://github.com/team/storefront.git",
+            branch: "production",
+          },
+          { id: "two", name: "Documentation", workspace_id: "w1" },
+        ],
+      },
+      {
+        data: [
+          {
+            id: "c1",
+            project_id: "one",
+            status: "running",
+            active_deployment: "release-1",
+            port: 8080,
+          },
+        ],
+      },
+      { data: state.releases },
+    ],
+  };
+});
 vi.mock("../layouts/DashboardLayout", () => ({
   useDashboard: () => ({ workspace: { id: "w1", name: "Team" } }),
 }));
@@ -74,6 +93,107 @@ vi.mock("../providers/UIProvider", () => ({
 vi.mock("../services/api", () => ({ request: state.request }));
 
 describe("project directory", () => {
+  it("shows only the active sleeping release as sleeping in recent activity", () => {
+    state.sleeping = true;
+    state.releases = [
+      {
+        id: "release-1",
+        project_id: "one",
+        status: "running",
+        created: "2026-12-14T10:00:00Z",
+        commit: "current",
+      },
+      {
+        id: "release-0",
+        project_id: "one",
+        status: "running",
+        created: "2026-12-13T10:00:00Z",
+        commit: "history",
+      },
+    ] as Release[];
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/workspace/w1"]}>
+          <Routes>
+            <Route path="/workspace/:workspaceId" element={<WorkspaceView />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const activity = within(
+      screen
+        .getByRole("heading", { name: "Recent deployments" })
+        .closest("section")!,
+    );
+    expect(
+      activity.getByRole("link", { name: /current.*sleeping/i }),
+    ).toBeTruthy();
+    expect(
+      activity.getByRole("link", { name: /history.*running/i }),
+    ).toBeTruthy();
+    client.clear();
+  });
+  it("shows the detected favicon, project domain, source and runtime context", () => {
+    state.routes.one = [
+      { id: "route", host: "shop.example.com" },
+    ] as DomainRoute[];
+    const client = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/workspace/w1"]}>
+          <Routes>
+            <Route path="/workspace/:workspaceId" element={<WorkspaceView />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("link", { name: "Storefront shop.example.com" }),
+    ).toHaveAttribute("href", "/project/one");
+    expect(
+      view.container.querySelector(".workspace-project-avatar img"),
+    ).toHaveAttribute(
+      "src",
+      expect.stringContaining("/api/projects/one/icon?"),
+    );
+    expect(
+      screen.getByRole("link", { name: /Source team\/storefront production/ }),
+    ).toHaveAttribute("href", "/project/one/source");
+    expect(
+      screen.getByRole("link", {
+        name: /Runtime 1 \/ 1 running 1 container · :8080/,
+      }),
+    ).toHaveAttribute("href", "/project/one/containers");
+    expect(
+      screen.getByRole("link", { name: "Documentation No domain connected" }),
+    ).toBeTruthy();
+    client.clear();
+  });
+  it("combines health filters with search and clears an empty result", () => {
+    state.sleeping = true;
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/workspace/w1"]}>
+          <Routes>
+            <Route path="/workspace/:workspaceId" element={<WorkspaceView />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Sleeping/ }));
+    expect(screen.getByRole("link", { name: /Storefront/ })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Documentation/ })).toBeNull();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search projects" }),
+      { target: { value: "docs" } },
+    );
+    expect(screen.getByText("No projects match your search.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole("link", { name: /Documentation/ })).toBeTruthy();
+    client.clear();
+  });
   it("previews a Git pipeline, saves the selected template, domains and environment, then queues deployment", async () => {
     const client = new QueryClient();
     state.request.mockImplementation(async (path) => {
@@ -339,7 +459,9 @@ describe("project directory", () => {
     );
     expect(
       within(
-        screen.getByText("Running containers").closest(".stat") as HTMLElement,
+        screen
+          .getByText("Running containers")
+          .closest(".workspace-stat") as HTMLElement,
       ).getByText("0"),
     ).toBeTruthy();
     client.clear();
@@ -360,7 +482,7 @@ describe("project directory", () => {
     );
     const search = screen.getByRole("searchbox", { name: "Search projects" });
     expect(screen.getByText(/1 container ·/)).toBeTruthy();
-    expect(screen.getByText(/0 containers ·/)).toBeTruthy();
+    expect(screen.getByText("No runtime yet")).toBeTruthy();
     fireEvent.change(search, { target: { value: "  STORE  " } });
     expect(screen.getByRole("link", { name: /Storefront/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Documentation/ })).toBeNull();

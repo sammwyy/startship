@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Link, Outlet, useMatch } from "react-router-dom";
 import { Heading } from "../components/Heading";
+import { Icon } from "../components/Icon";
 import { systemSection } from "../lib/systemNavigation";
 import { useSession } from "../providers/SessionProvider";
 import { useDashboard } from "./DashboardLayout";
@@ -39,9 +40,17 @@ export function SystemPage({
   ...heading
 }: Omit<ComponentProps<typeof Heading>, "kicker"> & { children: ReactNode }) {
   return (
-    <>
-      <Heading kicker="System" {...heading} />
+    <div className="system-page">
+      <Heading
+        kicker="System"
+        avatar={
+          <span className="system-heading-icon">
+            <Icon name="settings" />
+          </span>
+        }
+        {...heading}
+      />
       {children}
-    </>
+    </div>
   );
 }

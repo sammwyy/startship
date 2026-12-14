@@ -15,6 +15,7 @@ export const projectSections = [
   ["source", "Source", "branch"],
   ["pipeline", "Pipeline", "pipeline"],
   ["environment", "Environment", "lock"],
+  ["settings", "Project settings", "settings"],
 ] as const;
 export const busyRelease = (release?: Release) =>
   !!release &&
