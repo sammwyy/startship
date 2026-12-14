@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && node scripts/build.mjs",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "format": "prettier --write src *.json *.ts index.html",
-    "format:check": "prettier --check src *.json *.ts index.html"
+    "format": "prettier --write src scripts *.json *.ts index.html",
+    "format:check": "prettier --check src scripts *.json *.ts index.html"
   },
   "dependencies": {
     "@codemirror/lang-css": "^6.3.1",

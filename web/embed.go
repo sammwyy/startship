@@ -12,7 +12,7 @@ import (
 //go:embed all:dist
 var files embed.FS
 
-//go:embed public/logo-brand.svg
+//go:embed dist/logo-brand.svg
 var BrandLogo []byte
 
 func Handler() http.Handler {

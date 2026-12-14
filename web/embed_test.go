@@ -1,9 +1,11 @@
 package web
 
 import (
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -50,18 +52,32 @@ func TestProductionDashboardBrandKit(t *testing.T) {
 		return r.Body.String()
 	}
 	index := get("/")
-	if !strings.Contains(index, `content="https://raw.githubusercontent.com/sammwyy/startship/main/assets/social/og-image.png"`) {
+	if !strings.Contains(index, `content="https://raw.githubusercontent.com/sammwyy/startship-branding/main/assets/social/og-image.png"`) {
 		t.Error("dashboard does not link to the current Startship social image")
 	}
-	for _, path := range []string{"/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/site.webmanifest"} {
+	for _, path := range []string{"/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/site.webmanifest", "/tokens.css"} {
 		if !strings.Contains(index, `href="`+path+`"`) {
 			t.Errorf("dashboard does not link to %s", path)
 		}
 		get(path)
 	}
-	manifest := get("/site.webmanifest")
+	var manifest struct {
+		Icons []struct{ Src string }
+	}
+	if err := json.Unmarshal([]byte(get("/site.webmanifest")), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	base := &url.URL{Path: "/site.webmanifest"}
+	icons := make(map[string]bool)
+	for _, icon := range manifest.Icons {
+		parsed, err := base.Parse(icon.Src)
+		if err != nil || parsed.Host != "" || parsed.Scheme != "" {
+			t.Fatalf("manifest icon is not a local URL: %q", icon.Src)
+		}
+		icons[parsed.Path] = true
+	}
 	for _, path := range []string{"/android-chrome-192x192.png", "/android-chrome-512x512.png", "/maskable-512x512.png"} {
-		if !strings.Contains(manifest, `"`+path+`"`) {
+		if !icons[path] {
 			t.Errorf("manifest does not link to %s", path)
 		}
 		get(path)
