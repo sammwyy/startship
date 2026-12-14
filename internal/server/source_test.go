@@ -172,7 +172,7 @@ func TestGitPipelinePreview(t *testing.T) {
 	accountRequest(t, f.h, "POST", "detect/git", string(body), f.root, 400)
 	accountRequest(t, f.h, "PUT", "system/policies", `{"git_source":{"allow_local":true}}`, f.root, 200)
 	w := accountRequest(t, f.h, "POST", "detect/git", string(body), f.root, 200)
-	if strings.TrimSpace(w.Body.String()) != `[{"root_dir":".","name":"Astro"}]` {
+	if strings.TrimSpace(w.Body.String()) != `[{"root_dir":".","name":"Astro","template":"astro"}]` {
 		t.Fatal(w.Body.String())
 	}
 }

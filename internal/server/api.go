@@ -1254,6 +1254,19 @@ func (a *Server) api() http.Handler {
 				}
 			}
 			v.PathPrefix = routing.NormalizePrefix(v.PathPrefix)
+			if v.AppID == "" && v.RootDir != "" && old.ID == "" && routeEnvironment == "" {
+				project := x.project(v.ProjectID)
+				if project.ID == "" || !safeRoot(v.RootDir) {
+					fail(w, 400, "invalid project or route root")
+					return
+				}
+				if !x.recordEnvironmentAllows(project, project.ID, "domains.manage") {
+					forbidden(w)
+					return
+				}
+				v.EnvironmentID = ""
+				break
+			}
 			app, e := a.store.Get(v.AppID)
 			if e != nil || app.Kind != "apps" || app.ProjectID != v.ProjectID || v.Host == "" || !strings.HasPrefix(v.PathPrefix, "/") {
 				fail(w, 400, "invalid route")

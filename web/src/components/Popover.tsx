@@ -33,7 +33,7 @@ export function Popover({
       const rect = button.current.getBoundingClientRect();
       if (fitTrigger) {
         const bounds = button.current
-          .closest(".modal-body")
+          .closest(".modal-body, dialog")
           ?.getBoundingClientRect();
         const left = Math.max(8, bounds?.left ?? 0);
         const right = Math.min(innerWidth - 8, bounds?.right ?? innerWidth);

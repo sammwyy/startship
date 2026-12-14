@@ -837,17 +837,32 @@ func (a *Server) githubSourceFor(projectID string) (githubSourceAccess, error) {
 	return v, nil
 }
 
+func (a *Server) cloneGitHubPreview(ctx context.Context, p Record, x *access, dir string) error {
+	if err := a.selectGitHubSource(ctx, &p, x); err != nil {
+		return err
+	}
+	src := githubSourceAccess{repository: p.GitHub.Repository, repositoryID: p.GitHub.RepositoryID}
+	if err := a.store.DB.QueryRow("SELECT installation_id FROM github_integrations WHERE id=? AND workspace_id=? AND status='active'", p.GitHub.IntegrationID, p.WorkspaceID).Scan(&src.installation); err != nil {
+		return err
+	}
+	return a.cloneGitHubRepository(ctx, src, p, dir)
+}
+
 func (a *Server) cloneGitHub(p Record, dir string) error {
 	src, err := a.githubSourceFor(p.ID)
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	return a.cloneGitHubRepository(ctx, src, p, dir)
+}
+
+func (a *Server) cloneGitHubRepository(ctx context.Context, src githubSourceAccess, p Record, dir string) error {
 	g, err := a.githubApp()
 	if err != nil {
 		return fmt.Errorf("%w: %v", errSourceUnavailable, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
-	defer cancel()
 	token, err := a.githubToken(ctx, g, src.installation, src.repositoryID)
 	if err != nil {
 		return fmt.Errorf("%w: GitHub denied a token for %s", errSourceUnavailable, src.repository)

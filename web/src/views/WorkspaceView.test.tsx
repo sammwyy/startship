@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkspaceView } from "./WorkspaceView";
+import { ProjectOnboarding } from "../components/ProjectOnboarding";
 import { SourceFields } from "../components/SourceFields";
 
 const state = vi.hoisted(() => ({
@@ -17,12 +18,20 @@ const state = vi.hoisted(() => ({
   dialog: vi.fn(),
   request: vi.fn(),
 }));
+const showModal = HTMLDialogElement.prototype.showModal;
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
   state.sleeping = false;
   state.dialog.mockReset();
   state.request.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  HTMLDialogElement.prototype.showModal = showModal;
+});
 
 vi.mock("@tanstack/react-query", async (original) => ({
   ...(await original<typeof import("@tanstack/react-query")>()),
@@ -55,7 +64,9 @@ vi.mock("../layouts/DashboardLayout", () => ({
   useDashboard: () => ({ workspace: { id: "w1", name: "Team" } }),
 }));
 vi.mock("../providers/SessionProvider", () => ({
-  useSession: () => ({ can: () => true }),
+  useSession: () => ({
+    can: (permission: string) => permission !== "workspace.domains",
+  }),
 }));
 vi.mock("../providers/UIProvider", () => ({
   useUI: () => ({ dialog: state.dialog, notify: vi.fn() }),
@@ -63,11 +74,28 @@ vi.mock("../providers/UIProvider", () => ({
 vi.mock("../services/api", () => ({ request: state.request }));
 
 describe("project directory", () => {
-  it("previews a Git pipeline and queues the first deployment from only the URL", async () => {
+  it("previews a Git pipeline, saves the selected template, domains and environment, then queues deployment", async () => {
     const client = new QueryClient();
     state.request.mockImplementation(async (path) => {
-      if (path === "detect/git") return [{ root_dir: ".", name: "Astro" }];
+      if (path === "detect/git")
+        return [{ root_dir: ".", name: "Astro", template: "astro" }];
+      if (path === "pipeline/templates")
+        return [
+          {
+            id: "astro",
+            name: "Astro",
+            description: "Static Astro site",
+            icon: "astro",
+            category: "Frontend",
+            pipeline: {},
+          },
+        ];
       if (path === "projects") return { id: "new" };
+      if (path === "routes") return {};
+      if (path === "projects/new/environments")
+        return [{ id: "prod", production: true }];
+      if (path === "projects/new/environments/prod/inputs")
+        return { version: 1, build: {}, runtime: {} };
       if (path === "projects/new/deploy") return { id: "release" };
       throw new Error(path);
     });
@@ -85,14 +113,42 @@ describe("project directory", () => {
       </QueryClientProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "New project" }));
-    const { fields, onSubmit } = state.dialog.mock.calls[0][0];
-    const form = render(<form>{fields}</form>);
     fireEvent.change(screen.getByLabelText("Repository URL"), {
       target: { value: "https://example.com/team/website.git" },
     });
     expect(await screen.findByText("Astro")).toBeInTheDocument();
-    await onSubmit(new FormData(form.container.querySelector("form")!));
-    expect(state.request.mock.calls.slice(1)).toEqual([
+    expect(screen.getByRole("status")).toHaveTextContent("Detected");
+    expect(screen.getByText("Advanced").closest("details")).not.toHaveAttribute(
+      "open",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Change pipeline" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use Astro" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Selected");
+    expect(
+      screen.queryByText("Detected pipeline:", { exact: false }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Root directory").closest("details"),
+    ).not.toHaveAttribute("open");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
+    fireEvent.change(screen.getByLabelText("Hostname"), {
+      target: { value: "website.example.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Paste .env" }));
+    fireEvent.change(screen.getByLabelText("Paste variables"), {
+      target: { value: "API_URL=example" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import variables" }));
+    expect(screen.getByLabelText("Value")).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      screen.queryByText("example", { exact: true }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    expect(await screen.findByText("First deployment")).toBeInTheDocument();
+    expect(state.request.mock.calls.slice(2)).toEqual([
       [
         "projects",
         {
@@ -101,11 +157,151 @@ describe("project directory", () => {
           git_url: "https://example.com/team/website.git",
           github: null,
           branch: "main",
+          build_type: "astro",
+          root_dir: ".",
         },
+      ],
+      [
+        "routes",
+        {
+          project_id: "new",
+          host: "website.example.test",
+          path_prefix: "/",
+          force_https: true,
+          root_dir: ".",
+        },
+      ],
+      ["projects/new/environments"],
+      ["projects/new/environments/prod/inputs"],
+      [
+        "projects/new/environments/prod/inputs",
+        { version: 1, build: {}, runtime: { API_URL: "example" } },
+        "PUT",
       ],
       ["projects/new/deploy", {}],
     ]);
-    expect(await screen.findByText("First deployment")).toBeInTheDocument();
+    client.clear();
+  });
+
+  it("preserves the onboarding draft when navigating back without exposing secret text", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const client = new QueryClient();
+    const url = "https://example.com/team/storefront.git";
+    const host = "storefront.example.test";
+    const secret = "onboarding-test-secret";
+    state.request.mockImplementation(async (path) => {
+      if (path === "detect/git")
+        return [{ root_dir: ".", name: "Astro", template: "astro" }];
+      if (path === "pipeline/templates")
+        return [
+          {
+            id: "sveltekit",
+            name: "SvelteKit",
+            description: "Build a SvelteKit app",
+            icon: "svelte",
+            category: "Frontend",
+            pipeline: {},
+          },
+        ];
+      if (path === "workspaces/w1/domains") return { domains: [] };
+      if (path === "workspaces/w1/certificates")
+        return {
+          certificates: [
+            {
+              id: "cert-1",
+              domains: [host],
+              source: "upload",
+              status: "active",
+            },
+          ],
+        };
+      throw new Error(path);
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <ProjectOnboarding
+          workspaceId="w1"
+          canDeploy
+          canDomains
+          canCertificates
+          canVariables
+          canSecrets
+          onClose={vi.fn()}
+          onCreated={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const button = (name: string) => screen.getByRole("button", { name });
+    const field = (label: string) => screen.getByLabelText(label);
+    const fill = (label: string, value: string) =>
+      fireEvent.change(field(label), { target: { value } });
+    const next = () => fireEvent.click(button("Continue"));
+    const back = () => fireEvent.click(button("Back"));
+    const dialog = screen.getByRole("dialog", { name: "New project" });
+
+    fill("Project name", "Acme Shop");
+    fill("Repository URL", url);
+    fill("Branch", "preview");
+    expect(await screen.findByText("Astro")).toBeInTheDocument();
+    fireEvent.click(button("Change pipeline"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Use SvelteKit" }),
+    );
+    next();
+    fireEvent.click(button("Add domain"));
+    fill("Hostname", host);
+    fireEvent.click(screen.getByRole("switch", { name: "Force HTTPS" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Uploaded/ }));
+    next();
+    fireEvent.click(button("Add variable"));
+    fill("Key", "SERVICE_TOKEN");
+    fill("Value", secret);
+    fireEvent.click(screen.getByRole("option", { name: "Runtime secret" }));
+
+    const assertEnvironment = () => {
+      expect(field("Key")).toHaveValue("SERVICE_TOKEN");
+      expect(field("Value")).toHaveValue(secret);
+      expect(field("Value")).toHaveAttribute("type", "password");
+      expect(button("Scope")).toHaveTextContent("Runtime secret");
+      expect(dialog.innerHTML).not.toContain(secret);
+    };
+    const assertDomain = () => {
+      expect(field("Hostname")).toHaveValue(host);
+      expect(
+        screen.getByRole("switch", { name: "Force HTTPS" }),
+      ).not.toBeChecked();
+      expect(button("Certificate")).toHaveTextContent(host);
+    };
+    const assertReview = () => {
+      expect(screen.getByText("SERVICE_TOKEN")).toBeVisible();
+      expect(dialog.innerHTML).not.toContain(secret);
+    };
+    assertEnvironment();
+    next();
+    assertReview();
+    back();
+    assertEnvironment();
+    back();
+    assertDomain();
+    back();
+    expect(field("Project name")).toHaveValue("Acme Shop");
+    expect(field("Repository URL")).toHaveValue(url);
+    expect(field("Branch")).toHaveValue("preview");
+    const pipeline = within(screen.getByRole("status"));
+    expect(pipeline.getByText("SvelteKit")).toBeVisible();
+    expect(pipeline.getByText("Selected")).toBeVisible();
+    next();
+    assertDomain();
+    next();
+    assertEnvironment();
+    next();
+    assertReview();
     client.clear();
   });
 

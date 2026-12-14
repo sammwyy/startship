@@ -231,8 +231,13 @@ function DomainRoutes({ navigation }: { navigation: ReactNode }) {
                   <Icon name="next" />
                   <span>
                     <Icon name="box" />
-                    {target?.name || "Container unavailable"}
-                    <strong>:{route.port || target?.port || "—"}</strong>
+                    {target?.name ||
+                      (route.container_id || route.app_id
+                        ? "Container unavailable"
+                        : "Waiting for deployment")}
+                    {target && (
+                      <strong>:{route.port || target.port || "—"}</strong>
+                    )}
                   </span>
                 </div>
                 <div className="domain-route-actions">

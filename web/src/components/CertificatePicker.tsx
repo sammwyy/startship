@@ -21,6 +21,7 @@ export function CertificatePicker({
   workspaceId,
   certificates,
   available,
+  fitTrigger,
   value,
   onChange,
   onCreated,
@@ -31,6 +32,7 @@ export function CertificatePicker({
   workspaceId?: string;
   certificates: Certificate[];
   available: boolean;
+  fitTrigger?: boolean;
   value: string;
   onChange: (id: string) => void;
   onCreated?: (certificate: Certificate) => void;
@@ -152,6 +154,7 @@ export function CertificatePicker({
         menuClassName="certificate-picker-menu"
         menuRole="listbox"
         disabled={!available}
+        fitTrigger={fitTrigger}
         trigger={
           <>
             <span>

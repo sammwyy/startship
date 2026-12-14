@@ -692,6 +692,11 @@ func (a *Server) activateProjectRelease(projectID, releaseID string, containers 
 				return err
 			}
 		}
+		if job.EnvironmentID == "" {
+			if err := bindPendingProjectRoutes(tx, p, containers); err != nil {
+				return err
+			}
+		}
 		return activateProjectIntent(tx, job)
 	})
 	if err != nil {

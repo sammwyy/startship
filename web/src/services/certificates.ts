@@ -46,5 +46,5 @@ export function certificateExpiry(certificate: Certificate, now = Date.now()) {
   const expiry = Date.parse(certificate.not_after);
   if (!Number.isFinite(expiry) || expiry <= 0) return "Not issued";
   const days = Math.ceil((expiry - now) / 86400000);
-  return `${new Date(expiry).toLocaleDateString()} · ${days > 0 ? `${days} days left` : "Expired"}`;
+  return `${new Date(expiry).toLocaleDateString()} · ${days > 0 ? `${days} ${days === 1 ? "day" : "days"} left` : "Expired"}`;
 }
