@@ -70,15 +70,18 @@ func diagnoseDeployment(release, built, project Record) deploymentDiagnosis {
 		failed := built.Pipeline.Deploy
 		configured := release.Pipeline.Deploy
 		var changes []pipelineChange
+		var correctionHint string
 		switch {
 		case release.BuildType == "sveltekit" && astro != "" && missingPath != "" && failed.Artifact == "build":
-			result.Explanation = "Astro built to dist, but the pinned SvelteKit pipeline looked for /app/build. Change the artifact path to dist without switching templates."
+			result.Explanation = "Astro built to dist, but the pinned SvelteKit pipeline looked for /app/build."
+			correctionHint = "Change the artifact path to dist without switching templates."
 			result.Evidence = []string{astro, missingPath}
 			if configured.Artifact == failed.Artifact {
 				changes = []pipelineChange{{"deploy.artifact", failed.Artifact, "dist"}}
 			}
 		case staticIndex != "" && missingStart != "" && failed.Command == "npm start" && !failed.Static:
-			result.Explanation = "The build produced dist/index.html, but npm start failed because package.json has no start script. This pipeline can serve dist directly instead."
+			result.Explanation = "The build produced dist/index.html, but npm start failed because package.json has no start script."
+			correctionHint = "This pipeline can serve dist directly instead."
 			result.Evidence = []string{staticIndex, missingStart}
 			if configured.Command == failed.Command && !configured.Static && configured.Artifact == failed.Artifact {
 				changes = []pipelineChange{{"deploy.static", false, true}, {"deploy.command", failed.Command, ""}}
@@ -89,9 +92,13 @@ func diagnoseDeployment(release, built, project Record) deploymentDiagnosis {
 		}
 		if result.Confidence == "inconclusive" && len(result.Evidence) != 0 {
 			result.Confidence = "high"
-			if canCorrectPipeline(release, built, project, changes) {
+			switch {
+			case len(changes) > 0 && project.Pipeline != nil && correctionSettingsChanged(project.Pipeline, built.Pipeline, changes):
+				result.Explanation += " The pipeline settings changed since this failure. Your current settings were left as is."
+			case canCorrectPipeline(release, built, project, changes):
 				result.Changes = changes
-			} else {
+				result.Explanation += " " + correctionHint
+			default:
 				result.Explanation += " No inline fix is available for the current pipeline settings."
 			}
 		}
@@ -123,18 +130,23 @@ func canCorrectPipeline(release, built, project Record, changes []pipelineChange
 		project.GitURL != release.GitURL || project.Branch != release.Branch || project.SourceArchiveID != release.SourceArchiveID {
 		return false
 	}
-	current, failed := project.Pipeline, built.Pipeline
-	if current.Build.Engine != failed.Build.Engine || current.Build.Dockerfile != failed.Build.Dockerfile ||
-		current.Deploy.Image != failed.Deploy.Image || current.Deploy.Static != failed.Deploy.Static ||
-		current.Deploy.Artifact != failed.Deploy.Artifact {
-		return false
-	}
-	if slices.ContainsFunc(changes, func(change pipelineChange) bool { return change.Field == "deploy.static" }) {
+	current := project.Pipeline
+	if servesStaticFiles(changes) {
 		// The static extractor expects dist to remain under the build working directory.
-		return current.Deploy.Command == failed.Deploy.Command && current.Deploy.Image == "" &&
-			current.Build.Dockerfile == "" && !externalEngine(current)
+		return current.Deploy.Image == "" && current.Build.Dockerfile == "" && !externalEngine(current)
 	}
 	return true
+}
+
+func servesStaticFiles(changes []pipelineChange) bool {
+	return slices.ContainsFunc(changes, func(change pipelineChange) bool { return change.Field == "deploy.static" })
+}
+
+func correctionSettingsChanged(current, failed *pipeline.Pipeline, changes []pipelineChange) bool {
+	return current.Build.Engine != failed.Build.Engine || current.Build.Dockerfile != failed.Build.Dockerfile ||
+		current.Deploy.Image != failed.Deploy.Image || current.Deploy.Static != failed.Deploy.Static ||
+		current.Deploy.Artifact != failed.Deploy.Artifact ||
+		servesStaticFiles(changes) && current.Deploy.Command != failed.Deploy.Command
 }
 
 func correctedPipeline(release, built, project Record, preview []pipelineChange) (*pipeline.Pipeline, error) {

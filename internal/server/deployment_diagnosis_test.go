@@ -55,6 +55,18 @@ func TestDiagnoseDeployment(t *testing.T) {
 	}
 }
 
+func TestDiagnoseDeploymentLeavesChangedArtifactPathAsIs(t *testing.T) {
+	saved := pipeline.Pipeline{Deploy: pipeline.Deploy{Artifact: "build"}}
+	release := Record{BuildType: "sveltekit", Log: astroFailureLog, Pipeline: &saved}
+	current := saved
+	current.Deploy.Artifact = "custom-output"
+	got := diagnoseDeployment(release, release, Record{BuildType: "sveltekit", Pipeline: &current})
+	if len(got.Changes) != 0 || got.Confidence != "high" ||
+		got.Explanation != "Astro built to dist, but the pinned SvelteKit pipeline looked for /app/build. The pipeline settings changed since this failure. Your current settings were left as is." {
+		t.Fatalf("unexpected diagnosis after changing the artifact path: %+v", got)
+	}
+}
+
 func TestCorrectedPipelineRejectsChangedFields(t *testing.T) {
 	saved := pipeline.Pipeline{Build: pipeline.Build{Image: "node:22-alpine"}, Deploy: pipeline.Deploy{Command: "npm start"}}
 	release := Record{BuildType: "node", Log: docsFailureLog, Pipeline: &saved}
@@ -148,6 +160,12 @@ func TestDeploymentDiagnosisApply(t *testing.T) {
 	}
 	update("npm run custom")
 	request("POST", string(body), 409)
+	var refreshed deploymentDiagnosis
+	if err := json.Unmarshal(request("GET", "", 200), &refreshed); err != nil || refreshed.CanApply || len(refreshed.Changes) != 0 ||
+		!strings.HasSuffix(refreshed.Explanation, "The pipeline settings changed since this failure. Your current settings were left as is.") ||
+		strings.Contains(refreshed.Explanation, "can serve dist") {
+		t.Fatalf("diagnosis after refreshing a stale preview: %+v (%v)", refreshed, err)
+	}
 	if got := read().Pipeline.Deploy; got.Command != "npm run custom" || got.Static || got.Artifact != "" {
 		t.Fatalf("stale correction overwrote custom settings: %+v", got)
 	}
