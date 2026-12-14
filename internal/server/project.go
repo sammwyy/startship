@@ -538,6 +538,9 @@ func (a *Server) buildProject(id string) {
 		}
 		if err != nil {
 			fmt.Fprintf(out, "Container failed: %v\n", err)
+			if checkout != "" && len(revisions) == 1 && job.PreviewID == "" && d.StaticDir == "" {
+				a.logStaticOutputOnRuntimeFailure(checkout, d, out)
+			}
 			code = "unhealthy"
 			return
 		}

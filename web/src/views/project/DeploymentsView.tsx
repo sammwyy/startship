@@ -10,6 +10,7 @@ import { LogPanel, useLog } from "../../components/LogPanel";
 import { Badge } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { HookRuns, Promotion } from "./DeploymentLifecycle";
+import { DeploymentDiagnosis } from "./DeploymentDiagnosis";
 import { CanaryRollout, type CanaryStatus } from "./CanaryRollout";
 import { useLiveFeed } from "../../providers/LiveProvider";
 import { useOOMEvents } from "./ResourceLimits";
@@ -181,12 +182,17 @@ export function DeploymentsView() {
             )}
           </div>
         </section>
-        <LogPanel
-          log={log.data?.log}
-          status={log.data?.status}
-          error={log.error}
-          loading={log.isFetching && !log.data}
-        />
+        <div className="deployment-detail">
+          {log.data?.status === "failed" && can("logs.view", project) && (
+            <DeploymentDiagnosis key={selected} release={selected} />
+          )}
+          <LogPanel
+            log={log.data?.log}
+            status={log.data?.status}
+            error={log.error}
+            loading={log.isFetching && !log.data}
+          />
+        </div>
       </div>
       {target && selected && environment.kind === "persistent" && (
         <HookRuns key={selected} deployment={selected} />
