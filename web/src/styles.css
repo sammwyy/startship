@@ -15,9 +15,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.project-icon-settings {
-  margin-bottom: 16px;
-}
 .pipeline-page :is(input, textarea):focus-visible,
 .pipeline-modal input:focus-visible {
   outline: none;
@@ -1502,6 +1499,8 @@
 .overview-configuration,
 .overview-aside {
   min-width: 0;
+  display: grid;
+  gap: 24px;
 }
 .preview-row-heading,
 .preview-row-details {
@@ -1547,10 +1546,6 @@
   height: 12px;
   flex-shrink: 0;
 }
-.overview-aside {
-  display: grid;
-  gap: 24px;
-}
 .overview-panel {
   padding: 22px;
 }
@@ -1558,8 +1553,51 @@
   margin-bottom: 18px;
   flex-wrap: wrap;
 }
-.overview-configuration .section-head p {
-  margin: 7px 0 10px;
+.overview-configuration > .locked-note {
+  margin: 0;
+}
+.overview-settings-form > .form-fields {
+  display: grid;
+  gap: 18px;
+}
+.overview-settings-form .section-head {
+  flex-wrap: nowrap;
+  margin: 0;
+}
+.overview-settings-form .section-head p {
+  margin: 5px 0 0;
+}
+.overview-settings-form > .form-fields > p,
+.overview-settings-form .webhook-filters p {
+  margin: 0;
+}
+.overview-settings-fields > label,
+.overview-preview-settings > label:not(.inline-check) {
+  margin: 0;
+  font-size: 11px;
+}
+.overview-settings-fields > label > :is(input, textarea),
+.overview-preview-settings > label > input:not([type="checkbox"]) {
+  margin-top: 6px;
+}
+.overview-settings-fields > label > input,
+.overview-preview-settings > label > input:not([type="checkbox"]) {
+  min-height: 41px;
+}
+.overview-preview-settings > label:not(.inline-check) {
+  margin-top: 12px;
+}
+.overview-settings-form .configuration-actions {
+  padding-top: 16px;
+}
+.overview-settings-form .configuration-actions > button {
+  flex: none;
+}
+.project-icon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .overview-open-app .icon {
   width: 15px;
@@ -1924,6 +1962,15 @@
   }
   .project-overview {
     gap: 18px;
+  }
+  .overview-configuration {
+    gap: 18px;
+  }
+  .overview-settings-fields {
+    gap: 12px;
+  }
+  .project-icon-actions > button {
+    flex: 1 1 auto;
   }
   .overview-panel,
   .project-overview .panel-pad {

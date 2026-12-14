@@ -34,7 +34,7 @@ export function ProjectIconSettings({
   const path = `projects/${project.id}/icon`;
   return (
     <AsyncForm
-      className="panel panel-pad project-form project-icon-settings"
+      className="panel panel-pad project-form overview-settings-form project-icon-settings"
       disabled={!editable || refreshing}
       onSubmit={async (form) => {
         await request(
@@ -57,7 +57,7 @@ export function ProjectIconSettings({
         </div>
         <ProjectIcon project={project} className="card-icon" />
       </div>
-      <div className="split">
+      <div className="split overview-settings-fields">
         <ServicePicker
           label="Icon type"
           value={type}
@@ -96,7 +96,7 @@ export function ProjectIconSettings({
         </p>
       )}
       {editable && (
-        <div className="configuration-actions">
+        <div className="project-icon-actions">
           {type === "favicon" &&
             icon?.type === "favicon" &&
             source === (icon.source ?? "") && (
