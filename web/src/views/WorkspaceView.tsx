@@ -5,10 +5,8 @@ import { useDashboard } from "../layouts/DashboardLayout";
 import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
 import { queries } from "../services/queries";
-import { request } from "../services/api";
-import type { Project } from "../services/types";
-import { sourceRequest, sortReleases, text } from "../lib/project";
-import { SourceFields } from "../components/SourceFields";
+import { sortReleases } from "../lib/project";
+import { ProjectOnboarding } from "../components/ProjectOnboarding";
 import { Heading } from "../components/Heading";
 import { BlueprintButton } from "../components/BlueprintDialog";
 import { ScopedActivityTabs } from "../components/ScopedActivityTabs";
@@ -23,7 +21,7 @@ import {
 export function WorkspaceView() {
   const id = useParams().workspaceId!,
     { workspace } = useDashboard(),
-    { can } = useSession(),
+    { can, user } = useSession(),
     ui = useUI(),
     navigate = useNavigate(),
     client = useQueryClient();
@@ -32,6 +30,7 @@ export function WorkspaceView() {
       queries: [queries.projects(id), queries.containers(), queries.releases()],
     });
   const [search, setSearch] = useState("");
+  const [creating, setCreating] = useState(false);
   useLiveSubscription({ topic: "workspace", workspace_id: id });
   useLiveProjects(projects.map((project) => project.id));
   const containers = allContainers.filter((c) =>
@@ -43,63 +42,32 @@ export function WorkspaceView() {
   const visible = projects.filter((p) =>
     p.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
-  const create = () =>
-    ui.dialog({
-      title: "Create project",
-      description:
-        "Choose a source. Startship automatically detects Git pipelines.",
-      submit: "Create project",
-      fields: (
-        <>
-          <label>
-            Project name (optional for Git URLs)
-            <input name="name" placeholder="My Website" />
-          </label>
-          <SourceFields
-            workspaceId={id}
-            preserveDraft
-            previewPipeline
-            deployOnCreate={can("deploy", workspace)}
-          />
-        </>
-      ),
-      onSubmit: async (form) => {
-        const url = text(form, "git_url").trim();
-        const name =
-          text(form, "name").trim() ||
-          (url &&
-            new URL(url).pathname
-              .split("/")
-              .filter(Boolean)
-              .pop()
-              ?.replace(/\.git$/, ""));
-        if (!name) throw new Error("Enter a project name.");
-        const project = await request<Project>(
-          "projects",
-          sourceRequest(form, {
-            name,
-            workspace_id: id,
-          }),
-        );
-        if (form.has("deploy_on_create")) {
-          try {
-            await request(`projects/${project.id}/deploy`, {});
-            ui.notify("Project created and deployment queued");
-          } catch (error) {
-            ui.notify(
-              `Project created, but deployment could not start: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          }
-          navigate(`/project/${project.id}/deployments`);
-        } else {
-          navigate(`/project/${project.id}`);
-          ui.notify("Project created");
-        }
-        await client.invalidateQueries(queries.projects(id));
-      },
-    });
   return (
     <>
+      {creating && (
+        <ProjectOnboarding
+          workspaceId={id}
+          canDeploy={can("deploy", workspace)}
+          canDomains={can("domains.manage", workspace)}
+          canCertificates={
+            !!user?.platform_admin || can("workspace.domains", workspace)
+          }
+          admin={user?.platform_admin}
+          canVariables={can("project.environment", workspace)}
+          canSecrets={can("environment.secrets.manage", workspace)}
+          onClose={() => setCreating(false)}
+          onCreated={(project, deployed) => {
+            setCreating(false);
+            void client.invalidateQueries(queries.projects(id));
+            navigate(`/project/${project.id}${deployed ? "/deployments" : ""}`);
+            ui.notify(
+              deployed
+                ? "Project created and deployment queued"
+                : "Project created",
+            );
+          }}
+        />
+      )}
       <Heading
         title="Projects"
         kicker={workspace?.name || "Workspace"}
@@ -112,7 +80,7 @@ export function WorkspaceView() {
               <BlueprintButton kind="workspaces" id={id} workspaceId={id} />
             )}
             {can("projects.create", workspace) && (
-              <button className="primary" onClick={create}>
+              <button className="primary" onClick={() => setCreating(true)}>
                 <Icon name="plus" />
                 New project
               </button>

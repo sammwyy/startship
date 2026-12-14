@@ -40,6 +40,18 @@ describe("certificate selection and live snapshots", () => {
       certificateExpiry({ ...certificate, not_after: "0001-01-01T00:00:00Z" }),
     ).toBe("Not issued");
   });
+  it("uses the singular only when one day remains", () => {
+    const expiring = { ...certificate, not_after: "2030-01-03T00:00:00Z" };
+    expect(
+      certificateExpiry(expiring, Date.parse("2030-01-02T12:00Z")),
+    ).toMatch(/ · 1 day left$/);
+    expect(
+      certificateExpiry(expiring, Date.parse("2030-01-01T12:00Z")),
+    ).toMatch(/ · 2 days left$/);
+    expect(certificateExpiry(expiring, Date.parse(expiring.not_after))).toMatch(
+      / · Expired$/,
+    );
+  });
   it("replaces workspace certificate lists on issuance, renewal and deletion snapshots", () => {
     const client = new QueryClient();
     const spec = { topic: "certificates", workspace_id: "w" } as const;

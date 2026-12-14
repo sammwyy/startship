@@ -37,6 +37,24 @@ func seedClaimedRoute(t *testing.T, a *Server, route Record) {
 	}
 }
 
+func TestPendingOnboardingRouteBindsToSelectedRoot(t *testing.T) {
+	f := newRBACFixture(t)
+	seedCoverage(t, f.a, f.workspace.ID, "website.example.test", false)
+	body := fmt.Sprintf(`{"project_id":%q,"host":"website.example.test","root_dir":"frontend","force_https":true}`, f.project.ID)
+	route := decodeBody[Record](t, accountRequest(t, f.h, "POST", "routes", body, f.alice, 200).Body.Bytes())
+	if route.AppID != "" || !route.ForceHTTPS || !f.a.committedEnvironmentRoute(route) {
+		t.Fatalf("pending route not claimed: %+v", route)
+	}
+	if err := f.a.store.Tx(func(tx *store.Tx) error {
+		return bindPendingProjectRoutes(tx, f.project, []Record{{ID: "api", RootDir: "backend"}, {ID: "website", RootDir: "frontend"}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if bound, err := f.a.store.Get(route.ID); err != nil || bound.AppID != "website" || !bound.ForceHTTPS {
+		t.Fatalf("bound route: %+v, %v", bound, err)
+	}
+}
+
 func TestWorkspaceDomains(t *testing.T) {
 	f := newRBACFixture(t)
 	base := "workspaces/" + f.workspace.ID + "/domains"

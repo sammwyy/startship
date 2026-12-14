@@ -5,12 +5,36 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"path/filepath"
 
 	"github.com/sammwyy/startship/internal/store"
 )
 
 type previewRouteClaim struct {
 	id, source, workspace, environment, host, prefix string
+}
+
+func bindPendingProjectRoutes(tx *store.Tx, project Record, containers []Record) error {
+	routes, err := tx.List("routes", project.Owner)
+	if err != nil {
+		return err
+	}
+	for _, route := range routes {
+		if route.ProjectID != project.ID || route.AppID != "" || route.RootDir == "" || route.EnvironmentID != "" {
+			continue
+		}
+		for _, container := range containers {
+			if filepath.Clean(container.RootDir) == filepath.Clean(route.RootDir) ||
+				(route.RootDir == "." && len(containers) == 1) {
+				route.AppID = container.ID
+				if err := tx.Save(route); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
+	return nil
 }
 
 func (a *Server) syncPreviewClaims(wanted []previewRouteClaim) (map[string]bool, error) {

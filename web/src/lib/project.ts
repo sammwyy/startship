@@ -61,7 +61,7 @@ export function archiveFileError(file: File) {
 }
 export function sourceRequest(
   form: FormData,
-  fields: Record<string, string> = {},
+  fields: Record<string, unknown> = {},
 ) {
   if (form.get("source_kind") !== "zip")
     return { ...fields, ...sourceData(form) };

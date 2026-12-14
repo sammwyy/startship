@@ -539,6 +539,14 @@
   .pipeline-modal {
     padding: 18px;
   }
+  .template-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .template-filters button {
+    flex: none;
+  }
   .pipeline-stage-body {
     display: block;
   }

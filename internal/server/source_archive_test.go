@@ -69,6 +69,12 @@ func TestProjectZIPSource(t *testing.T) {
 		}
 		return call(method, endpoint, form.FormDataContentType(), body.Bytes())
 	}
+	if preview := upload("POST", "detect/git", `{"workspace_id":"`+workspaces[0].ID+`"}`, "index.html", "<h1>preview</h1>"); preview.Code != 200 || !strings.Contains(preview.Body.String(), `"template":"static"`) {
+		t.Fatal(preview.Code, preview.Body.String())
+	}
+	if archives, err := os.ReadDir(filepath.Join(a.data, "source-archives")); err != nil || len(archives) != 0 {
+		t.Fatalf("preview retained an archive: %v, %v", archives, err)
+	}
 	w = upload("POST", "projects", `{"name":"Website","workspace_id":"`+workspaces[0].ID+`"}`, "index.html", "<h1>version one</h1>")
 	var project Record
 	if err := json.Unmarshal(w.Body.Bytes(), &project); err != nil || w.Code != 200 || project.SourceArchive != "website.zip" || project.SourceArchiveID != "" || project.WebhookSecret != "" {

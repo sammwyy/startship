@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { archiveFileError } from "../lib/project";
@@ -21,13 +21,15 @@ export function SourceFields({
   workspaceId = project?.workspace_id,
   preserveDraft,
   previewPipeline,
-  deployOnCreate,
+  onPreview,
+  advanced,
 }: {
   project?: Project;
   workspaceId?: string;
   preserveDraft?: boolean;
   previewPipeline?: boolean;
-  deployOnCreate?: boolean;
+  onPreview?: PreviewHandler;
+  advanced?: ReactNode;
 }) {
   const [source, setSource] = useState<(typeof sources)[number][0]>(
     project?.source_archive ? "zip" : project?.github ? "github" : "manual",
@@ -44,7 +46,10 @@ export function SourceFields({
                 name="source_kind"
                 value={value}
                 checked={source === value}
-                onChange={() => setSource(value)}
+                onChange={() => {
+                  setSource(value);
+                  onPreview?.({ status: "idle" });
+                }}
               />
               <span>
                 <Icon name={icon} />
@@ -55,68 +60,107 @@ export function SourceFields({
         </div>
       </fieldset>
       {source === "zip" ? (
-        <ArchiveField existing={project?.source_archive} />
+        <ArchiveField
+          existing={project?.source_archive}
+          previewWorkspace={previewPipeline ? workspaceId : undefined}
+          onPreview={onPreview}
+        />
       ) : source === "github" ? (
         <GitHubFields
           project={project}
           workspaceId={workspaceId}
           preserveDraft={preserveDraft}
+          previewWorkspace={previewPipeline ? workspaceId : undefined}
+          onPreview={onPreview}
         />
       ) : (
         <ManualGitFields
           project={project}
           previewWorkspace={previewPipeline ? workspaceId : undefined}
-          deployOnCreate={deployOnCreate}
+          onPreview={onPreview}
+          advanced={advanced}
         />
+      )}
+      {source !== "manual" && advanced && (
+        <SourceAdvanced>{advanced}</SourceAdvanced>
       )}
     </>
   );
 }
 
-interface GitPipelinePreview {
+export interface GitPipelinePreview {
   root_dir: string;
   name: string;
+  template?: string;
   check_static_output?: boolean;
 }
 
-function ManualGitFields({
-  project,
-  previewWorkspace,
-  deployOnCreate,
-}: {
-  project?: Project;
-  previewWorkspace?: string;
-  deployOnCreate?: boolean;
-}) {
-  const [url, setURL] = useState(project?.github ? "" : project?.git_url || "");
-  const [branch, setBranch] = useState(
-    project?.github ? "main" : project?.branch || "main",
+export type SourcePreviewState =
+  | { status: "idle" | "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; pipelines: GitPipelinePreview[] };
+type PreviewHandler = (preview: SourcePreviewState) => void;
+
+function SourceAdvanced({ children }: { children: ReactNode }) {
+  return (
+    <details className="onboarding-advanced">
+      <summary>
+        <Icon name="chevron" /> Advanced
+      </summary>
+      <div>{children}</div>
+    </details>
   );
-  const [token, setToken] = useState("");
-  const [preview, setPreview] = useState<GitPipelinePreview[]>();
-  const [error, setError] = useState("");
-  const validURL = /^(https?|ssh|file):\/\/[^\s]+$/.test(url.trim());
-  const detecting = !!previewWorkspace && validURL && !!branch.trim();
+}
+
+function SourcePreview({
+  workspaceId,
+  checkout,
+  file,
+  onPreview,
+}: {
+  workspaceId?: string;
+  checkout?: string;
+  file?: File;
+  onPreview?: PreviewHandler;
+}) {
+  const [preview, setPreview] = useState<SourcePreviewState>({
+    status: "idle",
+  });
+  const detecting = !!workspaceId && !!(checkout || file);
   useEffect(() => {
+    function publish(preview: SourcePreviewState) {
+      if (onPreview) onPreview(preview);
+      else setPreview(preview);
+    }
+    publish({ status: detecting ? "loading" : "idle" });
     if (!detecting) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
+      const source = {
+        workspace_id: workspaceId,
+        ...(checkout && JSON.parse(checkout)),
+      };
+      let body = source;
+      if (file) {
+        const form = new FormData();
+        form.set("project", JSON.stringify(source));
+        form.set("archive", file);
+        body = form;
+      }
       void request<GitPipelinePreview[]>(
         "detect/git",
-        {
-          workspace_id: previewWorkspace,
-          git_url: url.trim(),
-          branch: branch.trim(),
-          git_token: token,
-        },
+        body,
         "POST",
         controller.signal,
       ).then(
         (result) => {
-          if (!controller.signal.aborted) setPreview(result);
+          if (!controller.signal.aborted) {
+            publish({ status: "ready", pipelines: result });
+          }
         },
         (error: Error) => {
-          if (!controller.signal.aborted) setError(error.message);
+          if (!controller.signal.aborted)
+            publish({ status: "error", message: error.message });
         },
       );
     }, 350);
@@ -124,12 +168,60 @@ function ManualGitFields({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [detecting, previewWorkspace, url, branch, token]);
-  function change(update: (value: string) => void, value: string) {
-    setPreview(undefined);
-    setError("");
-    update(value);
-  }
+  }, [detecting, workspaceId, checkout, file, onPreview]);
+  if (!detecting || onPreview) return null;
+  return (
+    <div className="source-pipeline-preview" role="status">
+      {preview.status === "error" ? (
+        <span>Could not preview the pipeline: {preview.message}</span>
+      ) : preview.status === "ready" ? (
+        preview.pipelines.map((pipeline) => (
+          <div key={pipeline.root_dir}>
+            Detected pipeline: <strong>{pipeline.name}</strong>
+            {pipeline.root_dir !== "." && <> · {pipeline.root_dir}</>}
+            {pipeline.check_static_output && (
+              <> · Static output will be checked after build</>
+            )}
+          </div>
+        ))
+      ) : (
+        <span>Detecting pipeline…</span>
+      )}
+    </div>
+  );
+}
+
+function ManualGitFields({
+  project,
+  previewWorkspace,
+  onPreview,
+  advanced,
+}: {
+  project?: Project;
+  previewWorkspace?: string;
+  onPreview?: PreviewHandler;
+  advanced?: ReactNode;
+}) {
+  const [url, setURL] = useState(project?.github ? "" : project?.git_url || "");
+  const [branch, setBranch] = useState(
+    project?.github ? "main" : project?.branch || "main",
+  );
+  const [token, setToken] = useState("");
+  const validURL = /^(https?|ssh|file):\/\/[^\s]+$/.test(url.trim());
+  const tokenField = (
+    <Field
+      label={
+        project?.has_git_token
+          ? "Repository token (leave blank to keep current)"
+          : "Repository token (optional)"
+      }
+      name="git_token"
+      type="password"
+      autoComplete="off"
+      value={token}
+      onChange={(e) => setToken(e.target.value)}
+    />
+  );
   return (
     <>
       <Field
@@ -137,7 +229,7 @@ function ManualGitFields({
         name="git_url"
         type="url"
         value={url}
-        onChange={(e) => change(setURL, e.target.value)}
+        onChange={(e) => setURL(e.target.value)}
         required
         placeholder="https://git.example.com/team/project.git"
       />
@@ -145,46 +237,30 @@ function ManualGitFields({
         label="Branch"
         name="branch"
         value={branch}
-        onChange={(e) => change(setBranch, e.target.value)}
+        onChange={(e) => setBranch(e.target.value)}
         required
       />
-      <Field
-        label={
-          project?.has_git_token
-            ? "Repository token (leave blank to keep current)"
-            : "Repository token (optional)"
+      {advanced === undefined ? (
+        tokenField
+      ) : (
+        <SourceAdvanced>
+          {tokenField}
+          {advanced}
+        </SourceAdvanced>
+      )}
+      <SourcePreview
+        workspaceId={previewWorkspace}
+        onPreview={onPreview}
+        checkout={
+          validURL && branch.trim()
+            ? JSON.stringify({
+                git_url: url.trim(),
+                branch: branch.trim(),
+                git_token: token,
+              })
+            : undefined
         }
-        name="git_token"
-        type="password"
-        autoComplete="off"
-        value={token}
-        onChange={(e) => change(setToken, e.target.value)}
       />
-      {detecting && (
-        <div className="small" role="status">
-          {error ? (
-            <span>Could not preview the pipeline: {error}</span>
-          ) : preview ? (
-            preview.map((pipeline) => (
-              <div key={pipeline.root_dir}>
-                Detected pipeline: <strong>{pipeline.name}</strong>
-                {pipeline.root_dir !== "." && <> · {pipeline.root_dir}</>}
-                {pipeline.check_static_output && (
-                  <> · Static output will be checked after build</>
-                )}
-              </div>
-            ))
-          ) : (
-            <span>Detecting pipeline…</span>
-          )}
-        </div>
-      )}
-      {deployOnCreate && (
-        <label className="inline-check">
-          <input type="checkbox" name="deploy_on_create" defaultChecked />
-          Deploy after creating
-        </label>
-      )}
     </>
   );
 }
@@ -196,7 +272,15 @@ function archiveSize(bytes: number) {
   return `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(size)} ${mib ? "MiB" : "KiB"}`;
 }
 
-function ArchiveField({ existing }: { existing?: string }) {
+function ArchiveField({
+  existing,
+  previewWorkspace,
+  onPreview,
+}: {
+  existing?: string;
+  previewWorkspace?: string;
+  onPreview?: PreviewHandler;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const hint = useId();
   const [file, setFile] = useState<File>();
@@ -275,6 +359,11 @@ function ArchiveField({ existing }: { existing?: string }) {
         </span>
       </button>
       <ErrorMessage error={error} />
+      <SourcePreview
+        workspaceId={previewWorkspace}
+        onPreview={onPreview}
+        file={file}
+      />
     </>
   );
 }
@@ -283,10 +372,14 @@ function GitHubFields({
   project,
   workspaceId,
   preserveDraft,
+  previewWorkspace,
+  onPreview,
 }: {
   project?: Project;
   workspaceId?: string;
   preserveDraft?: boolean;
+  previewWorkspace?: string;
+  onPreview?: PreviewHandler;
 }) {
   const [branch, setBranch] = useState(
     project?.github ? project.branch || "main" : "main",
@@ -429,6 +522,21 @@ function GitHubFields({
         value={branch}
         onChange={(event) => setBranch(event.target.value)}
         required
+      />
+      <SourcePreview
+        workspaceId={previewWorkspace}
+        onPreview={onPreview}
+        checkout={
+          selected && branch.trim()
+            ? JSON.stringify({
+                branch: branch.trim(),
+                github: {
+                  integration_id: selected.integration_id,
+                  repository_id: selected.repository_id,
+                },
+              })
+            : undefined
+        }
       />
     </>
   );

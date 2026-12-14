@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,13 +15,26 @@ import (
 
 func (a *Server) detectGitAPI(w http.ResponseWriter, r *http.Request, x *access) {
 	var input struct {
-		WorkspaceID string `json:"workspace_id"`
-		GitURL      string `json:"git_url"`
-		Branch      string `json:"branch"`
-		GitToken    string `json:"git_token"`
+		WorkspaceID string              `json:"workspace_id"`
+		GitURL      string              `json:"git_url"`
+		Branch      string              `json:"branch"`
+		GitToken    string              `json:"git_token"`
+		GitHub      *store.GitHubSource `json:"github"`
 	}
-	if decode(w, r, &input) != nil || strings.TrimSpace(input.GitURL) == "" {
-		fail(w, 400, "workspace and repository URL are required")
+	var archiveID string
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		body, archive, _, ok := a.stageProjectSource(w, r, x, nil)
+		if !ok {
+			return
+		}
+		archiveID = archive
+		defer os.Remove(a.sourceArchivePath(archiveID))
+		if json.Unmarshal(body, &input) != nil {
+			fail(w, 400, "invalid source preview")
+			return
+		}
+	} else if decode(w, r, &input) != nil || (input.GitHub == nil && strings.TrimSpace(input.GitURL) == "") {
+		fail(w, 400, "workspace and repository are required")
 		return
 	}
 	workspace, err := a.store.Get(input.WorkspaceID)
@@ -34,14 +48,21 @@ func (a *Server) detectGitAPI(w http.ResponseWriter, r *http.Request, x *access)
 		return
 	}
 	defer os.RemoveAll(dir)
-	branch := strings.TrimSpace(input.Branch)
-	if branch == "" {
-		branch = "main"
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	source := Record{GitURL: strings.TrimSpace(input.GitURL), GitToken: input.GitToken, Branch: branch}
-	if err := a.cloneGit(ctx, source, dir, nil); err != nil {
+	source := Record{WorkspaceID: workspace.ID, GitURL: strings.TrimSpace(input.GitURL), GitToken: input.GitToken, Branch: strings.TrimSpace(input.Branch), GitHub: input.GitHub}
+	switch {
+	case archiveID != "":
+		err = a.unpackSourceArchive(archiveID, dir)
+	case source.GitHub != nil:
+		err = a.cloneGitHubPreview(ctx, source, x, dir)
+	default:
+		if source.Branch == "" {
+			source.Branch = "main"
+		}
+		err = a.cloneGit(ctx, source, dir, nil)
+	}
+	if err != nil {
 		fail(w, 400, "could not check out the repository; check its URL, branch, and access")
 		return
 	}
@@ -58,6 +79,7 @@ func (a *Server) detectGitAPI(w http.ResponseWriter, r *http.Request, x *access)
 		Root              string `json:"root_dir"`
 		Name              string `json:"name"`
 		CheckStaticOutput bool   `json:"check_static_output,omitempty"`
+		Template          string `json:"template"`
 	}
 	result := make([]preview, 0, len(candidates))
 	for _, candidate := range candidates {
@@ -65,7 +87,7 @@ func (a *Server) detectGitAPI(w http.ResponseWriter, r *http.Request, x *access)
 		if name == "" {
 			name = candidate.Template
 		}
-		result = append(result, preview{candidate.RootDir, name, candidate.CheckStaticOutput})
+		result = append(result, preview{candidate.RootDir, name, candidate.CheckStaticOutput, candidate.Template})
 	}
 	reply(w, 200, result)
 }
