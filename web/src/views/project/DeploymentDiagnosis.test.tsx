@@ -42,7 +42,7 @@ it("previews settings without writing and submits only the shown diff on Apply",
   const change = within(table).getByRole("cell", {
     name: "Current: build. Proposed: dist.",
   });
-  expect(change).toHaveTextContent(/build\s*→\s*dist/);
+  expect(within(change).getByText("→")).toBeInTheDocument();
   expect(within(change).getByText("build").closest("del")).toBeInTheDocument();
   expect(
     within(change).getByText("dist").closest("strong"),
@@ -73,7 +73,7 @@ it("shows evidence for an inconclusive result without offering a fix", async () 
   ).not.toBeInTheDocument();
 });
 
-it("shows full long values with the arrow grouped with the proposed value", async () => {
+it("labels both long values without truncating them and keeps the arrow with the proposed value", async () => {
   const current = "node ./scripts/" + "old-release-".repeat(8) + "start.mjs";
   const proposed = "node ./scripts/" + "new-release-".repeat(8) + "start.mjs";
   vi.mocked(request).mockResolvedValueOnce({
@@ -85,12 +85,17 @@ it("shows full long values with the arrow grouped with the proposed value", asyn
   const change = screen.getByRole("cell", {
     name: `Current: ${current}. Proposed: ${proposed}.`,
   });
-  expect(within(change).getByText(current).closest("del")).toBeInTheDocument();
+  const previous = within(change)
+    .getByText(current)
+    .closest("del")?.parentElement;
+  expect(previous).toHaveTextContent("Current");
+  expect(previous).toHaveTextContent(current);
   const next = within(change)
     .getByText(proposed)
     .closest("strong")?.parentElement;
   expect(next).toHaveTextContent(/→/);
-  expect(within(next!).getByText(proposed)).toBeInTheDocument();
+  expect(next).toHaveTextContent("Proposed");
+  expect(next).toHaveTextContent(proposed);
 });
 
 it("flags a stale preview and does not offer to apply it again", async () => {
