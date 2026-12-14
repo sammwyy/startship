@@ -48,15 +48,24 @@ function renderView() {
     </QueryClientProvider>,
   );
 }
+async function openForm() {
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Add domain" }),
+  );
+}
 describe("workspace domains", () => {
   it("lists and registers allowed domains in the current workspace, separate from settings", async () => {
     renderView();
     await screen.findByRole("heading", { name: "Domains" });
     expect(request).toHaveBeenCalledWith("workspaces/team/domains");
     expect(
-      screen.getByText("example.com", { selector: ".domain-name > span" }),
+      screen.getByRole("heading", { name: "example.com" }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Workspace name")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Domain" }),
+    ).not.toBeInTheDocument();
+    await openForm();
     await userEvent.type(
       screen.getByRole("textbox", { name: "Domain" }),
       "new.example.com",
@@ -72,13 +81,12 @@ describe("workspace domains", () => {
   });
   it("registers root and subdomain access in one save when all projects are selected", async () => {
     renderView();
+    await openForm();
     await userEvent.type(
       await screen.findByRole("textbox", { name: "Domain" }),
       "https://NEW.example.com/",
     );
-    await userEvent.click(
-      screen.getByLabelText("Also allow subdomains, such as app.example.com"),
-    );
+    await userEvent.click(screen.getByLabelText("Include all subdomains"));
     await userEvent.click(
       screen.getByRole("button", { name: "Project access" }),
     );
@@ -94,12 +102,13 @@ describe("workspace domains", () => {
   });
   it("only sets descendant policy for a wildcard and keeps destructive options opt-in", async () => {
     renderView();
+    await openForm();
     await userEvent.type(
       await screen.findByRole("textbox", { name: "Domain" }),
       "*.new.example.com",
     );
     expect(
-      screen.queryByLabelText("Also allow subdomains, such as app.example.com"),
+      screen.queryByLabelText("Include all subdomains"),
     ).not.toBeInTheDocument();
     await userEvent.click(screen.getByText("Advanced options"));
     await userEvent.click(
@@ -137,6 +146,7 @@ describe("workspace domains", () => {
       return { can_manage: true, domains: added ? [domain] : [] };
     });
     renderView();
+    await openForm();
     await userEvent.type(
       await screen.findByRole("textbox", { name: "Domain" }),
       "new.example.com",
@@ -145,20 +155,113 @@ describe("workspace domains", () => {
     expect(
       await screen.findByRole("heading", { name: "Project assignments" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "new.example.com project access" }),
+    ).toHaveFocus();
+    expect(
+      screen.queryByRole("textbox", { name: "Domain" }),
+    ).not.toBeInTheDocument();
   });
   it("keeps domains visible without exposing management controls to read-only members", async () => {
     canManage = false;
     renderView();
     await screen.findByRole("heading", { name: "Domains" });
     expect(
-      screen.getByText("example.com", { selector: ".domain-name > span" }),
+      screen.getByRole("heading", { name: "example.com" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Add domain" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Remove" }),
+      screen.queryByRole("button", { name: "Remove example.com" }),
     ).not.toBeInTheDocument();
+  });
+  it("discards a cancelled draft and restores focus to the add action", async () => {
+    renderView();
+    await openForm();
+    const hostname = screen.getByRole("textbox", { name: "Domain" });
+    expect(hostname).toHaveFocus();
+    await userEvent.type(hostname, "draft.example.com");
+    await userEvent.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("textbox", { name: "Domain" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add domain" })).toHaveFocus();
+    await openForm();
+    expect(screen.getByRole("textbox", { name: "Domain" })).toHaveValue("");
+  });
+  it("searches domains and combines DNS status filters without changing their policies", async () => {
+    vi.mocked(request).mockResolvedValue({
+      can_manage: true,
+      domains: [
+        {
+          id: "verified",
+          name: "example.com",
+          apex: true,
+          verified: true,
+          policies: { apex: "all" },
+          routes: 2,
+        },
+        {
+          id: "pending",
+          name: "apps.example.net",
+          subdomains: true,
+          verified: false,
+          policies: { descendants: "restricted" },
+          routes: 0,
+        },
+      ],
+    });
+    renderView();
+    await screen.findByRole("article", { name: "example.com" });
+    await userEvent.click(screen.getByRole("button", { name: "Needs DNS 1" }));
+    expect(
+      screen.queryByRole("article", { name: "example.com" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole("article", { name: "apps.example.net" }),
+      ).getByText("Restricted"),
+    ).toBeInTheDocument();
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Search domains" }),
+      "MISSING",
+    );
+    expect(
+      screen.getByRole("heading", { name: "No matching domains" }),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Clear filters" }),
+    );
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it("shows the DNS record on demand and verifies the specific domain", async () => {
+    vi.mocked(request).mockResolvedValue({
+      can_manage: true,
+      domains: [
+        {
+          id: "pending",
+          name: "pending.example.com",
+          apex: true,
+          routes: 0,
+          verification_record: "_startship.pending.example.com",
+          verification_token: "public-dns-proof",
+        },
+      ],
+    });
+    renderView();
+    await userEvent.click(await screen.findByText("DNS setup instructions"));
+    expect(screen.getByText("_startship.pending.example.com")).toBeVisible();
+    expect(screen.getByText("public-dns-proof")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Verify DNS" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "workspaces/team/domains/pending/verify",
+        undefined,
+        "POST",
+      ),
+    );
   });
   it("sets apex policy and explicitly detaches affected routes", async () => {
     vi.mocked(request).mockImplementation(async (path) => {
