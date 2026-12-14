@@ -67,7 +67,13 @@ export function CanaryRollout({
   const live = rollout?.state === "running";
   const enabled = environment?.state === "enabled";
   const canEdit = status?.can_manage && !pending && !unavailable;
-  const stableLabel = status?.stable_deployment_id?.slice(0, 8);
+  function releaseLabel(id?: string) {
+    return (releases.find((release) => release.id === id)?.commit || id)?.slice(
+      0,
+      8,
+    );
+  }
+  const stableLabel = releaseLabel(status?.stable_deployment_id);
   const options = [
     ...(hasProjectSource(project)
       ? [{ value: "latest", label: "Build current source" }]
@@ -130,13 +136,41 @@ export function CanaryRollout({
     }
   }
   return (
-    <section className="panel canary-panel" aria-label="Canary rollout">
+    <section
+      className={`panel canary-panel${!rollout && !starting ? " canary-idle" : ""}`}
+      aria-label="Canary rollout"
+    >
       <header className="canary-header">
         <div>
           <h2>Canary rollout</h2>
-          <p className="small muted">
-            Run a second release alongside stable and control how much traffic
-            it receives.
+          <p role={unavailable || (rollout && !live) ? "status" : undefined}>
+            {unavailable ? (
+              "Live rollout status is unavailable."
+            ) : !status ? (
+              "Loading rollout status…"
+            ) : starting ? (
+              "Run a second release alongside stable without replacing it."
+            ) : rollout ? (
+              live ? (
+                "Compare release performance and manage the traffic split."
+              ) : (
+                <>
+                  Preparing release{" "}
+                  <code>{releaseLabel(rollout.deployment_id)}</code>. Stable
+                  still serves 100% of traffic.
+                </>
+              )
+            ) : status.last_outcome === "canary_guardrail" ? (
+              "Auto-rollback returned all traffic to stable after the canary exceeded its 5xx limit."
+            ) : status.last_outcome === "canary_aborted" ? (
+              "Canary aborted. Stable serves 100% of traffic."
+            ) : stableLabel ? (
+              <>
+                Stable <code>{stableLabel}</code> serves 100% of traffic.
+              </>
+            ) : (
+              "Deploy a stable release before starting a canary."
+            )}
           </p>
         </div>
         {status?.can_manage && !rollout && !starting && (
@@ -150,32 +184,6 @@ export function CanaryRollout({
           </button>
         )}
       </header>
-      {unavailable ? (
-        <p className="muted small" role="status">
-          Live rollout status is unavailable.
-        </p>
-      ) : !status ? (
-        <p className="muted small">Loading rollout status…</p>
-      ) : (
-        !rollout &&
-        !starting && (
-          <p className="muted small">
-            {status.last_outcome === "canary_guardrail"
-              ? "Auto-rollback returned all traffic to stable after the canary exceeded its 5xx limit."
-              : status.last_outcome === "canary_aborted"
-                ? "Canary aborted. Stable is serving all traffic."
-                : stableLabel
-                  ? `Stable ${stableLabel} is serving all traffic.`
-                  : "Deploy a stable release before starting a canary."}
-          </p>
-        )
-      )}
-      {rollout && !live && (
-        <p className="muted small" role="status">
-          Preparing release <code>{rollout.deployment_id.slice(0, 8)}</code>.
-          Stable is still serving all traffic.
-        </p>
-      )}
       {live && rollout && (
         <div className="canary-comparison">
           <div className="canary-allocations">
@@ -208,7 +216,7 @@ export function CanaryRollout({
                 </tr>
                 <tr>
                   <th scope="row">
-                    Canary <code>{rollout.deployment_id.slice(0, 8)}</code>
+                    Canary <code>{releaseLabel(rollout.deployment_id)}</code>
                   </th>
                   {metricCells(status.metrics.canary)}
                 </tr>
@@ -241,7 +249,7 @@ export function CanaryRollout({
             </>
           )}
           <fieldset disabled={!canEdit || !enabled}>
-            <legend>Traffic split</legend>
+            <legend>Traffic split controls</legend>
             <label className="canary-weight">
               <span>
                 Canary traffic <strong>{policy.weight}%</strong>
@@ -373,6 +381,7 @@ export function CanaryRollout({
               <>
                 <button
                   type="submit"
+                  className="canary-save"
                   disabled={!canEdit || !enabled || !valid || !dirty}
                 >
                   Save split

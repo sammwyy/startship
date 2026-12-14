@@ -1,8 +1,11 @@
 .canary-panel {
   display: grid;
   gap: 16px;
-  margin-block: 12px;
-  padding: 18px;
+  margin-block: 16px;
+  padding: 16px;
+}
+.canary-idle {
+  padding-block: 12px;
 }
 .canary-panel h2,
 .canary-panel p {
@@ -10,6 +13,17 @@
 }
 .canary-panel h2 + p {
   margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.canary-panel code {
+  font-family: ui-monospace, monospace;
+}
+.canary-header > div {
+  min-width: 0;
+}
+.canary-header > button {
+  flex: none;
 }
 .canary-header,
 .canary-allocations,
@@ -19,17 +33,16 @@
   gap: 12px;
   align-items: center;
 }
-.canary-header,
 .canary-options,
 .canary-actions {
   flex-wrap: wrap;
 }
 .canary-comparison {
   display: grid;
-  gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  padding: 12px;
+  gap: 10px;
+  border-radius: 8px;
+  background: var(--raised);
+  padding: 14px 16px;
   overflow-x: auto;
   font-variant-numeric: tabular-nums;
 }
@@ -40,9 +53,9 @@
 .canary-track {
   display: flex;
   justify-content: flex-end;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--line);
+  height: 6px;
+  border-radius: 4px;
+  background: var(--line-strong);
   overflow: hidden;
 }
 .canary-track > div {
@@ -50,17 +63,21 @@
 }
 .canary-comparison table {
   width: 100%;
-  margin-top: 3px;
   border-collapse: collapse;
   font-size: 13px;
 }
 .canary-comparison th,
 .canary-comparison td {
   white-space: nowrap;
+  font-size: 12px;
   font-weight: 500;
-  padding: 8px 0 4px 12px;
+  padding: 6px 0 0 12px;
   text-align: right;
-  border-bottom: 0;
+  border: 0;
+  background: transparent;
+}
+.canary-comparison tbody tr:hover {
+  background: transparent;
 }
 .canary-comparison th:first-child {
   text-align: left;
@@ -69,19 +86,16 @@
 .canary-comparison thead th,
 .canary-comparison code {
   color: var(--muted);
-}
-.canary-comparison code {
   font-size: 11px;
 }
 .canary-form,
-.canary-form fieldset,
-.canary-form label {
+.canary-form fieldset {
   display: grid;
-  gap: 8px;
+  gap: 12px;
 }
 .canary-form fieldset {
   margin: 0;
-  padding: 10px 0 0;
+  padding: 8px 0 0;
   border: 0;
   min-width: 0;
 }
@@ -89,9 +103,17 @@
   font-weight: 600;
   padding: 0;
 }
+.canary-form fieldset label {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+}
 .canary-form input[type="range"] {
+  display: block;
   width: 100%;
   padding: 0;
+  border: 0;
+  background: transparent;
   accent-color: var(--accent-ink);
 }
 .canary-form .service-picker {
@@ -106,6 +128,11 @@
 .canary-options label {
   display: inline-flex;
   align-items: center;
+  gap: 7px;
+  min-height: 24px;
+}
+.canary-options input[type="checkbox"] {
+  margin: 0;
 }
 .canary-thresholds {
   display: grid;
@@ -114,4 +141,12 @@
 }
 .canary-actions {
   justify-content: flex-end;
+}
+.canary-save {
+  margin-inline-end: auto;
+}
+@media (max-width: 420px) {
+  .canary-header {
+    flex-wrap: wrap;
+  }
 }

@@ -90,6 +90,28 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("deployment history", () => {
+  it("shows stable traffic and setup together in the idle canary header", () => {
+    state.staging = true;
+    state.canary = {
+      stable_deployment_id: "newest",
+      can_manage: true,
+      rollout: null,
+      metrics: null,
+    };
+    render(
+      <MemoryRouter>
+        <DeploymentsView />
+      </MemoryRouter>,
+    );
+    const panel = screen.getByRole("region", { name: "Canary rollout" });
+    const header = within(panel).getByRole("heading").closest("header")!;
+    expect(header).toHaveTextContent("Stable newest serves 100% of traffic.");
+    expect(within(header).getByRole("code")).toHaveTextContent("newest");
+    expect(
+      within(header).getByRole("button", { name: "Set up canary" }),
+    ).toBeEnabled();
+  });
+
   it("compares live metrics and applies environment-scoped canary controls", async () => {
     state.staging = true;
     state.canary = {
