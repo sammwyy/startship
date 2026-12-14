@@ -42,6 +42,7 @@ beforeEach(async () => {
   const paths = [
     "assets/svg/logo-brand.svg",
     "assets/svg/logo-currentcolor.svg",
+    "assets/svg/logo-on-light.svg",
     "assets/svg/mark-currentcolor.svg",
     "assets/favicon/favicon.svg",
     "assets/favicon/favicon.ico",
@@ -83,6 +84,7 @@ beforeEach(async () => {
     fixtureMark,
   );
   await writeFile(join(source, "assets/tokens.css"), fixtureTokens);
+  await writeFile(join(source, "assets/svg/logo-on-light.svg"), fixtureMark);
   await cp(
     join(kit, "social/avatar.png"),
     join(source, "assets/social/og-image.png"),
@@ -105,6 +107,7 @@ it("uses the complete local kit and leaves the bundled files as-is", async () =>
   const { output } = await sync({ STARTSHIP_BRANDING_DIR: source });
   expect(output["mark-currentcolor.svg"].toString()).toBe(fixtureMark);
   expect(output["tokens.css"].toString()).toBe(fixtureTokens);
+  expect(output["logo-on-light.svg"].toString()).toBe(fixtureMark);
   expect(output["og-image.png"]).toEqual(
     await readFile(join(source, "assets/social/og-image.png")),
   );

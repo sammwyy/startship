@@ -11,6 +11,7 @@ const bundledPublic = fileURLToPath(new URL("../public/", import.meta.url));
 const required = [
   "assets/svg/logo-brand.svg",
   "assets/svg/logo-currentcolor.svg",
+  "assets/svg/logo-on-light.svg",
   "assets/svg/mark-currentcolor.svg",
   "assets/favicon/favicon.svg",
   "assets/favicon/favicon.ico",

@@ -7,13 +7,22 @@ export function InstanceScreen({ children }: { children: ReactNode }) {
   return (
     <div className="instance-screen">
       <header className="instance-header">
-        <img
-          className="instance-logo"
-          src="/logo-brand.svg"
-          alt="Startship"
-          width="120"
-          height="27"
-        />
+        <span role="img" aria-label="Startship">
+          <img
+            className="instance-logo-dark"
+            src="/logo-brand.svg"
+            alt=""
+            width="120"
+            height="27"
+          />
+          <img
+            className="instance-logo-light"
+            src="/logo-on-light.svg"
+            alt=""
+            width="120"
+            height="27"
+          />
+        </span>
         <ThemeButton />
       </header>
       <main className="instance-main">

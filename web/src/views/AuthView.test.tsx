@@ -35,10 +35,9 @@ describe("authentication forms", () => {
     expect(
       screen.getByRole("status", { name: "Loading Startship" }),
     ).toBeVisible();
-    expect(screen.getByRole("img", { name: "Startship" })).toHaveAttribute(
-      "src",
-      "/logo-brand.svg",
-    );
+    expect(
+      screen.getByRole("img", { name: "Startship" }).firstElementChild,
+    ).toHaveAttribute("src", "/logo-brand.svg");
     expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
   });
   it("shows the instance host and signs in with the supplied account", async () => {
@@ -46,9 +45,14 @@ describe("authentication forms", () => {
     expect(
       screen.getByRole("heading", { name: "Sign in to Startship" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Startship" })).toHaveAttribute(
+    const logo = screen.getByRole("img", { name: "Startship" });
+    expect(logo.querySelector(".instance-logo-dark")).toHaveAttribute(
       "src",
       "/logo-brand.svg",
+    );
+    expect(logo.querySelector(".instance-logo-light")).toHaveAttribute(
+      "src",
+      "/logo-on-light.svg",
     );
     expect(screen.getByText(window.location.host)).toBeInTheDocument();
     const user = userEvent.setup();

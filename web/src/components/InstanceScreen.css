@@ -16,11 +16,13 @@
   padding: 14px clamp(18px, 4vw, 48px);
   border-bottom: 1px solid var(--line);
 }
-.instance-logo {
-  box-sizing: content-box;
-  padding: 8px 12px;
-  background: var(--startship-ink, #0d1112);
-  border-radius: 7px;
+.instance-logo-dark,
+:root[data-theme="light"] .instance-logo-light {
+  display: block;
+}
+.instance-logo-light,
+:root[data-theme="light"] .instance-logo-dark {
+  display: none;
 }
 .instance-main {
   display: grid;
