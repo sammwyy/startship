@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -38,6 +39,24 @@ func hasServerEntry(root string) bool {
 }
 
 var staticOutputDirs = []string{"dist", "build", "out", "public"}
+
+func (a *Server) logStaticOutputOnRuntimeFailure(checkout string, built Record, out io.Writer) {
+	p := built.Pipeline
+	if built.Image == "" || p == nil || p.Deploy.Command != "npm start" ||
+		p.Build.Dockerfile != "" || externalEngine(p) {
+		return
+	}
+	root, err := checkoutRoot(checkout, built.RootDir)
+	if err != nil || !nodeStaticCandidate(root) {
+		return
+	}
+	extract := filepath.Join(a.data, "builds", built.ID+"-diagnosis")
+	defer os.RemoveAll(extract)
+	artifact, err := detectStaticArtifact(root, extract, built.Image, "startship-diagnosis-"+built.ID)
+	if err == nil && artifact == "dist" {
+		fmt.Fprintln(out, verifiedStaticDistLog)
+	}
+}
 
 func detectStaticArtifact(source, extract, image, name string) (string, error) {
 	if err := os.MkdirAll(extract, 0700); err != nil {

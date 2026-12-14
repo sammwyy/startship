@@ -11,16 +11,17 @@ import (
 	"github.com/sammwyy/startship/internal/pipeline"
 )
 
-const astroFailureLog = `#10 1.240 [build] directory: /app/dist/
+const astroFailureLog = `#10 1.184 10:19:30 [build] output: "static"
+#10 1.185 10:19:30 [build] directory: /app/dist/
 #10 1.731 [build] Complete!
-ERROR: failed to calculate checksum: "/app/build": not found
+#11 ERROR: failed to calculate checksum: "/app/build": not found
 Project deployment failed: docker: exit status 1`
 
-const docsFailureLog = `#10 1.240 dist/index.html  4.86 kB
-#10 1.731 build complete
+const docsFailureLog = `#10 0.455 Built 23 documentation pages; all internal links checked.
 Runtime logs:
 npm error Missing script: "start"
-Container failed: container has no network IP`
+Container failed: container has no network IP
+` + verifiedStaticDistLog
 
 func TestDiagnoseDeployment(t *testing.T) {
 	for _, tc := range []struct {
@@ -30,10 +31,15 @@ func TestDiagnoseDeployment(t *testing.T) {
 		changes                         []pipelineChange
 	}{
 		{"astro", "sveltekit", astroFailureLog, "high", pipeline.Deploy{Artifact: "build", Command: "node build", Image: "node:22-alpine"},
-			[]string{`#10 1.240 [build] directory: /app/dist/`, `ERROR: failed to calculate checksum: "/app/build": not found`},
+			[]string{`#10 1.184 10:19:30 [build] output: "static"`, `#10 1.185 10:19:30 [build] directory: /app/dist/`, `#11 ERROR: failed to calculate checksum: "/app/build": not found`},
+			[]pipelineChange{{"deploy.artifact", "build", "dist"}, {"deploy.static", false, true}, {"deploy.command", "node build", ""}}},
+		{"astro already serves static", "sveltekit", astroFailureLog, "high", pipeline.Deploy{Artifact: "build", Static: true},
+			[]string{`#10 1.184 10:19:30 [build] output: "static"`, `#10 1.185 10:19:30 [build] directory: /app/dist/`, `#11 ERROR: failed to calculate checksum: "/app/build": not found`},
 			[]pipelineChange{{"deploy.artifact", "build", "dist"}}},
+		{"astro server output", "sveltekit", strings.Replace(astroFailureLog, `output: "static"`, `output: "server"`, 1), "high", pipeline.Deploy{Artifact: "build", Command: "node build"},
+			[]string{`#10 1.185 10:19:30 [build] directory: /app/dist/`, `#11 ERROR: failed to calculate checksum: "/app/build": not found`}, nil},
 		{"docs", "node", docsFailureLog, "high", pipeline.Deploy{Command: "npm start"},
-			[]string{`#10 1.240 dist/index.html  4.86 kB`, `npm error Missing script: "start"`},
+			[]string{verifiedStaticDistLog, `npm error Missing script: "start"`},
 			[]pipelineChange{{"deploy.artifact", "", "dist"}, {"deploy.static", false, true}, {"deploy.command", "npm start", ""}}},
 		{"inconclusive", "node", "Building project\nERROR: dependency registry timed out\nProject deployment failed: exit status 1",
 			"inconclusive", pipeline.Deploy{Command: "npm start"},

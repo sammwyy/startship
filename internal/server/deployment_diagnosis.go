@@ -13,10 +13,14 @@ import (
 	"github.com/sammwyy/startship/internal/store"
 )
 
-const runtimeFailureLogHeader = "Runtime logs:"
+const (
+	runtimeFailureLogHeader = "Runtime logs:"
+	verifiedStaticDistLog   = "Static build output verified: /app/dist/index.html"
+)
 
 var (
 	astroDistLine             = regexp.MustCompile(`\[build\]\s+directory:\s+(?:\S*/)?dist/?$`)
+	astroStaticLine           = regexp.MustCompile(`\[build\]\s+output:\s+"static"$`)
 	distIndexLine             = regexp.MustCompile(`(?:^|\s)(?:\./|/app/)?dist/index\.html(?:\s|$)`)
 	missingBuildPath          = regexp.MustCompile(`(?i)(?:^|[\s"'=:])/app/build/?(?:/\.|["'/:\s]|$)`)
 	errFixChanged             = errors.New("the pipeline or proposed fix changed; review the current settings before applying")
@@ -44,7 +48,7 @@ func diagnoseDeployment(release, built, project Record) deploymentDiagnosis {
 		Evidence:    []string{},
 		Confidence:  "inconclusive",
 	}
-	var astro, missingPath, staticIndex, missingStart string
+	var astro, astroStatic, missingPath, staticIndex, missingStart string
 	inRuntimeLogs := false
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
@@ -56,9 +60,11 @@ func diagnoseDeployment(release, built, project Record) deploymentDiagnosis {
 			inRuntimeLogs = false
 		case !inRuntimeLogs && astroDistLine.MatchString(line):
 			astro = line
+		case !inRuntimeLogs && astroStaticLine.MatchString(line):
+			astroStatic = line
 		case !inRuntimeLogs && distIndexLine.MatchString(line):
 			staticIndex = line
-		case !inRuntimeLogs && missingBuildPath.MatchString(line) &&
+		case missingPath == "" && !inRuntimeLogs && missingBuildPath.MatchString(line) &&
 			(strings.Contains(lower, "not found") || strings.Contains(lower, "no such file") || strings.Contains(lower, "could not find")):
 			missingPath = line
 		case inRuntimeLogs && strings.HasPrefix(lower, "npm ") && strings.Contains(lower, `missing script: "start"`):
@@ -76,18 +82,22 @@ func diagnoseDeployment(release, built, project Record) deploymentDiagnosis {
 			result.Explanation = "Astro built to dist, but the pinned SvelteKit pipeline looked for /app/build."
 			correctionHint = "Change the artifact path to dist without switching templates."
 			result.Evidence = []string{astro, missingPath}
-			if configured.Artifact == failed.Artifact {
-				changes = []pipelineChange{{"deploy.artifact", failed.Artifact, "dist"}}
+			if astroStatic != "" {
+				result.Evidence = append([]string{astroStatic}, result.Evidence...)
+			}
+			if configured.Artifact == failed.Artifact && configured.Static == failed.Static &&
+				(failed.Static || astroStatic != "" && configured.Command == failed.Command) {
+				changes = staticDistChanges(failed)
+				if !failed.Static {
+					correctionHint = "Serve dist as static files without switching templates or running the SvelteKit start command."
+				}
 			}
 		case staticIndex != "" && missingStart != "" && failed.Command == "npm start" && !failed.Static:
 			result.Explanation = "The build produced dist/index.html, but npm start failed because package.json has no start script."
 			correctionHint = "This pipeline can serve dist directly instead."
 			result.Evidence = []string{staticIndex, missingStart}
 			if configured.Command == failed.Command && !configured.Static && configured.Artifact == failed.Artifact {
-				changes = []pipelineChange{{"deploy.static", false, true}, {"deploy.command", failed.Command, ""}}
-				if failed.Artifact != "dist" {
-					changes = append([]pipelineChange{{"deploy.artifact", failed.Artifact, "dist"}}, changes...)
-				}
+				changes = staticDistChanges(failed)
 			}
 		}
 		if result.Confidence == "inconclusive" && len(result.Evidence) != 0 {
@@ -95,7 +105,7 @@ func diagnoseDeployment(release, built, project Record) deploymentDiagnosis {
 			switch {
 			case len(changes) > 0 && project.Pipeline != nil && correctionSettingsChanged(project.Pipeline, built.Pipeline, changes):
 				result.Explanation += " The pipeline settings changed since this failure. Your current settings were left as is."
-			case canCorrectPipeline(release, built, project, changes):
+			case canCorrectPipeline(release, project, changes):
 				result.Changes = changes
 				result.Explanation += " " + correctionHint
 			default:
@@ -124,7 +134,21 @@ func diagnoseDeployment(release, built, project Record) deploymentDiagnosis {
 	return result
 }
 
-func canCorrectPipeline(release, built, project Record, changes []pipelineChange) bool {
+func staticDistChanges(failed pipeline.Deploy) []pipelineChange {
+	var changes []pipelineChange
+	if failed.Artifact != "dist" {
+		changes = append(changes, pipelineChange{"deploy.artifact", failed.Artifact, "dist"})
+	}
+	if !failed.Static {
+		changes = append(changes, pipelineChange{"deploy.static", false, true})
+		if failed.Command != "" {
+			changes = append(changes, pipelineChange{"deploy.command", failed.Command, ""})
+		}
+	}
+	return changes
+}
+
+func canCorrectPipeline(release, project Record, changes []pipelineChange) bool {
 	if len(changes) == 0 || project.Pipeline == nil || project.BuildType == "" || project.BuildType == "auto" ||
 		project.BuildType != release.BuildType || filepath.Clean(project.RootDir) != filepath.Clean(release.RootDir) ||
 		project.GitURL != release.GitURL || project.Branch != release.Branch || project.SourceArchiveID != release.SourceArchiveID {
@@ -133,7 +157,7 @@ func canCorrectPipeline(release, built, project Record, changes []pipelineChange
 	current := project.Pipeline
 	if servesStaticFiles(changes) {
 		// The static extractor expects dist to remain under the build working directory.
-		return current.Deploy.Image == "" && current.Build.Dockerfile == "" && !externalEngine(current)
+		return current.Build.Dockerfile == "" && !externalEngine(current)
 	}
 	return true
 }
