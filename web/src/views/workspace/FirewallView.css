@@ -159,22 +159,6 @@
   overflow-x: auto;
   width: 100%;
 }
-.fw-table table {
-  width: 100%;
-}
-.fw-table :is(th, td) {
-  padding: 9px 18px;
-  font-size: 12px;
-}
-.fw-table td {
-  vertical-align: middle;
-}
-.fw-table th {
-  font-size: 10px;
-}
-.fw-table code {
-  font-size: 11px;
-}
 .fw-table small {
   display: block;
   margin-top: 4px;
@@ -747,7 +731,6 @@ fieldset.fw-form-grid {
   }
   .fw-table td::before {
     content: attr(data-label);
-    font-size: 10px;
     color: var(--muted);
   }
   .fw-table td.fw-client {

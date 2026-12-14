@@ -117,16 +117,9 @@ textarea.blueprint-yaml {
   margin: 0;
 }
 
-.blueprint-diff table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
 .blueprint-diff :is(th, td) {
-  padding: 6px 12px;
-  border-top: 1px solid var(--line);
-  font-size: 11px;
-  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .blueprint-diff td:first-child {

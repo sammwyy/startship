@@ -758,7 +758,6 @@
     border: 0;
     padding: 0;
     margin-bottom: 18px;
-    font-size: 12px;
   }
   .workspace-domain-list td:last-child {
     margin-bottom: 0;
@@ -767,7 +766,6 @@
     content: attr(data-label);
     display: block;
     color: var(--muted);
-    font-size: 11px;
     margin-bottom: 6px;
   }
   .workspace-domain-list .domain-name {
@@ -1760,21 +1758,28 @@
   gap: 12px;
 }
 .diagnosis-preview table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  font-size: 12px;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .diagnosis-preview caption {
   text-align: left;
   font-weight: 600;
+  padding-bottom: 4px;
 }
-.diagnosis-preview th,
-.diagnosis-preview td {
-  padding: 7px 5px;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
+.diagnosis-preview tr > :first-child {
+  width: 34%;
+}
+.diagnosis-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.diagnosis-change :is(del, span) {
+  color: var(--muted);
+}
+.diagnosis-change code {
+  font-size: inherit;
 }
 .diagnosis-actions {
   justify-content: flex-end;

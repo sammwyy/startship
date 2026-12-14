@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError, request } from "../../services/api";
 import { DeploymentDiagnosis } from "./DeploymentDiagnosis";
@@ -37,8 +37,16 @@ it("previews settings without writing and submits only the shown diff on Apply",
     .mockResolvedValueOnce({ applied: true });
   showDiagnosis();
   fireEvent.click(await screen.findByRole("button", { name: "Preview fix" }));
-  expect(screen.getByRole("cell", { name: "build" })).toBeInTheDocument();
-  expect(screen.getByRole("cell", { name: "dist" })).toBeInTheDocument();
+  const table = screen.getByRole("table", { name: "Project pipeline changes" });
+  expect(within(table).getAllByRole("columnheader")).toHaveLength(2);
+  const change = within(table).getByRole("cell", {
+    name: "Current: build. Proposed: dist.",
+  });
+  expect(change).toHaveTextContent(/build\s*→\s*dist/);
+  expect(within(change).getByText("build").closest("del")).toBeInTheDocument();
+  expect(
+    within(change).getByText("dist").closest("strong"),
+  ).toBeInTheDocument();
   expect(request).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "Apply fix" }));
   expect(await screen.findByRole("status")).toHaveTextContent(

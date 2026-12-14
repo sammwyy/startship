@@ -55,20 +55,6 @@
   overflow-x: auto;
 }
 
-.env-group-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.85rem;
-  text-align: left;
-}
-
-.env-group-table th,
-.env-group-table td {
-  padding: 0.6rem 0.55rem;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
 .env-group-table code {
   display: inline-block;
   white-space: pre-wrap;
@@ -76,12 +62,6 @@
   max-width: 24rem;
 }
 
-.env-group-table thead th {
-  opacity: 0.75;
-  font-weight: 500;
-}
-
-.env-group-table tbody tr,
 .env-group-use {
   border-top: 1px solid var(--line);
 }

@@ -103,19 +103,25 @@ export function DeploymentDiagnosis({ release }: { release: string }) {
                 <thead>
                   <tr>
                     <th scope="col">Setting</th>
-                    <th scope="col">Current</th>
-                    <th scope="col">Proposed</th>
+                    <th scope="col">Change</th>
                   </tr>
                 </thead>
                 <tbody>
                   {preview.changes.map(({ field, current, proposed }) => (
                     <tr key={field}>
                       <th scope="row">{fields[field]}</th>
-                      <td>
-                        <code>{settingValue(current)}</code>
-                      </td>
-                      <td>
-                        <code>{settingValue(proposed)}</code>
+                      <td
+                        aria-label={`Current: ${settingValue(current)}. Proposed: ${settingValue(proposed)}.`}
+                      >
+                        <div className="diagnosis-change">
+                          <del>
+                            <code>{settingValue(current)}</code>
+                          </del>
+                          <span aria-hidden="true">→</span>
+                          <strong>
+                            <code>{settingValue(proposed)}</code>
+                          </strong>
+                        </div>
                       </td>
                     </tr>
                   ))}

@@ -110,31 +110,14 @@
   min-height: 220px;
 }
 
-.requests-table-wrap table {
-  width: 100%;
-  border-collapse: collapse;
-  font:
-    11px ui-monospace,
-    monospace;
-}
-
 .requests-table-wrap th {
   position: sticky;
   top: 0;
   background: var(--panel);
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--faint);
-  font-weight: 400;
 }
 
-.requests-table-wrap th,
 .requests-table-wrap td {
-  padding: 9px 16px;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .requests-table-wrap th:nth-child(n + 4),

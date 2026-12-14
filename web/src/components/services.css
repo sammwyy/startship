@@ -71,11 +71,8 @@
 }
 .service-table-head,
 .volume-table-head {
-  color: var(--muted);
-  font-size: 10px;
   padding-top: 12px;
   padding-bottom: 12px;
-  background: color-mix(in srgb, var(--raised) 35%, var(--panel));
 }
 .service-table-row,
 .volume-table-row {
