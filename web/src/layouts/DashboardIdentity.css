@@ -12,6 +12,9 @@
   --identity-edge: #ffffff0d;
   --identity-selected: #eef1ea;
   --identity-selected-text: #242923;
+  --identity-primary-fill: #dce9c5;
+  --identity-primary-text: #24311f;
+  --identity-primary-label: #41562f;
   --identity-attention: #453a26;
   --identity-attention-text: #f5dba6;
   --identity-resting: #383348;
@@ -41,6 +44,9 @@
   --identity-edge: #ffffffb3;
   --identity-selected: #292e29;
   --identity-selected-text: #fff;
+  --identity-primary-fill: #202722;
+  --identity-primary-text: #f6f8f2;
+  --identity-primary-label: #d0e6aa;
   --identity-attention: #fff0cf;
   --identity-attention-text: #70501b;
   --identity-resting: #ece5fb;
@@ -186,10 +192,10 @@
 }
 
 .sidebar-layout .workspace-status .workspace-stat-projects {
-  --muted: #d0e6aa;
-  color: #f6f8f2;
-  background: #202722;
-  border-color: #202722;
+  --muted: var(--identity-primary-label);
+  color: var(--identity-primary-text);
+  background: var(--identity-primary-fill);
+  border-color: var(--identity-primary-fill);
 }
 
 .sidebar-layout
