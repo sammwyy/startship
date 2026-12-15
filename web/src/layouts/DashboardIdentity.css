@@ -138,6 +138,19 @@
   margin-bottom: 12px;
 }
 
+:root[data-theme="light"] .sidebar-layout .sidebar-top {
+  --dashboard-brand-accent: var(--startship-lime-on-light, #4d7c0f);
+}
+
+:root[data-theme="light"] .sidebar-layout .dashboard-brand::before {
+  /* The split falls in the logo's clear space, between mark and wordmark. */
+  background: linear-gradient(
+    90deg,
+    var(--dashboard-brand-accent) 29%,
+    var(--startship-ink, #0d1112) 29%
+  );
+}
+
 .sidebar-layout .sidebar-selector {
   border-radius: 14px;
 }
