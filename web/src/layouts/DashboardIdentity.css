@@ -1,0 +1,289 @@
+/* Dashboard component identity. Navigation, page grids and content stay intact. */
+:root[data-dashboard-context],
+:root[data-dashboard-context]:not([data-theme="light"]) {
+  --workspace-backdrop: #1a1c1b;
+  --project-backdrop: #232524;
+  --system-backdrop: #2b2d2c;
+  --workspace-capsule: #242725;
+  --project-capsule: #2d302e;
+  --system-capsule: #363936;
+  --identity-card: #303431;
+  --identity-inset: #272b28;
+  --identity-edge: #ffffff0d;
+  --identity-selected: #eef1ea;
+  --identity-selected-text: #242923;
+  --identity-sky:
+    radial-gradient(ellipse at 90% 0%, #405951 0%, transparent 65%),
+    linear-gradient(120deg, #303d3a, #293330);
+  --panel: var(--identity-card);
+  --raised: #3a3f3a;
+  --field: #242824;
+  --line: #ffffff12;
+  --line-strong: #ffffff26;
+  --dashboard-field-line: #ffffff26;
+  --muted: #c0c7bf;
+  --faint: #a7b0a6;
+}
+
+:root[data-dashboard-context][data-theme="light"] {
+  --workspace-backdrop: #e4e6e3;
+  --project-backdrop: #dadeda;
+  --system-backdrop: #cfd5cf;
+  --workspace-capsule: #f0f1ee;
+  --project-capsule: #e9ece8;
+  --system-capsule: #e1e6e0;
+  --identity-card: #fff;
+  --identity-inset: #f4f5f1;
+  --identity-edge: #ffffffb3;
+  --identity-selected: #292e29;
+  --identity-selected-text: #fff;
+  --identity-sky:
+    radial-gradient(ellipse at 90% 0%, #bce4ff 0%, transparent 65%),
+    linear-gradient(120deg, #eef8fb, #e2f1f9);
+  --raised: #edf0e9;
+  --field: #f6f7f3;
+  --line: #242e2410;
+  --line-strong: #242e2429;
+  --dashboard-field-line: #242e2429;
+  --text: #242a25;
+  --muted: #61685f;
+  --faint: #6b7368;
+  --success: #40621c;
+  --success-bg: #e6f5ce;
+}
+
+.sidebar-layout .dashboard-body {
+  border: 2px solid var(--identity-edge);
+  border-radius: 26px;
+  box-shadow: 0 8px 28px #18251b08;
+}
+
+.sidebar-layout .heading h1 {
+  font-weight: 450;
+  letter-spacing: -1.1px;
+  font-size: 32px;
+}
+
+.sidebar-layout :is(button, .button) {
+  border-radius: 999px;
+}
+
+.sidebar-layout :is(button.primary, .button.primary) {
+  padding-inline: 18px;
+  font-weight: 600;
+  box-shadow: 0 2px 4px #18251b08;
+}
+
+.sidebar-layout .icon-button {
+  border-radius: 50%;
+}
+
+.sidebar-layout :is(input, select, textarea) {
+  border-radius: 12px;
+}
+
+.sidebar-layout .search-field {
+  border-radius: 999px;
+  background: var(--field);
+}
+
+.sidebar-layout .search-field input {
+  border-radius: 0;
+  font-size: 12px;
+}
+
+.sidebar-layout .sidebar-nav a {
+  border-radius: 999px;
+}
+
+.sidebar-layout .sidebar-nav a[aria-current="page"] {
+  color: var(--identity-selected-text);
+  background: var(--identity-selected);
+  font-weight: 500;
+}
+
+.sidebar-layout .sidebar-nav a[aria-current="page"] > .icon {
+  color: inherit;
+}
+
+.sidebar-layout .sidebar .command-trigger {
+  border-radius: 999px;
+  background: var(--panel);
+  border-color: transparent;
+}
+
+.sidebar-layout .sidebar-selector {
+  border-radius: 14px;
+}
+
+.sidebar-layout :is(.panel, .overview-information) {
+  border-color: var(--identity-edge);
+  border-radius: 20px;
+  background: var(--panel);
+}
+
+.sidebar-layout .settings-navigation {
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px;
+  gap: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--panel);
+}
+
+.sidebar-layout .settings-navigation :is(a, [role="tab"]) {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 15px;
+  font-size: 12px;
+}
+
+.sidebar-layout
+  .settings-navigation
+  :is(a[aria-current="page"], [aria-selected="true"]) {
+  background: var(--identity-selected);
+  color: var(--identity-selected-text);
+}
+
+.sidebar-layout .workspace-status {
+  gap: 14px;
+  border: 0;
+  padding-block: 0;
+  margin-block: 24px;
+}
+
+.sidebar-layout .workspace-status .workspace-stat {
+  padding: 20px 22px;
+  border: 1px solid var(--identity-edge);
+  border-radius: 20px;
+  background: var(--panel);
+  gap: 12px;
+}
+
+.sidebar-layout .workspace-stat:first-child {
+  background: var(--identity-sky);
+}
+
+.sidebar-layout .workspace-stat dd {
+  font-size: 34px;
+  font-weight: 400;
+  letter-spacing: -1.2px;
+}
+
+.sidebar-layout .workspace-heading-avatar {
+  border: 0;
+  border-radius: 15px;
+  background: var(--panel);
+}
+
+.sidebar-layout .workspace-home .project-directory {
+  border-radius: 22px;
+}
+
+.sidebar-layout .project-filters {
+  border: 0;
+}
+
+.sidebar-layout .project-filters button[aria-pressed="true"] {
+  background: var(--identity-selected);
+  color: var(--identity-selected-text);
+}
+
+.sidebar-layout .project-filters button[aria-pressed="true"] > span {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.sidebar-layout .workspace-project {
+  margin: 0 10px 10px;
+  padding: 20px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--identity-inset);
+}
+
+.sidebar-layout .workspace-project-avatar {
+  border: 0;
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.sidebar-layout .workspace-project-details {
+  margin-top: 18px;
+}
+
+.sidebar-layout .project-health {
+  padding: 4px 10px;
+  border-radius: 999px;
+  min-height: 28px;
+  background: var(--panel);
+  font-size: 11px;
+}
+
+.sidebar-layout .project-health.health-running {
+  background: var(--success-bg);
+}
+
+.sidebar-layout .project-health.health-attention {
+  background: var(--error-bg);
+}
+
+.sidebar-layout .workspace-resources,
+.sidebar-layout .workspace-home .workspace-activity {
+  padding: 20px;
+  border: 1px solid var(--identity-edge);
+  border-radius: 22px;
+  background: var(--panel);
+}
+
+.sidebar-layout :is(.workspace-resources, .workspace-activity) h2 {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.sidebar-layout .resource-link-icon {
+  border-radius: 12px;
+  background: var(--identity-inset);
+}
+
+.sidebar-layout .workspace-activity .release-list {
+  padding-top: 0;
+  margin-top: 0;
+  border: 0;
+}
+
+.sidebar-layout .workspace-release-copy small {
+  font-family: inherit;
+}
+
+.sidebar-layout .deployment-spotlight {
+  border: 1px solid var(--identity-edge);
+  border-radius: 22px;
+  background: var(--identity-sky);
+}
+
+.sidebar-layout .deployment-spotlight-attention {
+  background: var(--panel);
+  border-color: color-mix(in srgb, var(--error) 35%, var(--line));
+}
+
+@media (max-width: 760px) {
+  .sidebar-layout .dashboard-body {
+    border-radius: 20px;
+  }
+
+  .sidebar-layout .heading h1 {
+    font-size: 27px;
+  }
+}
+
+@media (max-width: 600px) {
+  .sidebar-layout .workspace-status .workspace-stat {
+    padding: 18px;
+  }
+
+  .sidebar-layout .workspace-project {
+    padding: 16px;
+  }
+}
