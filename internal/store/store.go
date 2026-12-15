@@ -37,7 +37,8 @@ type ProjectIcon struct {
 }
 
 type Record struct {
-	DeploymentTimings []DeploymentStageTiming `json:"deployment_timings,omitempty"`
+	DeploymentTimings       []DeploymentStageTiming `json:"deployment_timings,omitempty"`
+	DeploymentTimingProfile string                  `json:"deployment_timing_profile,omitempty"`
 
 	BuildBot            *BuildBotConfig      `json:"build_bot,omitempty"`
 	BuildResult         *BuildBotResult      `json:"build_result,omitempty"`

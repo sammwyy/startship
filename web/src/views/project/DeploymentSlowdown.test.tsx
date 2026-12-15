@@ -62,6 +62,7 @@ describe("deployment stage timing comparison", () => {
     vi.mocked(request).mockResolvedValue(slower);
     render(<Fixture output={log} />);
     const jump = await screen.findByRole("button", { name: "View stage logs" });
+    expect(screen.getByRole("region", { name: "Terminalo" })).toBeVisible();
     expect(screen.getByText("+20 s vs. usual")).toBeVisible();
     expect(
       screen.getByText("27.5 s vs. 7.5 s median · 3 successful runs"),

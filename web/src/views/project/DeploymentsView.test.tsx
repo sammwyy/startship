@@ -303,6 +303,26 @@ describe("deployment history", () => {
     );
     expect(state.useLog).toHaveBeenLastCalledWith("newest");
   });
+  it("mounts the timing comparison when live release status changes to running", () => {
+    state.useLog.mockReturnValueOnce({
+      data: { log: "Build output", status: "starting", redeployable: false },
+      isFetching: false,
+      error: null,
+    });
+    const view = (
+      <MemoryRouter>
+        <DeploymentsView />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view);
+    expect(screen.queryByText("Timing for newest")).toBeNull();
+    rerender(
+      <MemoryRouter>
+        <DeploymentsView />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Timing for newest")).toBeVisible();
+  });
   it.each([
     ["Deploy", true],
     ["Re-deploy from cache", false],

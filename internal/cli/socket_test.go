@@ -22,6 +22,7 @@ func TestEnvironmentReadsSocketParity(t *testing.T) {
 	const environments = `[{"id":"prod","name":"Production","production":true},{"id":"preview","name":"preview/branch","production":false}]`
 	const production = `{"deployments":[{"id":"run","state":"running","active":true}],"next_cursor":"next"}`
 	const preview = `{"deployments":[]}`
+	const slowdown = `{"status":"slower","sample_size":3,"slowest":{"stage":"Build & test","actual_ms":27500,"median_ms":7500,"extra_ms":20000,"log_line":0}}`
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -40,6 +41,8 @@ func TestEnvironmentReadsSocketParity(t *testing.T) {
 				return
 			}
 			w.Write([]byte(preview))
+		case "/api/releases/run/slowdown":
+			w.Write([]byte(slowdown))
 		default:
 			http.NotFound(w, r)
 		}
@@ -58,6 +61,7 @@ func TestEnvironmentReadsSocketParity(t *testing.T) {
 		{[]string{"deployments", "site", "--environment", "preview/branch"}, preview},
 		{[]string{"deployments", "project-id", "--environment", "preview", "--cursor", "next/page"}, preview},
 		{[]string{"deployments", "site", "--environment", "missing"}, ""},
+		{[]string{"deployments", "slowdown", "run"}, slowdown},
 	} {
 		for _, endpoint := range []string{tcp.URL, "unix://" + path} {
 			var out bytes.Buffer
@@ -77,6 +81,14 @@ func TestEnvironmentReadsSocketParity(t *testing.T) {
 				t.Fatalf("%s %v: got %s, want %s", endpoint, tc.args, out.String(), tc.want)
 			}
 		}
+	}
+	var out bytes.Buffer
+	c := &cli{config: config{Server: "unix://" + path}, out: &out, client: http.DefaultClient}
+	if err := c.run([]string{"deployments", "slowdown", "run"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "Build & test: +20000 ms vs. usual (27500 ms vs. 7500 ms median; 3 successful runs)\nStage logs: line 1 in startship logs --deployment run\n" {
+		t.Fatal(got)
 	}
 }
 

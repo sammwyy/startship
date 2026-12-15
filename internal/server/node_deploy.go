@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/sammwyy/startship/internal/agent"
-	"github.com/sammwyy/startship/internal/server/deployment"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -45,7 +44,7 @@ func (a *Server) preferredDeploymentNode(intent store.Deployment) (string, error
 func (a *Server) buildRemoteProject(job Record, intent store.Deployment, nodeID string) {
 	logger := a.newDeploymentLog(job.ID, "", job.GitToken)
 	defer logger.Flush()
-	if err := a.executeRemoteProject(job, intent, nodeID, logger); err != nil {
+	if err := a.executeRemoteProject(job, intent, nodeID, logger, a.deploymentTimer(job, logger)); err != nil {
 		fmt.Fprintf(logger, "Agent deployment failed: %v\n", err)
 		a.logPreviousDeployment(logger, intent.EnvironmentID, job.ID)
 		_ = a.failProjectIntent(job, "agent_deployment_failed")
@@ -55,7 +54,7 @@ func (a *Server) buildRemoteProject(job Record, intent store.Deployment, nodeID 
 	fmt.Fprintln(logger, "Agent deployment healthy; the edge route now serves the agent.")
 }
 
-func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeID string, logger io.Writer) error {
+func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeID string, logger io.Writer, timer *deploymentStageTimer) error {
 	if !a.agents.available() {
 		return errors.New("agent transport is disabled")
 	}
@@ -92,6 +91,7 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 		}
 	}
 	p := job
+	timer.start(stageSource)
 	p.ID, p.Kind = job.ProjectID, "projects"
 	checkout := filepath.Join(a.data, "builds", job.ID)
 	if err := os.MkdirAll(filepath.Dir(checkout), 0700); err != nil {
@@ -152,6 +152,7 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 	revision.Pipeline = selected.Pipeline
 	var node store.Node
 	var placement store.WorkloadPlacement
+	timer.start(stageAgent)
 	if err := a.store.Tx(func(tx *store.Tx) error {
 		target, err := tx.GetEnvironment(job.ProjectID, intent.EnvironmentID)
 		if err != nil {
@@ -232,6 +233,7 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 	if err := a.sealProjectArtifact(job, commit, []store.ArtifactOutput{output}); err != nil {
 		return err
 	}
+	timer.stop()
 	if err := a.store.Tx(func(tx *store.Tx) error {
 		current, err := tx.Node(node.ID)
 		if err != nil {
@@ -254,7 +256,7 @@ func (a *Server) executeRemoteProject(job Record, intent store.Deployment, nodeI
 		if err := tx.SetPlacementState(placement.ID, "reserved", "assigned"); err != nil {
 			return err
 		}
-		return deployment.TransitionIntent(tx, job.ID, []string{"starting"}, "activating", "")
+		return timer.saveActivation(tx, job, timingOutputProfile("agent/"+node.ID, []store.ArtifactOutput{output}))
 	}); err != nil {
 		return err
 	}

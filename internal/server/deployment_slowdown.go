@@ -1,8 +1,11 @@
 package server
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,7 +20,17 @@ const (
 	slowdownBaselineMin  = 3
 )
 
-var timedDeploymentStages = [...]string{"Source preparation", "Build & test", "Startup & readiness"}
+const (
+	stageSource   = "Source preparation"
+	stageBuild    = "Build & test"
+	stageArtifact = "Load retained artifact"
+	stagePrepare  = "Prepare reused outputs"
+	stageStartup  = "Startup & readiness"
+	stageStatic   = "Static activation checks"
+	stageCompose  = "Pull & build Compose images"
+	stageApply    = "Apply Compose & wait"
+	stageAgent    = "Agent execution"
+)
 
 func deploymentStageHeading(stage string) string {
 	return "--- " + stage + " ---"
@@ -31,18 +44,27 @@ type deploymentStageTimer struct {
 	timings   []store.DeploymentStageTiming
 }
 
-func (t *deploymentStageTimer) start(stage int) {
-	if t == nil {
-		return
+func (a *Server) deploymentTimer(job Record, log *deployment.LogWriter) *deploymentStageTimer {
+	return &deploymentStageTimer{server: a, releaseID: job.ID, log: log}
+}
+
+func timingOutputProfile(path string, outputs []store.ArtifactOutput) string {
+	parts := make([]string, 0, len(outputs))
+	for _, output := range outputs {
+		part, _ := json.Marshal([3]string{output.LogicalKey, output.Kind, output.BuildType})
+		parts = append(parts, string(part))
 	}
+	slices.Sort(parts)
+	return path + "\n" + strings.Join(parts, "\n")
+}
+
+func (t *deploymentStageTimer) start(stage string) {
 	t.stop()
-	timing := store.DeploymentStageTiming{}
-	if t.log.Flush() == nil {
-		var offset int
-		if err := t.server.appendDeploymentLogAt(t.releaseID, "", "\n"+deploymentStageHeading(timedDeploymentStages[stage])+"\n", &offset); err == nil {
-			offset++
-			timing.LogOffset = &offset
-		}
+	timing := store.DeploymentStageTiming{Stage: stage}
+	var offset int
+	if err := t.server.appendDeploymentLogAt(t.releaseID, "", "\n"+deploymentStageHeading(stage)+"\n", &offset); err == nil {
+		offset++
+		timing.LogOffset = &offset
 	}
 	t.timings = append(t.timings, timing)
 	t.started = time.Now()
@@ -52,17 +74,36 @@ func (t *deploymentStageTimer) stop() {
 	if !t.started.IsZero() {
 		duration := time.Since(t.started).Milliseconds()
 		t.timings[len(t.timings)-1].DurationMS = &duration
+		t.started = time.Time{}
 	}
+	_ = t.log.Flush()
 }
 
-func (t *deploymentStageTimer) finish() {
-	if t == nil {
-		return
-	}
+func deploymentTimingProfile(job Record, path string) string {
+	profile := sha256.Sum256([]byte(path + "\n" + buildCompatibility(job)))
+	return fmt.Sprintf("%x", profile)
+}
+
+func (t *deploymentStageTimer) activating(job Record, path string) error {
 	t.stop()
-	_ = t.server.store.Update(t.releaseID, func(r *Record) {
-		r.DeploymentTimings = t.timings
+	return t.server.store.Tx(func(tx *store.Tx) error {
+		return t.saveActivation(tx, job, path)
 	})
+}
+
+func (t *deploymentStageTimer) saveActivation(tx *store.Tx, job Record, path string) error {
+	profile := deploymentTimingProfile(job, path)
+	if err := tx.SetDeploymentState(job.ID, []string{"starting"}, "activating", ""); err != nil {
+		return err
+	}
+	release, err := tx.Get(job.ID)
+	if err != nil {
+		return err
+	}
+	release.Status = "activating"
+	release.DeploymentTimings = t.timings
+	release.DeploymentTimingProfile = profile
+	return tx.Save(release)
 }
 
 type deploymentSlowdown struct {
@@ -81,11 +122,11 @@ type stageSlowdown struct {
 }
 
 func completeStageTimings(timings []store.DeploymentStageTiming) bool {
-	if len(timings) != len(timedDeploymentStages) {
+	if len(timings) == 0 {
 		return false
 	}
 	for _, stage := range timings {
-		if stage.DurationMS == nil || *stage.DurationMS < 0 {
+		if stage.Stage == "" || stage.DurationMS == nil || *stage.DurationMS < 0 {
 			return false
 		}
 	}
@@ -105,10 +146,12 @@ func compareDeploymentTimings(release Record, baseline [][]store.DeploymentStage
 	if !completeStageTimings(release.DeploymentTimings) {
 		return deploymentSlowdown{Status: "missing_timings"}
 	}
-	var stageSamples [len(timedDeploymentStages)][]float64
+	selected := release.DeploymentTimings
+	stageSamples := make([][]float64, len(selected))
 	var totals []float64
 	for _, timings := range baseline {
-		if !completeStageTimings(timings) {
+		if len(timings) != len(selected) || !completeStageTimings(timings) ||
+			!slices.EqualFunc(timings, selected, func(a, b store.DeploymentStageTiming) bool { return a.Stage == b.Stage }) {
 			continue
 		}
 		var total float64
@@ -126,7 +169,7 @@ func compareDeploymentTimings(release Record, baseline [][]store.DeploymentStage
 	var actualTotal float64
 	slowest := 0
 	var detail stageSlowdown
-	for i, stage := range release.DeploymentTimings {
+	for i, stage := range selected {
 		actual := float64(*stage.DurationMS)
 		actualTotal += actual
 		median := stageMedian(stageSamples[i])
@@ -142,8 +185,8 @@ func compareDeploymentTimings(release Record, baseline [][]store.DeploymentStage
 		result.Status = "no_slow_stage"
 		return result
 	}
-	detail.Stage = timedDeploymentStages[slowest]
-	if anchor := release.DeploymentTimings[slowest].LogOffset; anchor != nil {
+	detail.Stage = selected[slowest].Stage
+	if anchor := selected[slowest].LogOffset; anchor != nil {
 		offset := *anchor - release.LogStart
 		heading := deploymentStageHeading(detail.Stage)
 		if offset >= 0 && offset < len(release.Log) && strings.HasPrefix(release.Log[offset:], heading+"\n") {
@@ -174,13 +217,13 @@ func (a *Server) deploymentSlowdownAPI(w http.ResponseWriter, r *http.Request, x
 		return
 	}
 	var baseline [][]store.DeploymentStageTiming
-	if release.Finished != nil && completeStageTimings(release.DeploymentTimings) {
+	if release.Finished != nil && release.DeploymentTimingProfile != "" && completeStageTimings(release.DeploymentTimings) {
 		err = a.store.Tx(func(tx *store.Tx) error {
 			intent, err := tx.ProjectDeployment(project.ID, release.ID)
 			if err != nil {
 				return err
 			}
-			baseline, err = tx.DeploymentTimingBaseline(intent, slowdownBaselineSize)
+			baseline, err = tx.DeploymentTimingBaseline(intent, release.DeploymentTimingProfile, slowdownBaselineSize)
 			return err
 		})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

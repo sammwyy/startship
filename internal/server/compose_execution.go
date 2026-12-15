@@ -81,7 +81,7 @@ func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 		out.SetRedactions(groups.Redactions())
 	}
 	if err == nil {
-		err = a.executeComposeProject(ctx, job, intent, out)
+		err = a.executeComposeProject(ctx, job, intent, out, a.deploymentTimer(job, out))
 	}
 	if err != nil {
 		code := "compose_failed"
@@ -95,7 +95,7 @@ func (a *Server) buildComposeProject(job Record, intent store.Deployment) {
 	}
 }
 
-func (a *Server) executeComposeProject(ctx context.Context, job Record, intent store.Deployment, out io.Writer) error {
+func (a *Server) executeComposeProject(ctx context.Context, job Record, intent store.Deployment, out *deployment.LogWriter, timer *deploymentStageTimer) error {
 	if !compose.Probe(ctx).Available {
 		return errors.New(compose.Unavailable)
 	}
@@ -106,10 +106,17 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 	projectName := composeProjectName(intent.EnvironmentID)
 	var artifact store.BuildArtifact
 	var err error
+	mode := "compose/reuse"
+	if intent.ArtifactID == nil && job.RedeployOf == "" {
+		mode = "compose/build"
+		timer.start(stageSource)
+	} else {
+		timer.start(stageArtifact)
+	}
 	if intent.ArtifactID != nil {
 		artifact, err = a.previousComposeArtifact(intent, intent.ID)
 	} else if job.RedeployOf == "" {
-		artifact, err = a.prepareComposeArtifact(ctx, job, cfg, projectName, out)
+		artifact, err = a.prepareComposeArtifact(ctx, job, cfg, projectName, out, timer)
 	} else {
 		artifact, err = a.previousComposeArtifact(intent, job.RedeployOf)
 	}
@@ -133,6 +140,7 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 	if err != nil {
 		return err
 	}
+	timer.start(stageApply)
 	if err := a.runBlockingHooks(ctx, job, intent, artifact.Manifest.Outputs); err != nil {
 		return err
 	}
@@ -150,9 +158,7 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 			values[name] = value
 		}
 	}
-	if log, ok := out.(*deployment.LogWriter); ok {
-		log.AddRedactions(values)
-	}
+	out.AddRedactions(values)
 	data, err := a.composeModelBytes(artifact.ID)
 	if err != nil {
 		return err
@@ -180,9 +186,7 @@ func (a *Server) executeComposeProject(ctx context.Context, job Record, intent s
 	if err != nil {
 		return err
 	}
-	if err := a.store.Tx(func(tx *store.Tx) error {
-		return deployment.TransitionIntent(tx, job.ID, []string{"starting"}, "activating", "")
-	}); err != nil {
+	if err := timer.activating(job, timingOutputProfile(mode, artifact.Manifest.Outputs)); err != nil {
 		return err
 	}
 	if err := a.activateProject(job.ProjectID, job.ID, containers, revisions); err != nil {
@@ -245,7 +249,7 @@ func activationModel(data []byte, values map[string]string, joins []netJoin, lim
 	return model, nil
 }
 
-func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg composeStrategy, name string, out io.Writer) (store.BuildArtifact, error) {
+func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg composeStrategy, name string, out io.Writer, timer *deploymentStageTimer) (store.BuildArtifact, error) {
 	path := a.composeArtifactPath(job.ID)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -300,6 +304,7 @@ func (a *Server) prepareComposeArtifact(ctx context.Context, job Record, cfg com
 			return store.BuildArtifact{}, err
 		}
 	}
+	timer.start(stageCompose)
 	fmt.Fprintln(out, "Pulling Compose service images")
 	if err := run("--ansi", "never", "pull", "--ignore-buildable"); err != nil {
 		return store.BuildArtifact{}, err

@@ -130,6 +130,7 @@ func publicRecord(v Record) apiRecord {
 	v.EnvironmentTarget = ""
 	v.LogStart = 0
 	v.DeploymentTimings = nil
+	v.DeploymentTimingProfile = ""
 	if v.Kind != "projects" && v.Kind != "apps" {
 		v.Env = nil
 	}
