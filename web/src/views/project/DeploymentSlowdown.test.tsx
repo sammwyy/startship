@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LogPanel, type LogAnchor } from "../../components/LogPanel";
+import { LogPanel, type LogPanelControls } from "../../components/LogPanel";
 import { request } from "../../services/api";
 import { DeploymentSlowdown } from "./DeploymentSlowdown";
 
@@ -27,13 +27,32 @@ const slower = {
   },
 };
 
-function Fixture({ output }: { output: string }) {
-  const [jump, setJump] = useState<LogAnchor>();
+function Fixture({
+  output,
+  scope = "production:slow",
+  showLogs = true,
+}: {
+  output: string;
+  scope?: string;
+  showLogs?: boolean;
+}) {
+  const controls = useRef<LogPanelControls>(null);
   const [client] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={client}>
-      <DeploymentSlowdown release="slow" log={output} onJump={setJump} />
-      <LogPanel log={output} status="running" jumpTo={jump} />
+      <DeploymentSlowdown
+        release="slow"
+        log={output}
+        onJump={(anchor) => controls.current?.jumpTo(anchor)}
+      />
+      {showLogs && (
+        <LogPanel
+          log={output}
+          status="running"
+          controlsRef={controls}
+          logScope={scope}
+        />
+      )}
     </QueryClientProvider>
   );
 }
@@ -61,6 +80,40 @@ describe("deployment stage timing comparison", () => {
       screen.queryByRole("button", { name: "View stage logs" }),
     ).toBeNull();
   });
+
+  it.each(["release", "environment", "remount"])(
+    "consumes a log jump instead of replaying it after a %s change",
+    async (change) => {
+      vi.mocked(request).mockResolvedValue(slower);
+      const { rerender } = render(<Fixture output={log} />);
+      const jump = await screen.findByRole("button", {
+        name: "View stage logs",
+      });
+      fireEvent.click(jump);
+      expect(screen.getByText(heading)).toHaveFocus();
+
+      rerender(
+        <Fixture
+          output={log}
+          scope={
+            change === "environment"
+              ? "staging:slow"
+              : change === "release"
+                ? "production:another"
+                : undefined
+          }
+          showLogs={change !== "remount"}
+        />,
+      );
+      jump.focus();
+      rerender(<Fixture output={log} />);
+      expect(jump).toHaveFocus();
+      expect(screen.queryByRole("mark")).toBeNull();
+
+      fireEvent.click(jump);
+      expect(screen.getByText(heading)).toHaveFocus();
+    },
+  );
 
   it.each([
     [

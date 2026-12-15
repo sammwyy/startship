@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { request } from "../services/api";
 import type { Release } from "../services/types";
@@ -42,6 +48,8 @@ export function useCronRunLog(projectId?: string, runId?: string) {
 }
 
 export type LogAnchor = { line: number; heading: string };
+export type LogPanelControls = { jumpTo: (anchor: LogAnchor) => void };
+type LogJump = { scope?: string; anchor: LogAnchor };
 
 export function LogPanel({
   log,
@@ -50,7 +58,8 @@ export function LogPanel({
   emptyMessage,
   error,
   loading = false,
-  jumpTo,
+  controlsRef,
+  logScope,
 }: {
   log?: string;
   status?: string;
@@ -58,19 +67,23 @@ export function LogPanel({
   emptyMessage?: string;
   error?: unknown;
   loading?: boolean;
-  jumpTo?: LogAnchor;
+  controlsRef?: Ref<LogPanelControls>;
+  logScope?: string;
 }) {
   const [follow, setFollow] = useState(true),
     [wrap, setWrap] = useState(true),
+    [highlight, setHighlight] = useState<LogJump>(),
+    pendingJump = useRef<LogJump>(undefined),
     pre = useRef<HTMLPreElement>(null),
     target = useRef<HTMLElement>(null),
     ui = useUI();
   const liveStatus = useLiveStatus();
   const output = log || "";
   const lineCount = output ? output.trimEnd().split("\n").length : 0;
-  const lines = jumpTo ? output.split("\n") : [];
+  const anchor = highlight?.scope === logScope ? highlight?.anchor : undefined;
+  const lines = anchor ? output.split("\n") : [];
   const jumpLine =
-    jumpTo && lines[jumpTo.line] === jumpTo.heading ? jumpTo.line : undefined;
+    anchor && lines[anchor.line] === anchor.heading ? anchor.line : undefined;
   const placeholder = loading
     ? "Loading logs…"
     : (emptyMessage ??
@@ -85,13 +98,29 @@ export function LogPanel({
   useEffect(() => {
     if (follow && pre.current) pre.current.scrollTop = pre.current.scrollHeight;
   }, [follow, output]);
+  useImperativeHandle(
+    controlsRef,
+    () => ({
+      jumpTo(anchor) {
+        const jump = { scope: logScope, anchor };
+        pendingJump.current = jump;
+        setHighlight(jump);
+      },
+    }),
+    [logScope],
+  );
   useEffect(() => {
-    if (jumpTo && jumpLine !== undefined && target.current) {
+    if (!highlight) return;
+    const requested = pendingJump.current === highlight;
+    if (requested) pendingJump.current = undefined;
+    if (highlight.scope !== logScope) {
+      setHighlight(undefined);
+    } else if (requested && jumpLine !== undefined && target.current) {
       setFollow(false);
       target.current.focus({ preventScroll: true });
       target.current.scrollIntoView?.({ block: "center" });
     }
-  }, [jumpTo, jumpLine]);
+  }, [highlight, jumpLine, logScope]);
   return (
     <section className="panel log-panel project-log-panel">
       <div className="log-head">

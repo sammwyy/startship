@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProject } from "../../layouts/ProjectLayout";
 import { useSession } from "../../providers/SessionProvider";
@@ -6,7 +6,11 @@ import { useUI } from "../../providers/UIProvider";
 import { request } from "../../services/api";
 import { busyRelease, hasProjectSource } from "../../lib/project";
 import { ProjectHeading } from "../../components/ProjectHeading";
-import { LogPanel, useLog, type LogAnchor } from "../../components/LogPanel";
+import {
+  LogPanel,
+  useLog,
+  type LogPanelControls,
+} from "../../components/LogPanel";
 import { Badge } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { HookRuns, Promotion } from "./DeploymentLifecycle";
@@ -23,7 +27,7 @@ export function DeploymentsView() {
     ui = useUI();
   const [params, setParams] = useSearchParams();
   const [pending, setPending] = useState(false);
-  const [jump, setJump] = useState<{ release: string; anchor: LogAnchor }>();
+  const logControls = useRef<LogPanelControls>(null);
   const oom = useOOMEvents(project.id);
   const canary = useLiveFeed<CanaryStatus>(
     environment?.kind === "persistent"
@@ -204,7 +208,7 @@ export function DeploymentsView() {
                 key={selected}
                 release={selected}
                 log={log.data.log}
-                onJump={(anchor) => setJump({ release: selected, anchor })}
+                onJump={(anchor) => logControls.current?.jumpTo(anchor)}
               />
             )}
           <LogPanel
@@ -212,7 +216,8 @@ export function DeploymentsView() {
             status={log.data?.status}
             error={log.error}
             loading={log.isFetching && !log.data}
-            jumpTo={jump?.release === selected ? jump.anchor : undefined}
+            controlsRef={logControls}
+            logScope={`${environment?.id ?? ""}:${selected}`}
           />
         </div>
       </div>
