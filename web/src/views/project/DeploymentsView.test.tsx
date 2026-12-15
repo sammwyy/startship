@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { DeploymentsView } from "./DeploymentsView";
 const state = vi.hoisted(() => ({
   sleeping: false,
@@ -35,6 +35,11 @@ vi.mock("../../providers/LiveProvider", () => ({
 vi.mock("../../components/LogPanel", () => ({
   useLog: state.useLog,
   LogPanel: () => <pre>Build output</pre>,
+}));
+vi.mock("./DeploymentSlowdown", () => ({
+  DeploymentSlowdown: ({ release }: { release: string }) => (
+    <span>Timing for {release}</span>
+  ),
 }));
 vi.mock("../../components/ProjectHeading", () => ({
   ProjectHeading: ({ actions }: { actions: ReactNode }) => (
@@ -264,9 +269,17 @@ describe("deployment history", () => {
     );
   });
   it("opens the selected deployment linked from the overview and supports selection", () => {
+    function Search() {
+      return <output>{useLocation().search}</output>;
+    }
     render(
-      <MemoryRouter initialEntries={["/project/p1/deployments?release=older"]}>
+      <MemoryRouter
+        initialEntries={[
+          "/project/p1/deployments?release=older&environment=stage",
+        ]}
+      >
         <DeploymentsView />
+        <Search />
       </MemoryRouter>,
     );
     expect(state.useLog).toHaveBeenLastCalledWith("older");
@@ -275,6 +288,10 @@ describe("deployment history", () => {
     expect(screen.getByText("0 containers")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /newest/ }));
     expect(state.useLog).toHaveBeenLastCalledWith("newest");
+    expect(screen.getByText("Timing for newest")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "?release=newest&environment=stage",
+    );
   });
   it("falls back to the latest deployment for a removed bookmark", () => {
     render(

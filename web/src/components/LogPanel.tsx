@@ -41,6 +41,8 @@ export function useCronRunLog(projectId?: string, runId?: string) {
   );
 }
 
+export type LogAnchor = { line: number; heading: string };
+
 export function LogPanel({
   log,
   status,
@@ -48,6 +50,7 @@ export function LogPanel({
   emptyMessage,
   error,
   loading = false,
+  jumpTo,
 }: {
   log?: string;
   status?: string;
@@ -55,14 +58,19 @@ export function LogPanel({
   emptyMessage?: string;
   error?: unknown;
   loading?: boolean;
+  jumpTo?: LogAnchor;
 }) {
   const [follow, setFollow] = useState(true),
     [wrap, setWrap] = useState(true),
     pre = useRef<HTMLPreElement>(null),
+    target = useRef<HTMLElement>(null),
     ui = useUI();
   const liveStatus = useLiveStatus();
   const output = log || "";
   const lineCount = output ? output.trimEnd().split("\n").length : 0;
+  const lines = jumpTo ? output.split("\n") : [];
+  const jumpLine =
+    jumpTo && lines[jumpTo.line] === jumpTo.heading ? jumpTo.line : undefined;
   const placeholder = loading
     ? "Loading logs…"
     : (emptyMessage ??
@@ -77,6 +85,13 @@ export function LogPanel({
   useEffect(() => {
     if (follow && pre.current) pre.current.scrollTop = pre.current.scrollHeight;
   }, [follow, output]);
+  useEffect(() => {
+    if (jumpTo && jumpLine !== undefined && target.current) {
+      setFollow(false);
+      target.current.focus({ preventScroll: true });
+      target.current.scrollIntoView?.({ block: "center" });
+    }
+  }, [jumpTo, jumpLine]);
   return (
     <section className="panel log-panel project-log-panel">
       <div className="log-head">
@@ -123,7 +138,18 @@ export function LogPanel({
         aria-label="Project logs"
         aria-busy={loading}
       >
-        {output || placeholder}
+        {jumpLine === undefined ? (
+          output || placeholder
+        ) : (
+          <>
+            {jumpLine > 0 && lines.slice(0, jumpLine).join("\n") + "\n"}
+            <mark ref={target} tabIndex={-1} className="log-jump-target">
+              {lines[jumpLine]}
+            </mark>
+            {jumpLine + 1 < lines.length &&
+              "\n" + lines.slice(jumpLine + 1).join("\n")}
+          </>
+        )}
       </pre>
       <div className="log-footer">
         <span>

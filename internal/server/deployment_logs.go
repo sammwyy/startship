@@ -16,6 +16,10 @@ func appendDeploymentLog(r *Record, text string) bool {
 }
 
 func (a *Server) appendDeploymentLogBatch(primary, group, text string) error {
+	return a.appendDeploymentLogAt(primary, group, text, nil)
+}
+
+func (a *Server) appendDeploymentLogAt(primary, group, text string, start *int) error {
 	if a.live != nil {
 		a.live.logMu.Lock()
 		defer a.live.logMu.Unlock()
@@ -29,6 +33,9 @@ func (a *Server) appendDeploymentLogBatch(primary, group, text string) error {
 			r, err := tx.Get(id)
 			if err != nil {
 				return err
+			}
+			if i == 0 && start != nil {
+				*start = r.LogStart + len(r.Log)
 			}
 			reset := appendDeploymentLog(&r, text)
 			event := liveEvent{id: id, text: text, end: r.LogStart + len(r.Log), reset: reset}

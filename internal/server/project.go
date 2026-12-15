@@ -365,6 +365,11 @@ func (a *Server) buildProject(id string) {
 	var plan []pipelineCandidate
 	var artifacts []Record
 	var artifact store.BuildArtifact
+	var timer *deploymentStageTimer
+	if intent.ArtifactID == nil && job.RedeployOf == "" && intent.Trigger != "canary" {
+		timer = &deploymentStageTimer{server: a, releaseID: id, log: logger}
+		timer.start(0)
+	}
 	if intent.ArtifactID != nil {
 		artifact, artifacts, err = a.rollbackArtifact(intent, job)
 		if err != nil {
@@ -428,6 +433,7 @@ func (a *Server) buildProject(id string) {
 			return
 		}
 	}
+	timer.start(1)
 	a.store.Update(id, func(r *Record) { r.Commit = commit })
 	fmt.Fprintf(logger, "Detected %d container(s); building one project deployment at %s\n", len(plan), commit)
 	existing := a.store.List("apps", p.Owner)
@@ -516,6 +522,7 @@ func (a *Server) buildProject(id string) {
 		}
 		sealed = true
 	}
+	timer.start(2)
 	if err = a.runBlockingHooks(context.Background(), job, intent, outputs); err != nil {
 		code = "hook_failed"
 		return
@@ -559,6 +566,7 @@ func (a *Server) buildProject(id string) {
 		}
 		out.Flush()
 	}
+	timer.finish()
 	if err = a.store.Tx(func(tx *store.Tx) error {
 		return deployment.TransitionIntent(tx, id, []string{"starting"}, "activating", "")
 	}); err != nil {
