@@ -129,6 +129,8 @@ func publicRecord(v Record) apiRecord {
 	v.EnvironmentSecrets, v.EnvironmentBindings = nil, nil
 	v.EnvironmentTarget = ""
 	v.LogStart = 0
+	v.DeploymentTimings = nil
+	v.DeploymentTimingProfile = ""
 	if v.Kind != "projects" && v.Kind != "apps" {
 		v.Env = nil
 	}
@@ -673,6 +675,10 @@ func (a *Server) api() http.Handler {
 		}
 		if kind == "releases" && len(p) == 4 && p[3] == "diagnosis" {
 			a.deploymentDiagnosisAPI(w, r, x, uid, old)
+			return
+		}
+		if kind == "releases" && len(p) == 4 && p[3] == "slowdown" {
+			a.deploymentSlowdownAPI(w, r, x, old)
 			return
 		}
 		if kind == "projects" && len(p) >= 4 && p[3] == "strategy" {

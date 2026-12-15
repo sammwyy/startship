@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProject } from "../../layouts/ProjectLayout";
 import { useSession } from "../../providers/SessionProvider";
@@ -6,11 +6,16 @@ import { useUI } from "../../providers/UIProvider";
 import { request } from "../../services/api";
 import { busyRelease, hasProjectSource } from "../../lib/project";
 import { ProjectHeading } from "../../components/ProjectHeading";
-import { LogPanel, useLog } from "../../components/LogPanel";
+import {
+  LogPanel,
+  useLog,
+  type LogPanelControls,
+} from "../../components/LogPanel";
 import { Badge } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { HookRuns, Promotion } from "./DeploymentLifecycle";
 import { DeploymentDiagnosis } from "./DeploymentDiagnosis";
+import { DeploymentSlowdown } from "./DeploymentSlowdown";
 import { CanaryRollout, type CanaryStatus } from "./CanaryRollout";
 import { useLiveFeed } from "../../providers/LiveProvider";
 import { useOOMEvents } from "./ResourceLimits";
@@ -22,6 +27,7 @@ export function DeploymentsView() {
     ui = useUI();
   const [params, setParams] = useSearchParams();
   const [pending, setPending] = useState(false);
+  const logControls = useRef<LogPanelControls>(null);
   const oom = useOOMEvents(project.id);
   const canary = useLiveFeed<CanaryStatus>(
     environment?.kind === "persistent"
@@ -48,6 +54,12 @@ export function DeploymentsView() {
   const target =
     environment &&
     `projects/${project.id}/environments/${environment.id}/deployments`;
+  function selectRelease(release?: string) {
+    const next = new URLSearchParams(params);
+    if (release) next.set("release", release);
+    else next.delete("release");
+    setParams(next, { replace: true });
+  }
   async function deploy(action: "clean" | "cached" | "rollback") {
     const redeploy = action === "rollback";
     if (
@@ -72,7 +84,7 @@ export function DeploymentsView() {
             : { deployment_id: selected }
           : { no_cache: action === "clean" },
       );
-      setParams({}, { replace: true });
+      selectRelease();
       await refresh();
       ui.notify("Project deployment queued");
     } finally {
@@ -142,7 +154,7 @@ export function DeploymentsView() {
                 key={r.id}
                 className={`release-entry select-deploy ${selected === r.id ? "selected" : ""}`}
                 aria-pressed={selected === r.id}
-                onClick={() => setParams({ release: r.id }, { replace: true })}
+                onClick={() => selectRelease(r.id)}
               >
                 <span className="release-main">
                   <span className="release-id">
@@ -184,13 +196,28 @@ export function DeploymentsView() {
         </section>
         <div className="deployment-detail">
           {log.data?.status === "failed" && can("logs.view", project) && (
-            <DeploymentDiagnosis key={selected} release={selected} />
+            <DeploymentDiagnosis
+              key={`diagnosis-${selected}`}
+              release={selected}
+            />
           )}
+          {log.data?.status &&
+            !busyRelease(log.data) &&
+            can("logs.view", project) && (
+              <DeploymentSlowdown
+                key={selected}
+                release={selected}
+                log={log.data.log}
+                onJump={(anchor) => logControls.current?.jumpTo(anchor)}
+              />
+            )}
           <LogPanel
             log={log.data?.log}
             status={log.data?.status}
             error={log.error}
             loading={log.isFetching && !log.data}
+            controlsRef={logControls}
+            logScope={`${environment?.id ?? ""}:${selected}`}
           />
         </div>
       </div>

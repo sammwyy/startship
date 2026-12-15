@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -365,7 +366,11 @@ func (a *Server) buildProject(id string) {
 	var plan []pipelineCandidate
 	var artifacts []Record
 	var artifact store.BuildArtifact
+	timer := a.deploymentTimer(job, logger)
+	path := "standard"
 	if intent.ArtifactID != nil {
+		path += "/sealed"
+		timer.start(stageArtifact)
 		artifact, artifacts, err = a.rollbackArtifact(intent, job)
 		if err != nil {
 			code = "artifact_missing"
@@ -384,6 +389,8 @@ func (a *Server) buildProject(id string) {
 			containers = append(containers, c)
 		}
 	} else if job.RedeployOf != "" {
+		path += "/redeploy"
+		timer.start(stageArtifact)
 		source, e := a.store.Get(job.RedeployOf)
 		if e != nil {
 			err = e
@@ -406,6 +413,8 @@ func (a *Server) buildProject(id string) {
 		}
 		fmt.Fprintf(logger, "Redeploying project release %.8s without rebuilding\n", source.ID)
 	} else {
+		path += "/build"
+		timer.start(stageSource)
 		checkout = filepath.Join(a.data, "builds", id)
 		if err = os.MkdirAll(filepath.Dir(checkout), 0700); err != nil {
 			return
@@ -426,6 +435,13 @@ func (a *Server) buildProject(id string) {
 		}
 		if err = os.RemoveAll(filepath.Join(checkout, ".git")); err != nil {
 			return
+		}
+	}
+	if !sealed {
+		if job.RedeployOf != "" {
+			timer.start(stagePrepare)
+		} else {
+			timer.start(stageBuild)
 		}
 	}
 	a.store.Update(id, func(r *Record) { r.Commit = commit })
@@ -516,6 +532,14 @@ func (a *Server) buildProject(id string) {
 		}
 		sealed = true
 	}
+	if intent.Trigger == "canary" {
+		path += "/canary"
+	}
+	if len(outputs) > 0 && !slices.ContainsFunc(outputs, func(output store.ArtifactOutput) bool { return output.Kind != "static" }) {
+		timer.start(stageStatic)
+	} else {
+		timer.start(stageStartup)
+	}
 	if err = a.runBlockingHooks(context.Background(), job, intent, outputs); err != nil {
 		code = "hook_failed"
 		return
@@ -559,9 +583,7 @@ func (a *Server) buildProject(id string) {
 		}
 		out.Flush()
 	}
-	if err = a.store.Tx(func(tx *store.Tx) error {
-		return deployment.TransitionIntent(tx, id, []string{"starting"}, "activating", "")
-	}); err != nil {
+	if err = timer.activating(job, timingOutputProfile(path, outputs)); err != nil {
 		return
 	}
 	if job.PreviewID != "" {

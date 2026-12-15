@@ -381,6 +381,7 @@ const usage = `startship [--json] COMMAND
   deploy PROJECT [--environment NAME|ID] [--wait] [--no-cache]
   redeploy PROJECT [RELEASE] [--wait]
   deployments list [PROJECT] | deployments get RELEASE
+  deployments slowdown RELEASE   inspect the stage timing comparison
   environments PROJECT
   env-groups list WORKSPACE
   env-groups create WORKSPACE NAME
@@ -624,6 +625,12 @@ func (c *cli) run(args []string) error {
 	}
 	if cmd == "protection" {
 		return c.runProtection(a)
+	}
+	if cmd == "deployments" && len(a) > 1 && a[0] == "slowdown" {
+		if len(a) != 2 || a[1] == "" {
+			return errors.New("expected deployments slowdown RELEASE")
+		}
+		return c.runDeploymentSlowdown(a[1])
 	}
 	if cmd == "environments" || cmd == "deployments" && len(a) > 0 && a[0] != "list" && a[0] != "get" {
 		return c.runEnvironmentReads(cmd, a)

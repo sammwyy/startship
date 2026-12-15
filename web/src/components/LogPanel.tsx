@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { request } from "../services/api";
 import type { Release } from "../services/types";
@@ -41,6 +47,10 @@ export function useCronRunLog(projectId?: string, runId?: string) {
   );
 }
 
+export type LogAnchor = { line: number; heading: string };
+export type LogPanelControls = { jumpTo: (anchor: LogAnchor) => void };
+type LogJump = { scope?: string; anchor: LogAnchor };
+
 export function LogPanel({
   log,
   status,
@@ -48,6 +58,8 @@ export function LogPanel({
   emptyMessage,
   error,
   loading = false,
+  controlsRef,
+  logScope,
 }: {
   log?: string;
   status?: string;
@@ -55,14 +67,23 @@ export function LogPanel({
   emptyMessage?: string;
   error?: unknown;
   loading?: boolean;
+  controlsRef?: Ref<LogPanelControls>;
+  logScope?: string;
 }) {
   const [follow, setFollow] = useState(true),
     [wrap, setWrap] = useState(true),
+    [highlight, setHighlight] = useState<LogJump>(),
+    pendingJump = useRef<LogJump>(undefined),
     pre = useRef<HTMLPreElement>(null),
+    target = useRef<HTMLElement>(null),
     ui = useUI();
   const liveStatus = useLiveStatus();
   const output = log || "";
   const lineCount = output ? output.trimEnd().split("\n").length : 0;
+  const anchor = highlight?.scope === logScope ? highlight?.anchor : undefined;
+  const lines = anchor ? output.split("\n") : [];
+  const jumpLine =
+    anchor && lines[anchor.line] === anchor.heading ? anchor.line : undefined;
   const placeholder = loading
     ? "Loading logs…"
     : (emptyMessage ??
@@ -77,6 +98,29 @@ export function LogPanel({
   useEffect(() => {
     if (follow && pre.current) pre.current.scrollTop = pre.current.scrollHeight;
   }, [follow, output]);
+  useImperativeHandle(
+    controlsRef,
+    () => ({
+      jumpTo(anchor) {
+        const jump = { scope: logScope, anchor };
+        pendingJump.current = jump;
+        setHighlight(jump);
+      },
+    }),
+    [logScope],
+  );
+  useEffect(() => {
+    if (!highlight) return;
+    const requested = pendingJump.current === highlight;
+    if (requested) pendingJump.current = undefined;
+    if (highlight.scope !== logScope) {
+      setHighlight(undefined);
+    } else if (requested && jumpLine !== undefined && target.current) {
+      setFollow(false);
+      target.current.focus({ preventScroll: true });
+      target.current.scrollIntoView?.({ block: "center" });
+    }
+  }, [highlight, jumpLine, logScope]);
   return (
     <section className="panel log-panel project-log-panel">
       <div className="log-head">
@@ -123,7 +167,18 @@ export function LogPanel({
         aria-label="Project logs"
         aria-busy={loading}
       >
-        {output || placeholder}
+        {jumpLine === undefined ? (
+          output || placeholder
+        ) : (
+          <>
+            {jumpLine > 0 && lines.slice(0, jumpLine).join("\n") + "\n"}
+            <mark ref={target} tabIndex={-1} className="log-jump-target">
+              {lines[jumpLine]}
+            </mark>
+            {jumpLine + 1 < lines.length &&
+              "\n" + lines.slice(jumpLine + 1).join("\n")}
+          </>
+        )}
       </pre>
       <div className="log-footer">
         <span>

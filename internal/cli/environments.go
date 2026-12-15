@@ -207,6 +207,37 @@ func (c *cli) runEnvironmentReads(cmd string, args []string) error {
 	return err
 }
 
+func (c *cli) runDeploymentSlowdown(id string) error {
+	v, err := c.request(http.MethodGet, "releases/"+url.PathEscape(id)+"/slowdown", nil)
+	if err != nil {
+		return err
+	}
+	if c.raw {
+		return c.print(v)
+	}
+	data, _ := v.(map[string]any)
+	switch field(data, "status") {
+	case "missing_timings":
+		_, err = fmt.Fprintln(c.out, "Complete stage timings weren't recorded for this deploy.")
+	case "insufficient_baseline":
+		_, err = fmt.Fprintln(c.out, "Not enough comparable successful runs (need 3).")
+	case "not_slower":
+		_, err = fmt.Fprintln(c.out, "Timed stages were not slower overall.")
+	case "no_slow_stage":
+		_, err = fmt.Fprintln(c.out, "No single timed stage explains the slowdown.")
+	case "slower":
+		stage, _ := data["slowest"].(map[string]any)
+		_, err = fmt.Fprintf(c.out, "%s: +%v ms vs. usual (%v ms vs. %v ms median; %v successful runs)\n",
+			field(stage, "stage"), stage["extra_ms"], stage["actual_ms"], stage["median_ms"], data["sample_size"])
+		if line, ok := stage["log_line"].(float64); err == nil && ok {
+			_, err = fmt.Fprintf(c.out, "Stage logs: line %.0f in startship logs --deployment %s\n", line+1, id)
+		}
+	default:
+		return errors.New("unexpected deployment timing comparison")
+	}
+	return err
+}
+
 func environmentID(rows []any, name string) (string, error) {
 	var match string
 	ambiguous := false

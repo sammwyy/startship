@@ -1647,13 +1647,51 @@
 }
 .deployment-detail {
   display: grid;
-  grid-template-rows: auto 1fr;
   align-content: start;
   gap: 12px;
   min-width: 0;
 }
-.deployment-detail > .project-log-panel {
-  grid-row: 2;
+.deployment-slowdown {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.deployment-slowdown-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.deployment-slowdown-copy {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.deployment-slowdown h3 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 0;
+  font-size: 14px;
+}
+.deployment-slowdown h3 span {
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+.deployment-slowdown p,
+.deployment-slowdown-unavailable {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.project-log-panel .log-jump-target {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
 }
 .deployment-diagnosis {
   display: grid;

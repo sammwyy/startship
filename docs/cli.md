@@ -138,10 +138,13 @@ startship deploy website --environment Staging --wait
 startship rollback website Staging RELEASE_ID --confirm-compatibility --wait
 startship deployments website
 startship --json deployments website --environment 'preview/my-branch'
+startship deployments slowdown RELEASE_ID
 startship limits set website --environment Staging --memory 512m --cpus 1 --pids 256
 ```
 
 Deployment history defaults to Production. Select another environment by name or ID, and pass `--cursor` with the returned cursor to read the next page. With `--json`, these commands return the same JSON as the [environment API](environments.md). Replace the example input version with the current version. Secret values are read as-is from standard input, including any trailing newline.
+
+`deployments slowdown RELEASE_ID` shows the same stage timing comparison as the Deployments view. It reports the stage with the largest increase over its median, using three to five earlier successful runs in the same environment with matching deployment path and cache mode. It reports when timings or comparable runs are missing, and gives the line number if the stage heading is still in the retained logs. Use `--json` for the raw comparison (including the zero-based log line).
 
 Use `limits get`, `limits set`, and `limits clear` to manage [environment resource limits](environments.md#resource-limits-and-oom-guard-prototype). Use `environment update` with the current version to edit target settings, `environment archive` to archive an inactive target, and `environment secrets` or `environment bindings` to inspect metadata. Use `environment bind website Staging '{"service_id":"SERVICE_ID","alias":"database","confirm_shared_credentials":true}'` to bind a workspace service.
 
