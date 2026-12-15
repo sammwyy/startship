@@ -318,10 +318,28 @@ export function WorkspaceView() {
       </dl>
       <div className="workspace-layout">
         <section className="panel project-directory" aria-label="Projects">
-          <div className="project-search">
-            <h2>
-              All projects <span className="count">{projects.length}</span>
-            </h2>
+          <div className="project-directory-toolbar">
+            <div className="project-filters" aria-label="Filter projects">
+              {[
+                ["all", "All projects", projects.length],
+                ["attention", "Needs attention", attention],
+                [
+                  "sleeping",
+                  "Sleeping",
+                  projects.filter((project) => project.sleeping).length,
+                ],
+              ].map(([value, label, count]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={filter === value}
+                  onClick={() => setFilter(String(value))}
+                >
+                  {label}
+                  <span>{count}</span>
+                </button>
+              ))}
+            </div>
             <label className="search-field">
               <Icon name="search" />
               <input
@@ -332,27 +350,6 @@ export function WorkspaceView() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </label>
-          </div>
-          <div className="project-filters" aria-label="Filter projects">
-            {[
-              ["all", "All projects", projects.length],
-              ["attention", "Needs attention", attention],
-              [
-                "sleeping",
-                "Sleeping",
-                projects.filter((project) => project.sleeping).length,
-              ],
-            ].map(([value, label, count]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={filter === value}
-                onClick={() => setFilter(String(value))}
-              >
-                {label}
-                <span>{count}</span>
-              </button>
-            ))}
           </div>
           {projects.length ? (
             <div>

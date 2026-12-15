@@ -26,8 +26,8 @@
   --identity-lavender: #3c3450;
   --identity-lavender-text: #e1d2ff;
   --identity-sky:
-    radial-gradient(ellipse at 12% 0%, #49375c 0%, transparent 60%),
-    radial-gradient(ellipse at 100% 0%, #2d5360 0%, transparent 65%), #2c3540;
+    radial-gradient(ellipse 440px 180px at 0% 0%, #31495d, transparent),
+    var(--identity-card);
   --panel: var(--identity-card);
   --raised: #3a3f3a;
   --field: #242824;
@@ -64,8 +64,8 @@
   --identity-lavender: #eee5fc;
   --identity-lavender-text: #65458b;
   --identity-sky:
-    radial-gradient(ellipse at 12% 0%, #e9d9ff 0%, transparent 60%),
-    radial-gradient(ellipse at 100% 0%, #bce4ff 0%, transparent 65%), #eff8fd;
+    radial-gradient(ellipse 440px 180px at 0% 0%, #dcebff, transparent),
+    var(--identity-card);
   --raised: #edf0e9;
   --field: #f6f7f3;
   --line: #242e2410;
@@ -186,11 +186,13 @@
 
 .sidebar-layout .overview-information {
   padding: 22px;
-  background: linear-gradient(
-    160deg,
-    var(--identity-lavender),
-    var(--panel) 260px
-  );
+  background:
+    radial-gradient(
+      ellipse 200px 100px at 0% 0%,
+      var(--identity-lavender),
+      transparent
+    ),
+    var(--panel);
 }
 
 .sidebar-layout .settings-navigation {
@@ -239,13 +241,7 @@
   border-color: var(--identity-primary-fill);
 }
 
-.sidebar-layout .workspace-status .workspace-stat-running {
-  --muted: var(--identity-mint-text);
-  color: var(--identity-mint-text);
-  background: var(--identity-mint);
-}
-
-.sidebar-layout .workspace-status .workspace-stat-sleeping {
+.sidebar-layout .workspace-status .workspace-stat-sleeping[data-active="true"] {
   --muted: var(--identity-resting-text);
   color: var(--identity-resting-text);
   background: var(--identity-resting);
@@ -275,18 +271,40 @@
 
 .sidebar-layout .workspace-home .project-directory {
   border-radius: 22px;
-  background:
-    radial-gradient(
-      ellipse 85% 180px at 65% 0%,
-      var(--identity-lavender),
-      transparent 85%
-    ),
-    radial-gradient(
-      ellipse 75% 180px at 0% 0%,
-      var(--identity-blue),
-      transparent 85%
-    ),
-    var(--panel);
+}
+
+.sidebar-layout .project-directory-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px;
+}
+
+.sidebar-layout .project-directory-toolbar .project-filters {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+}
+
+.sidebar-layout .project-directory-toolbar .search-field {
+  width: 220px;
+  max-width: 100%;
+  min-height: 36px;
+  margin: 0;
+  border: 1px solid var(--dashboard-field-line);
+  border-radius: 10px;
+  background: var(--identity-inset);
+}
+
+.sidebar-layout .project-directory-toolbar .search-field input {
+  font-size: 13px;
+}
+
+.sidebar-layout .project-directory-toolbar .search-field input:focus-visible {
+  /* The surrounding search field owns the focus ring. */
+  outline: 0;
 }
 
 .sidebar-layout .project-filters {
@@ -347,15 +365,23 @@
 }
 
 .sidebar-layout .workspace-resources {
-  background: var(--identity-mint);
+  background:
+    radial-gradient(
+      ellipse 200px 100px at 0% 0%,
+      var(--identity-mint),
+      transparent
+    ),
+    var(--panel);
 }
 
 .sidebar-layout .workspace-home .workspace-activity {
-  background: linear-gradient(
-    155deg,
-    var(--identity-lavender),
-    var(--panel) 300px
-  );
+  background:
+    radial-gradient(
+      ellipse 200px 100px at 0% 0%,
+      var(--identity-lavender),
+      transparent
+    ),
+    var(--panel);
 }
 
 .sidebar-layout :is(.workspace-resources, .workspace-activity) h2 {
@@ -408,14 +434,25 @@
   padding: 16px;
   border: 1px solid var(--identity-edge);
   border-radius: 16px;
+  background: var(--panel);
+}
+
+.sidebar-layout .project-destinations a > .icon:first-child {
+  padding: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  color: var(--identity-mint-text);
   background: var(--identity-mint);
 }
 
-.sidebar-layout .content .project-destinations a:nth-child(2) {
+.sidebar-layout .project-destinations a:nth-child(2) > .icon:first-child {
+  color: var(--identity-blue-text);
   background: var(--identity-blue);
 }
 
-.sidebar-layout .content .project-destinations a:nth-child(3) {
+.sidebar-layout .project-destinations a:nth-child(3) > .icon:first-child {
+  color: var(--identity-lavender-text);
   background: var(--identity-lavender);
 }
 
@@ -441,6 +478,11 @@
 }
 
 @media (max-width: 600px) {
+  .sidebar-layout .project-directory-toolbar .search-field {
+    width: 100%;
+    min-height: 44px;
+  }
+
   .sidebar-layout .overview-information {
     padding: 18px;
   }
