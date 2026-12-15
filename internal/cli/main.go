@@ -381,7 +381,7 @@ const usage = `startship [--json] COMMAND
   deploy PROJECT [--environment NAME|ID] [--wait] [--no-cache]
   redeploy PROJECT [RELEASE] [--wait]
   deployments list [PROJECT] | deployments get RELEASE
-  deployments slowdown RELEASE   inspect the Terminalo stage timing comparison
+  deployments slowdown RELEASE   inspect the stage timing comparison
   environments PROJECT
   env-groups list WORKSPACE
   env-groups create WORKSPACE NAME

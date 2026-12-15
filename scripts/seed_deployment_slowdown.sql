@@ -42,7 +42,7 @@ SELECT id, 'releases', :'owner', :'project_id',
            'status', state, 'branch', 'main', 'commit', revision, 'created', started, 'finished', finished,
            'log', source_log || build_log || startup_log,
            'container_releases', json_build_array('fixture-' || revision),
-           'deployment_timing_profile', 'terminalo-demo',
+           'deployment_timing_profile', 'slowdown-demo',
            'deployment_timings', json_build_array(
                json_build_object('stage', 'Source preparation', 'duration_ms', 500, 'log_offset', 0),
                json_build_object('stage', 'Build & test', 'duration_ms', build_ms, 'log_offset', octet_length(source_log)),

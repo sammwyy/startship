@@ -63,7 +63,10 @@ export function DeploymentSlowdown({
       : null;
 
   return (
-    <section className="panel deployment-slowdown" aria-label="Terminalo">
+    <section
+      className="panel deployment-slowdown"
+      aria-label="Stage timing comparison"
+    >
       <span className="deployment-slowdown-icon">
         <Icon name="clock" />
       </span>
@@ -71,11 +74,11 @@ export function DeploymentSlowdown({
         <h3>
           {slowest ? (
             <>
-              Terminalo: {slowest.stage}
+              {slowest.stage}
               <span>+{duration(slowest.extra_ms)} vs. usual</span>
             </>
           ) : (
-            "Terminalo"
+            "Stage timing comparison"
           )}
         </h3>
         <p>
