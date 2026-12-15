@@ -19,9 +19,15 @@
   --identity-attention-text: #f5dba6;
   --identity-resting: #383348;
   --identity-resting-text: #dfd4fa;
+  --identity-mint: #2a4037;
+  --identity-mint-text: #bce9ce;
+  --identity-blue: #2c3e52;
+  --identity-blue-text: #c5e0ff;
+  --identity-lavender: #3c3450;
+  --identity-lavender-text: #e1d2ff;
   --identity-sky:
-    radial-gradient(ellipse at 90% 0%, #405951 0%, transparent 65%),
-    linear-gradient(120deg, #303d3a, #293330);
+    radial-gradient(ellipse at 12% 0%, #49375c 0%, transparent 60%),
+    radial-gradient(ellipse at 100% 0%, #2d5360 0%, transparent 65%), #2c3540;
   --panel: var(--identity-card);
   --raised: #3a3f3a;
   --field: #242824;
@@ -51,9 +57,15 @@
   --identity-attention-text: #70501b;
   --identity-resting: #ece5fb;
   --identity-resting-text: #625080;
+  --identity-mint: #e2f3e9;
+  --identity-mint-text: #285f49;
+  --identity-blue: #e1efff;
+  --identity-blue-text: #355b83;
+  --identity-lavender: #eee5fc;
+  --identity-lavender-text: #65458b;
   --identity-sky:
-    radial-gradient(ellipse at 90% 0%, #bce4ff 0%, transparent 65%),
-    linear-gradient(120deg, #eef8fb, #e2f1f9);
+    radial-gradient(ellipse at 12% 0%, #e9d9ff 0%, transparent 60%),
+    radial-gradient(ellipse at 100% 0%, #bce4ff 0%, transparent 65%), #eff8fd;
   --raised: #edf0e9;
   --field: #f6f7f3;
   --line: #242e2410;
@@ -155,6 +167,17 @@
   border-radius: 14px;
 }
 
+.sidebar-layout .sidebar-mode-icon {
+  color: var(--identity-lavender-text);
+  background: var(--identity-lavender);
+  border-color: transparent;
+}
+
+.sidebar-layout .card-icon {
+  color: var(--identity-blue-text);
+  background: var(--identity-blue);
+}
+
 .sidebar-layout :is(.panel, .overview-information) {
   border-color: var(--identity-edge);
   border-radius: 20px;
@@ -163,6 +186,11 @@
 
 .sidebar-layout .overview-information {
   padding: 22px;
+  background: linear-gradient(
+    160deg,
+    var(--identity-lavender),
+    var(--panel) 260px
+  );
 }
 
 .sidebar-layout .settings-navigation {
@@ -211,19 +239,24 @@
   border-color: var(--identity-primary-fill);
 }
 
+.sidebar-layout .workspace-status .workspace-stat-running {
+  --muted: var(--identity-mint-text);
+  color: var(--identity-mint-text);
+  background: var(--identity-mint);
+}
+
+.sidebar-layout .workspace-status .workspace-stat-sleeping {
+  --muted: var(--identity-resting-text);
+  color: var(--identity-resting-text);
+  background: var(--identity-resting);
+}
+
 .sidebar-layout
   .workspace-status
   .workspace-stat-attention[data-active="true"] {
   --muted: var(--identity-attention-text);
   color: var(--identity-attention-text);
   background: var(--identity-attention);
-  border-color: transparent;
-}
-
-.sidebar-layout .workspace-status .workspace-stat-sleeping[data-active="true"] {
-  --muted: var(--identity-resting-text);
-  color: var(--identity-resting-text);
-  background: var(--identity-resting);
   border-color: transparent;
 }
 
@@ -236,11 +269,24 @@
 .sidebar-layout .workspace-heading-avatar {
   border: 0;
   border-radius: 15px;
-  background: var(--panel);
+  background: var(--identity-blue);
+  color: var(--identity-blue-text);
 }
 
 .sidebar-layout .workspace-home .project-directory {
   border-radius: 22px;
+  background:
+    radial-gradient(
+      ellipse 85% 180px at 65% 0%,
+      var(--identity-lavender),
+      transparent 85%
+    ),
+    radial-gradient(
+      ellipse 75% 180px at 0% 0%,
+      var(--identity-blue),
+      transparent 85%
+    ),
+    var(--panel);
 }
 
 .sidebar-layout .project-filters {
@@ -268,7 +314,8 @@
 .sidebar-layout .workspace-project-avatar {
   border: 0;
   border-radius: 14px;
-  background: var(--panel);
+  background: var(--identity-lavender);
+  color: var(--identity-lavender-text);
 }
 
 .sidebar-layout .workspace-project-details {
@@ -299,6 +346,18 @@
   background: var(--panel);
 }
 
+.sidebar-layout .workspace-resources {
+  background: var(--identity-mint);
+}
+
+.sidebar-layout .workspace-home .workspace-activity {
+  background: linear-gradient(
+    155deg,
+    var(--identity-lavender),
+    var(--panel) 300px
+  );
+}
+
 .sidebar-layout :is(.workspace-resources, .workspace-activity) h2 {
   font-size: 15px;
   font-weight: 500;
@@ -306,7 +365,18 @@
 
 .sidebar-layout .resource-link-icon {
   border-radius: 12px;
-  background: var(--identity-inset);
+  background: var(--identity-blue);
+  color: var(--identity-blue-text);
+}
+
+.sidebar-layout .workspace-resources > a:nth-of-type(2) .resource-link-icon {
+  background: var(--identity-lavender);
+  color: var(--identity-lavender-text);
+}
+
+.sidebar-layout .workspace-release-avatar {
+  background: var(--identity-blue);
+  color: var(--identity-blue-text);
 }
 
 .sidebar-layout .workspace-activity .release-list {
@@ -328,6 +398,30 @@
 .sidebar-layout .deployment-spotlight-attention {
   background: var(--panel);
   border-color: color-mix(in srgb, var(--error) 35%, var(--line));
+}
+
+.sidebar-layout .project-destinations {
+  gap: 12px;
+}
+
+.sidebar-layout .content .project-destinations a {
+  padding: 16px;
+  border: 1px solid var(--identity-edge);
+  border-radius: 16px;
+  background: var(--identity-mint);
+}
+
+.sidebar-layout .content .project-destinations a:nth-child(2) {
+  background: var(--identity-blue);
+}
+
+.sidebar-layout .content .project-destinations a:nth-child(3) {
+  background: var(--identity-lavender);
+}
+
+.sidebar-layout .content .project-destinations a:hover {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+  box-shadow: 0 3px 12px #0000000c;
 }
 
 @media (max-width: 760px) {
