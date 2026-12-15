@@ -306,7 +306,11 @@ export function WorkspaceView() {
             "sleeping",
           ],
         ].map(([label, count, state]) => (
-          <div className={`workspace-stat workspace-stat-${state}`} key={label}>
+          <div
+            className={`workspace-stat workspace-stat-${state}`}
+            data-active={Number(count) > 0}
+            key={label}
+          >
             <dt>{label}</dt>
             <dd>{count}</dd>
           </div>
