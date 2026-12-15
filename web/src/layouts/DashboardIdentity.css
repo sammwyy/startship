@@ -12,9 +12,8 @@
   --identity-edge: #ffffff0d;
   --identity-selected: #eef1ea;
   --identity-selected-text: #242923;
-  --identity-primary-fill: #dce9c5;
-  --identity-primary-text: #24311f;
-  --identity-primary-label: #41562f;
+  --identity-primary-tint: #3e4d31;
+  --identity-primary-label: #d3e5b4;
   --identity-attention: #453a26;
   --identity-attention-text: #f5dba6;
   --identity-resting: #383348;
@@ -50,9 +49,8 @@
   --identity-edge: #ffffffb3;
   --identity-selected: #292e29;
   --identity-selected-text: #fff;
-  --identity-primary-fill: #202722;
-  --identity-primary-text: #f6f8f2;
-  --identity-primary-label: #d0e6aa;
+  --identity-primary-tint: #e8f2d8;
+  --identity-primary-label: #4c602d;
   --identity-attention: #fff0cf;
   --identity-attention-text: #70501b;
   --identity-resting: #ece5fb;
@@ -230,36 +228,42 @@
   padding: 20px 22px;
   border: 1px solid var(--identity-edge);
   border-radius: 20px;
-  background: var(--panel);
+  background:
+    radial-gradient(
+      ellipse 160px 80px at 0% 0%,
+      var(--identity-stat-tint, transparent),
+      transparent
+    ),
+    var(--panel);
   gap: 12px;
 }
 
 .sidebar-layout .workspace-status .workspace-stat-projects {
   --muted: var(--identity-primary-label);
-  color: var(--identity-primary-text);
-  background: var(--identity-primary-fill);
-  border-color: var(--identity-primary-fill);
+  --identity-stat-tint: var(--identity-primary-tint);
+  border-color: var(--line-strong);
 }
 
 .sidebar-layout .workspace-status .workspace-stat-sleeping[data-active="true"] {
   --muted: var(--identity-resting-text);
-  color: var(--identity-resting-text);
-  background: var(--identity-resting);
+  --identity-stat-tint: var(--identity-resting);
 }
 
 .sidebar-layout
   .workspace-status
   .workspace-stat-attention[data-active="true"] {
   --muted: var(--identity-attention-text);
-  color: var(--identity-attention-text);
-  background: var(--identity-attention);
-  border-color: transparent;
+  --identity-stat-tint: var(--identity-attention);
 }
 
 .sidebar-layout .workspace-stat dd {
   font-size: 34px;
   font-weight: 400;
   letter-spacing: -1.2px;
+}
+
+.sidebar-layout .workspace-status .workspace-stat-projects dd {
+  font-weight: 500;
 }
 
 .sidebar-layout .workspace-heading-avatar {
@@ -299,6 +303,11 @@
 }
 
 .sidebar-layout .project-directory-toolbar .search-field input {
+  min-height: 0;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  line-height: normal;
   font-size: 13px;
 }
 
