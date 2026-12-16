@@ -81,7 +81,7 @@ func (a *Server) startGitHubManifest(w http.ResponseWriter, r *http.Request, x *
 			"setup_url":           base + githubCallbackPath,
 			"public":              true,
 			"hook_attributes":     map[string]any{"url": githubAppWebhookURL(base, a.publicWebhookURL()), "active": true},
-			"default_permissions": map[string]string{"contents": "read", "metadata": "read", "pull_requests": "read"},
+			"default_permissions": map[string]string{"contents": "read", "metadata": "read", "pull_requests": "read", "members": "read"},
 			"default_events":      []string{"push", "delete", "pull_request"},
 		},
 	})
@@ -161,7 +161,7 @@ func (a *Server) githubManifestCallback(w http.ResponseWriter, r *http.Request) 
 	a.audit(r.Context(), s.userID, "github_app.update", app.Slug, scopePlatform, "", map[string]any{"app_id": app.ID, "rotated": rotated})
 	if workspace.Valid {
 		a.publishIntegrations(workspace.String)
-		attempt, err := a.startGitHubConnect(r.Context(), workspace.String, s.userID)
+		attempt, err := a.startGitHubConnect(r.Context(), workspace.String, s.userID, 0)
 		if err != nil {
 			failed("GitHub App saved, but installation could not start. Select Connect GitHub to continue.")
 			return

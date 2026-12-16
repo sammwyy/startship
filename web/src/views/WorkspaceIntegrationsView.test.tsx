@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { WorkspaceIntegrationsView } from "./WorkspaceIntegrationsView";
 
 const feed = vi.hoisted(() => ({ data: undefined as unknown, admin: false }));
+const dialog = vi.hoisted(() => vi.fn());
 vi.mock("../providers/LiveProvider", () => ({
   useLiveFeed: () => ({ data: feed.data, status: "connected" }),
 }));
@@ -12,7 +13,7 @@ vi.mock("../providers/SessionProvider", () => ({
   useSession: () => ({ user: { platform_admin: feed.admin } }),
 }));
 vi.mock("../providers/UIProvider", () => ({
-  useUI: () => ({ notify: vi.fn(), dialog: vi.fn() }),
+  useUI: () => ({ notify: vi.fn(), dialog }),
 }));
 
 function view(data: unknown, admin = false) {
@@ -73,6 +74,48 @@ it("hides management for viewers and explains an unregistered App", () => {
   expect(
     screen.queryByRole("button", { name: "Create GitHub App" }),
   ).not.toBeInTheDocument();
+});
+
+it("starts OAuth for the entered existing installation and surfaces API errors", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    String(url).endsWith("installation_id=20")
+      ? Response.json({ url: "#github-oauth" })
+      : String(url).includes("/github/connect?")
+        ? Response.json(
+            { error: "Enter a valid installation ID" },
+            { status: 400 },
+          )
+        : Response.json({
+            configured: true,
+            can_manage: true,
+            integrations: [],
+          }),
+  );
+  try {
+    view({ configured: true, can_manage: true, integrations: [] });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect existing installation" }),
+    );
+    const options = dialog.mock.lastCall?.[0];
+    expect(options.title).toBe("Connect existing installation");
+    render(options.fields);
+    expect(screen.getByLabelText("Installation ID")).toBeRequired();
+    const form = new FormData();
+    form.set("installation_id", "");
+    await expect(options.onSubmit(form)).rejects.toThrow(
+      "Enter a valid installation ID",
+    );
+    form.set("installation_id", "20");
+    await options.onSubmit(form);
+    expect(window.location.hash).toBe("#github-oauth");
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/workspaces/w1/integrations/github/connect?installation_id=20",
+      expect.objectContaining({ method: "POST" }),
+    );
+  } finally {
+    window.history.replaceState(null, "", window.location.pathname);
+    fetch.mockRestore();
+  }
 });
 
 it("posts the manifest to GitHub in one click for a platform admin", async () => {

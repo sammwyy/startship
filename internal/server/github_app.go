@@ -28,7 +28,7 @@ type githubAppSettings struct {
 	Events          []string `json:"events"`
 }
 
-var githubAppPermissions = []string{"Contents: Read-only", "Metadata: Read-only", "Pull requests: Read-only"}
+var githubAppPermissions = []string{"Contents: Read-only", "Metadata: Read-only", "Pull requests: Read-only", "Members (organization): Read-only"}
 var githubAppEventNames = []string{"Push", "Delete", "Pull request"}
 
 const githubCallbackPath = "/api/integrations/github/callback"

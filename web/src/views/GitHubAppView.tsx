@@ -101,19 +101,25 @@ export function GitHubAppView() {
           <ErrorMessage error={manifest.error} />
         </div>
       ) : (
-        <div className="actions">
+        <div className="app-actions">
           <button disabled={test.isPending} onClick={() => test.mutate()}>
             {test.isPending ? "Testing…" : "Test connection"}
           </button>
           {workspace && (
             <Link
+              className="button"
               to={`/workspace/${encodeURIComponent(workspace)}/integrations`}
             >
               Back to workspace Integrations
             </Link>
           )}
           {v.settings_url && (
-            <a href={v.settings_url} target="_blank" rel="noopener">
+            <a
+              className="button"
+              href={v.settings_url}
+              target="_blank"
+              rel="noopener"
+            >
               Open App settings on GitHub
             </a>
           )}
@@ -233,7 +239,7 @@ export function GitHubAppView() {
               </dd>
             </dl>
             <div>
-              <strong>Repository permissions</strong>
+              <strong>GitHub App permissions</strong>
               <ul>
                 {v.permissions.map((p) => (
                   <li key={p}>{p}</li>

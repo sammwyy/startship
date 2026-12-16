@@ -240,7 +240,16 @@ func (a *Server) integrationsAPI(w http.ResponseWriter, r *http.Request, p []str
 		if !manage() {
 			return
 		}
-		attempt, err := a.startGitHubConnect(r.Context(), ws.ID, uid)
+		var installation int64
+		if q := r.URL.Query(); q.Has("installation_id") {
+			var err error
+			installation, err = strconv.ParseInt(q.Get("installation_id"), 10, 64)
+			if err != nil || installation <= 0 {
+				fail(w, 400, "enter a valid GitHub App installation ID")
+				return
+			}
+		}
+		attempt, err := a.startGitHubConnect(r.Context(), ws.ID, uid, installation)
 		if err != nil {
 			fail(w, 409, err.Error())
 			return
@@ -356,7 +365,7 @@ type githubConnectAttempt struct {
 	ExpiresAt int64  `json:"expires_at"`
 }
 
-func (a *Server) startGitHubConnect(ctx context.Context, workspace, actor string) (githubConnectAttempt, error) {
+func (a *Server) startGitHubConnect(ctx context.Context, workspace, actor string, installation int64) (githubConnectAttempt, error) {
 	g, err := a.githubApp()
 	if err != nil {
 		return githubConnectAttempt{}, errors.New("a Platform Admin must configure the GitHub App first")
@@ -372,6 +381,9 @@ func (a *Server) startGitHubConnect(ctx context.Context, workspace, actor string
 		return githubConnectAttempt{}, err
 	}
 	state, id := base64.RawURLEncoding.EncodeToString(raw), randomID()
+	if installation > 0 {
+		state += "." + strconv.FormatInt(installation, 10)
+	}
 	expires := time.Now().Add(15 * time.Minute).Unix()
 	now := time.Now().Unix()
 	if _, err := a.store.DB.ExecContext(ctx, "DELETE FROM github_connect_attempts WHERE expires_at<?", now-86400); err != nil {
@@ -379,6 +391,9 @@ func (a *Server) startGitHubConnect(ctx context.Context, workspace, actor string
 	}
 	if _, err := a.store.DB.ExecContext(ctx, "INSERT INTO github_connect_attempts(state_digest,id,workspace_id,actor_id,phase,expires_at) VALUES(?,?,?,?,'pending',?)", githubStateDigest(state), id, workspace, actor, expires); err != nil {
 		return githubConnectAttempt{}, err
+	}
+	if installation > 0 {
+		return githubConnectAttempt{id, a.githubAuthorizationURL(g.ClientID, state), expires}, nil
 	}
 	return githubConnectAttempt{id, a.githubWeb() + "/apps/" + url.PathEscape(g.Slug) + "/installations/new?state=" + url.QueryEscape(state), expires}, nil
 }
@@ -497,8 +512,12 @@ func (a *Server) authorizeGitHubInstallation(w http.ResponseWriter, r *http.Requ
 		fail(w, 400, "this GitHub connection link is invalid, expired, or already used")
 		return
 	}
-	query := url.Values{"client_id": {g.ClientID}, "state": {next}}
-	http.Redirect(w, r, a.githubWeb()+"/login/oauth/authorize?"+query.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, a.githubAuthorizationURL(g.ClientID, next), http.StatusSeeOther)
+}
+
+func (a *Server) githubAuthorizationURL(clientID, state string) string {
+	query := url.Values{"client_id": {clientID}, "state": {state}}
+	return a.githubWeb() + "/login/oauth/authorize?" + query.Encode()
 }
 
 func (a *Server) verifyGitHubInstaller(ctx context.Context, code string, installation int64) (githubInstallation, error) {
@@ -553,11 +572,17 @@ func (a *Server) verifyGitHubInstaller(ctx context.Context, code string, install
 			return inst, errors.New("only the GitHub account that owns this installation can connect it")
 		}
 	case "Organization":
+		if members := inst.Permissions["members"]; members != "read" && members != "write" {
+			return inst, errors.New("the GitHub App installation needs read access to organization Members to verify its owner; ask the App administrator to add it and accept the permission update on GitHub")
+		}
 		var m struct {
 			State string `json:"state"`
 			Role  string `json:"role"`
 		}
-		if err := a.githubRequest(ctx, "GET", "/user/memberships/orgs/"+url.PathEscape(inst.Account.Login), userToken, nil, &m); err != nil || m.State != "active" || m.Role != "admin" {
+		if err := a.githubRequest(ctx, "GET", "/user/memberships/orgs/"+url.PathEscape(inst.Account.Login), userToken, nil, &m); err != nil {
+			return inst, errors.New("could not verify GitHub organization ownership; check that the organization allows the App to read Members")
+		}
+		if m.State != "active" || m.Role != "admin" {
 			return inst, errors.New("only an owner of the GitHub organization can connect its installation")
 		}
 	default:

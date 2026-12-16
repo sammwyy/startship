@@ -207,6 +207,14 @@ projects whose source references an active integration in the same workspace,
 at the exact pushed commit. Each clone uses a short-lived token scoped to one
 repository with read-only contents access.
 
+To connect an organization installation, the GitHub App must have read access
+to the organization's **Members** permission so Startship can verify that the
+signed-in GitHub user is an owner. For an existing App that lacks this
+permission, an App administrator must add it and the organization must accept
+the update on GitHub. If the App is already installed, open **Configure** on
+GitHub to find the number after `/installations/` in the URL, then use
+**Connect existing installation** in the workspace's **Integrations** view.
+
 Disconnecting an integration stops its webhooks and future source fetches; it
 doesn't uninstall the App on GitHub. Projects whose repository is no longer
 reachable fail new deploys with `source_unavailable` and keep their release

@@ -23,15 +23,22 @@ import (
 )
 
 type fakeGitHub struct {
-	mu          sync.Mutex
-	orgRole     string
-	repos       []githubRepository
-	tokenBody   []map[string]any
-	manifestPEM string
+	mu               sync.Mutex
+	orgRole          string
+	orgState         string
+	membershipStatus int
+	appPermissions   map[string]string
+	repos            []githubRepository
+	tokenBody        []map[string]any
+	manifestPEM      string
 }
 
 func newFakeGitHub(t *testing.T, a *Server) *fakeGitHub {
-	f := &fakeGitHub{orgRole: "admin", repos: []githubRepository{{ID: 30, Name: "my-org/private", Branch: "trunk", Private: true}}}
+	f := &fakeGitHub{
+		orgRole: "admin", orgState: "active",
+		appPermissions: map[string]string{"contents": "read", "metadata": "read", "members": "read"},
+		repos:          []githubRepository{{ID: 30, Name: "my-org/private", Branch: "trunk", Private: true}},
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -55,7 +62,16 @@ func newFakeGitHub(t *testing.T, a *Server) *fakeGitHub {
 		case "GET /user/installations":
 			reply(w, 200, map[string]any{"installations": []map[string]any{{"id": 20, "app_id": 1}}})
 		case "GET /user/memberships/orgs/my-org":
-			reply(w, 200, map[string]string{"state": "active", "role": f.orgRole})
+			if auth != "Bearer fixture-user-token" {
+				t.Error("organization membership must be checked using the installer's user token")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if f.membershipStatus != 0 {
+				w.WriteHeader(f.membershipStatus)
+				return
+			}
+			reply(w, 200, map[string]string{"state": f.orgState, "role": f.orgRole})
 		case "DELETE /applications/client-id/token":
 			w.WriteHeader(204)
 		case "GET /app":
@@ -67,7 +83,7 @@ func newFakeGitHub(t *testing.T, a *Server) *fakeGitHub {
 				http.Error(w, "jwt", 401)
 				return
 			}
-			reply(w, 200, map[string]any{"id": 20, "app_id": 1, "account": map[string]any{"id": 7, "login": "my-org", "type": "Organization"}, "permissions": map[string]string{"contents": "read", "metadata": "read"}, "repository_selection": "selected"})
+			reply(w, 200, map[string]any{"id": 20, "app_id": 1, "account": map[string]any{"id": 7, "login": "my-org", "type": "Organization"}, "permissions": f.appPermissions, "repository_selection": "selected"})
 		case "POST /app/installations/20/access_tokens":
 			var body map[string]any
 			json.NewDecoder(r.Body).Decode(&body)
@@ -124,6 +140,66 @@ func connectGitHub(t *testing.T, f rbacFixture, workspace string, cookie *http.C
 	w := httptest.NewRecorder()
 	f.h.ServeHTTP(w, r)
 	return state, w
+}
+
+func TestGitHubOrganizationOwnerWithoutMembersPermission(t *testing.T) {
+	f := newRBACFixture(t)
+	gh := newFakeGitHub(t, f.a)
+	configureGitHubApp(t, f)
+	gh.mu.Lock()
+	delete(gh.appPermissions, "members")
+	gh.membershipStatus = 403
+	gh.mu.Unlock()
+	_, w := connectGitHub(t, f, f.workspace.ID, f.alice)
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "needs read access to organization Members") {
+		t.Fatalf("owner did not receive the missing permission diagnosis: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestConnectExistingGitHubOrganizationInstallation(t *testing.T) {
+	f := newRBACFixture(t)
+	gh := newFakeGitHub(t, f.a)
+	configureGitHubApp(t, f)
+	base := "workspaces/" + f.workspace.ID + "/integrations/github/connect"
+	for _, id := range []string{"", "0", "not-an-id"} {
+		accountRequest(t, f.h, "POST", base+"?installation_id="+id, "{}", f.alice, 400)
+	}
+
+	for _, tc := range []struct {
+		name, state, message string
+		membershipStatus     int
+		status               int
+	}{
+		{"membership API denied", "active", "could not verify GitHub organization ownership", 403, 400},
+		{"pending owner", "pending", "only an owner", 0, 400},
+		{"missing membership fields", "", "only an owner", 0, 400},
+		{"active owner", "active", "", 0, 303},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gh.mu.Lock()
+			gh.orgState, gh.membershipStatus = tc.state, tc.membershipStatus
+			gh.mu.Unlock()
+			attempt := decodeBody[githubConnectAttempt](t, accountRequest(t, f.h, "POST", base+"?installation_id=20", "{}", f.alice, 201).Body.Bytes())
+			auth, err := url.Parse(attempt.URL)
+			if err != nil || auth.Path != "/login/oauth/authorize" || auth.Query().Get("client_id") != "client-id" || auth.Query().Get("state") == "" {
+				t.Fatalf("unexpected existing-installation authorization URL: %q", attempt.URL)
+			}
+			callback := strings.TrimPrefix(githubCallbackPath, "/api/") + "?code=oauth-code&installation_id=99&state=" + url.QueryEscape(auth.Query().Get("state"))
+			w := accountRequest(t, f.h, "GET", callback, "", f.alice, tc.status)
+			integrations, err := f.a.githubIntegrations(f.workspace.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.status == 303 {
+				if len(integrations) != 1 || integrations[0].InstallationID != 20 || integrations[0].Status != "active" {
+					t.Fatalf("installation not connected: %+v", integrations)
+				}
+			} else if len(integrations) != 0 || !strings.Contains(w.Body.String(), tc.message) {
+				t.Fatalf("unexpected failed attempt: %s, integrations %+v", w.Body, integrations)
+			}
+			accountRequest(t, f.h, "GET", callback, "", f.alice, 400)
+		})
+	}
 }
 
 func signedGitHubDelivery(t *testing.T, h http.Handler, kind, delivery, body, secret string) int {
