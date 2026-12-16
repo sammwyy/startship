@@ -1,0 +1,70 @@
+.service-modal.workspace-snapshot-dialog {
+  width: min(1100px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+
+.snapshot-themes,
+.snapshot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+  padding: 12px 20px;
+}
+
+.snapshot-themes button[aria-pressed="true"] {
+  background: var(--identity-selected);
+  color: var(--identity-selected-text);
+}
+
+.snapshot-zoom {
+  margin-inline-start: auto;
+}
+
+.snapshot-preview {
+  margin: 0 20px;
+  overflow: auto;
+  min-height: 100px;
+  max-height: 58dvh;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--field);
+  overscroll-behavior: contain;
+}
+
+.snapshot-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.snapshot-preview-zoomed img {
+  min-width: 1440px;
+  max-width: none;
+}
+
+.snapshot-preview p {
+  margin: 0;
+  padding: 18px;
+}
+
+.snapshot-actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 600px) {
+  .service-modal.workspace-snapshot-dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+
+  .snapshot-themes,
+  .snapshot-actions {
+    padding-inline: 12px;
+  }
+
+  .snapshot-preview {
+    margin-inline: 12px;
+  }
+}

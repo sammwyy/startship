@@ -14,12 +14,14 @@ import { sortReleases } from "../lib/project";
 import { ProjectOnboarding } from "../components/ProjectOnboarding";
 import { Heading } from "../components/Heading";
 import { BlueprintButton } from "../components/BlueprintDialog";
+import { WorkspaceSnapshotButton } from "../components/WorkspaceSnapshotDialog";
 import { ScopedActivityTabs } from "../components/ScopedActivityTabs";
 import { Badge, Empty } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { ProjectIcon } from "../components/ProjectIcon";
 import { WorkspaceAvatar } from "../components/WorkspaceAvatar";
 import { healthLabels, projectHealth } from "../lib/projectHealth";
+import { buildSanitizedSnapshot } from "../lib/workspaceSnapshot";
 import "./WorkspaceOverview.css";
 import {
   useLiveProjects,
@@ -269,6 +271,22 @@ export function WorkspaceView() {
         }
         actions={
           <>
+            <WorkspaceSnapshotButton
+              capture={(theme) =>
+                buildSanitizedSnapshot({
+                  projects,
+                  containers,
+                  releases,
+                  routesByProject: new Map(
+                    projects.map(({ id }) => [
+                      id,
+                      client.getQueryData(queries.routes(id).queryKey),
+                    ]),
+                  ),
+                  theme,
+                })
+              }
+            />
             {(can("workspace.manage", workspace) ||
               can("projects.create", workspace) ||
               can("services.manage", workspace)) && (
