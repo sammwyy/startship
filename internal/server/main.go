@@ -75,6 +75,10 @@ func Run(settings config.Daemon) {
 		dashboardDomain = os.Getenv("STARTSHIP_DASHBOARD_DOMAIN")
 	}
 	a := &Server{store: s, data: data, deployments: &deployment.Queue{}, dashboardDomain: dashboardDomain}
+	if e := a.checkPublicWebhookHost(settings.PublicURL); e != nil {
+		log.Fatal(e)
+	}
+	a.setPublicWebhookURL(settings.PublicURL)
 	a.routerOptions.TrustedProxies, e = firewall.ParseTrustedProxies(settings.TrustedProxies)
 	if e != nil {
 		log.Fatal(e)

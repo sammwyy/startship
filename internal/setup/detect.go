@@ -175,6 +175,21 @@ func (n Network) LANInterfaces() []Interface { return n.of(KindLAN) }
 func (n Network) PublicInterfaces() []Interface {
 	return n.of(KindPublic)
 }
+
+// PublicURLSuggestion only uses addresses present on the host; it does not
+// contact an outside service or assume a public address behind NAT.
+func (n Network) PublicURLSuggestion() string {
+	for _, iface := range n.PublicInterfaces() {
+		for _, raw := range iface.Addresses {
+			if ip, err := netip.ParseAddr(raw); err == nil && ip.Zone() == "" && isPublicAddr(ip) {
+				if origin, err := config.NormalizePublicURL(ip.Unmap().String()); err == nil {
+					return origin
+				}
+			}
+		}
+	}
+	return ""
+}
 func (n Network) Tailscale() (Interface, bool) {
 	if l := n.of(KindTailscale); len(l) > 0 {
 		return l[0], true

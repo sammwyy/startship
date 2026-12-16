@@ -349,6 +349,7 @@ func (a *Server) certificatesAPI(w http.ResponseWriter, r *http.Request, p []str
 func (a *Server) acmeSettingsChanged(w http.ResponseWriter, r *http.Request, uid string, s ACMESettings) {
 	a.audit(r.Context(), uid, "acme.settings", "ACME settings", scopePlatform, "", nil)
 	a.ensureDashboardCertificate()
+	a.ensurePublicWebhookCertificate()
 	a.live.publish(liveEvent{id: "system_dashboard", changeKey: "system_dashboard"})
 	reply(w, 200, s)
 }

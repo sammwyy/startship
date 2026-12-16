@@ -370,6 +370,7 @@ export interface GitHubAppSettings {
   updated_at?: number;
   integrations: number;
   webhook_url: string;
+  public_webhook?: boolean;
   callback_url: string;
   settings_url?: string;
   permissions: string[];
@@ -615,11 +616,14 @@ export interface DashboardSettings {
   dashboard_listen?: string[];
   dashboard_domain?: string;
   trusted_proxies?: string[];
+  public_url?: string;
 }
 export interface DashboardConfig {
   dashboard_listen: string[];
   dashboard_domain?: string;
   trusted_proxies?: string[];
+  public_url?: string;
+  suggested_public_url?: string;
   https?: DashboardHTTPSStatus;
   config_path: string;
 }

@@ -183,8 +183,8 @@ func wizard(input string, n Network, preset Preset) (*Wizard, *bytes.Buffer) {
 
 func TestWizardSoloTailscaleAcceptsRecommendations(t *testing.T) {
 	n := Detect(probes([]config.NetworkInterface{lo, lan, tailscale}, []string{"tailscale"}, nil))
-	// Mode, exposure, two Git questions, three domain questions, confirm: all defaults.
-	w, out := wizard(strings.Repeat("\n", 8), n, Preset{})
+	// Mode, exposure, two Git questions, three domain questions, webhooks, confirm: all defaults.
+	w, out := wizard(strings.Repeat("\n", 9), n, Preset{})
 	a, p, err := w.Run()
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +196,7 @@ func TestWizardSoloTailscaleAcceptsRecommendations(t *testing.T) {
 		t.Fatalf("policies = %+v", p.Policies)
 	}
 	text := out.String()
-	for _, want := range []string{"Step 1 of 5", "Tailscale on tailscale0", "Private: VPN interface [recommended]", "Block [recommended]", "Allow admin bypass [recommended]", "Review", "tailscale0:9000, 127.0.0.1:9000", "Apply these settings?"} {
+	for _, want := range []string{"Step 1 of 6", "Tailscale on tailscale0", "Private: VPN interface [recommended]", "Block [recommended]", "Allow admin bypass [recommended]", "Review", "tailscale0:9000, 127.0.0.1:9000", "Apply these settings?"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("output missing %q:\n%s", want, text)
 		}
@@ -214,7 +214,8 @@ func TestWizardTeamDomainWithOptIns(t *testing.T) {
 		"2",                  // allow local Git
 		"",                   // private Git: block
 		"", "", "",           // domain policies: team defaults
-		"1", // apply
+		"hooks.example.com", // edit the public IP suggestion
+		"1",                 // apply
 	}, "\n") + "\n"
 	w, out := wizard(input, n, Preset{})
 	a, p, err := w.Run()
@@ -223,6 +224,9 @@ func TestWizardTeamDomainWithOptIns(t *testing.T) {
 	}
 	if a.Mode != ModeTeam || p.DashboardDomain != "deploy.example.com" || p.ACMEEmail != "ops@example.com" || !p.EnableRouter {
 		t.Fatalf("plan = %+v", p)
+	}
+	if p.PublicURL == nil || *p.PublicURL != "https://hooks.example.com" || !strings.Contains(out.String(), n.PublicURLSuggestion()) {
+		t.Fatalf("missing editable public address suggestion or confirmed URL: %+v\n%s", p, out)
 	}
 	want := Policies{AllowLocalGit: true, RequireDNSVerification: true, RestrictProjectDomains: true}
 	if p.Policies != want {
@@ -235,7 +239,7 @@ func TestWizardTeamDomainWithOptIns(t *testing.T) {
 
 func TestWizardProxyRemoteAsksForListener(t *testing.T) {
 	n := Detect(probes([]config.NetworkInterface{lo, lan}, nil, nil))
-	input := "2\n\n10.0.0.0/8\n\n" + strings.Repeat("\n", 6)
+	input := "2\n\n10.0.0.0/8\n\n" + strings.Repeat("\n", 7)
 	w, out := wizard(input, n, Preset{})
 	_, p, err := w.Run()
 	if err != nil {
@@ -248,7 +252,7 @@ func TestWizardProxyRemoteAsksForListener(t *testing.T) {
 
 func TestWizardRepromptsAndCancels(t *testing.T) {
 	n := Detect(probes([]config.NetworkInterface{lo}, nil, nil))
-	w, out := wizard("9\nx\n1\n"+strings.Repeat("\n", 6)+"2\n", n, Preset{})
+	w, out := wizard("9\nx\n1\n"+strings.Repeat("\n", 7)+"2\n", n, Preset{})
 	if _, _, err := w.Run(); !errors.Is(err, ErrCancelled) {
 		t.Fatalf("err = %v", err)
 	}
@@ -263,7 +267,7 @@ func TestWizardRepromptsAndCancels(t *testing.T) {
 
 func TestWizardPresetsSkipQuestions(t *testing.T) {
 	team, proxy, yes := ModeTeam, ExposureProxy, true
-	w, out := wizard("\n", Network{}, Preset{
+	w, out := wizard("\n\n", Network{}, Preset{
 		Mode: &team, Exposure: &proxy, TrustedProxies: []string{"127.0.0.1/32"},
 		AllowLocalGit: &yes, AllowPrivateGit: &yes, RequireDNSVerification: &yes, RestrictProjectDomains: &yes, AdminBypass: &yes,
 	})
@@ -280,6 +284,9 @@ func TestWizardNonInteractive(t *testing.T) {
 	n := Detect(probes([]config.NetworkInterface{lo, public}, nil, nil))
 	w := &Wizard{Out: &bytes.Buffer{}, Network: n}
 	a, p, err := w.Run()
+	if p.PublicURL != nil {
+		t.Fatalf("unattended setup applied unconfirmed public URL: %+v", p)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

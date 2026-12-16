@@ -63,7 +63,8 @@ func (a *Server) publicRouter() *router.Router {
 			_, options.HTTPSPort, _ = net.SplitHostPort(config.Env("STARTSHIP_HTTPS_ADDR", ":443"))
 		}
 		a.router = router.New(router.Hooks{
-			Challenge: a.serveChallenge,
+			Challenge:      a.serveChallenge,
+			PublicWebhooks: a.servePublicWebhooks,
 			Inspected: func(project, environment string) {
 				a.live.publish(liveEvent{changeKey: "requests:" + project + ":" + environment})
 			},

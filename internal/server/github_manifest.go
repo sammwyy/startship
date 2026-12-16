@@ -80,7 +80,7 @@ func (a *Server) startGitHubManifest(w http.ResponseWriter, r *http.Request, x *
 			"callback_urls":       []string{base + githubCallbackPath},
 			"setup_url":           base + githubCallbackPath,
 			"public":              true,
-			"hook_attributes":     map[string]any{"url": base + "/api/webhooks/github/app", "active": true},
+			"hook_attributes":     map[string]any{"url": githubAppWebhookURL(base, a.publicWebhookURL()), "active": true},
 			"default_permissions": map[string]string{"contents": "read", "metadata": "read", "pull_requests": "read"},
 			"default_events":      []string{"push", "delete", "pull_request"},
 		},

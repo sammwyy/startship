@@ -34,6 +34,7 @@ type Daemon struct {
 	DatabaseURL              string   `toml:"database_url"`
 	DatabasePasswordFile     string   `toml:"database_password_file"`
 	DashboardDomain          string   `toml:"dashboard_domain"`
+	PublicURL                string   `toml:"public_url"`
 	ACMEEmail                string   `toml:"acme_email"`
 	ACMEDirectory            string   `toml:"acme_directory"`
 	SocketPath               string   `toml:"socket_path"`
@@ -50,7 +51,7 @@ var environment = map[string]string{
 	"agent_url": "STARTSHIP_AGENT_URL", "agent_tailscale_only": "STARTSHIP_AGENT_TAILSCALE_ONLY",
 	"dashboard_listen": "STARTSHIP_DASHBOARD_ADDR", "http_listen": "STARTSHIP_HTTP_ADDR", "https_listen": "STARTSHIP_HTTPS_ADDR",
 	"data_dir": "STARTSHIP_DATA", "database_url": "STARTSHIP_DATABASE_URL", "database_password_file": "STARTSHIP_DATABASE_PASSWORD_FILE",
-	"dashboard_domain": "STARTSHIP_DASHBOARD_DOMAIN", "acme_email": "STARTSHIP_ACME_EMAIL",
+	"dashboard_domain": "STARTSHIP_DASHBOARD_DOMAIN", "acme_email": "STARTSHIP_ACME_EMAIL", "public_url": "STARTSHIP_PUBLIC_URL",
 	"acme_directory": "STARTSHIP_ACME_DIRECTORY", "socket_path": "STARTSHIP_SOCKET",
 	"trusted_proxies": "STARTSHIP_TRUSTED_PROXIES", "geoip_database": "STARTSHIP_GEOIP_DB",
 	"network_firewall": "STARTSHIP_NETWORK_FIREWALL", "router_disabled": "STARTSHIP_ROUTER_DISABLED",
@@ -61,7 +62,7 @@ func (d *Daemon) bools() map[string]*bool {
 }
 
 func (d *Daemon) strings() map[string]*string {
-	return map[string]*string{"data_dir": &d.DataDir, "database_url": &d.DatabaseURL, "database_password_file": &d.DatabasePasswordFile, "dashboard_domain": &d.DashboardDomain, "acme_email": &d.ACMEEmail, "acme_directory": &d.ACMEDirectory, "socket_path": &d.SocketPath, "geoip_database": &d.GeoIPDatabase, "agent_addr": &d.AgentAddr, "agent_url": &d.AgentURL}
+	return map[string]*string{"data_dir": &d.DataDir, "database_url": &d.DatabaseURL, "database_password_file": &d.DatabasePasswordFile, "dashboard_domain": &d.DashboardDomain, "public_url": &d.PublicURL, "acme_email": &d.ACMEEmail, "acme_directory": &d.ACMEDirectory, "socket_path": &d.SocketPath, "geoip_database": &d.GeoIPDatabase, "agent_addr": &d.AgentAddr, "agent_url": &d.AgentURL}
 }
 func (d *Daemon) lists() map[string]*[]string {
 	return map[string]*[]string{"dashboard_listen": &d.DashboardListen, "http_listen": &d.HTTPListen, "https_listen": &d.HTTPSListen, "trusted_proxies": &d.TrustedProxies}
@@ -144,7 +145,7 @@ func Load(args []string, out io.Writer) (Daemon, error) {
 	}
 	savedListener := func(key string) bool {
 		switch key {
-		case "dashboard_listen", "http_listen", "https_listen", "agent_enabled", "agent_addr", "agent_url", "agent_tailscale_only":
+		case "dashboard_listen", "http_listen", "https_listen", "public_url", "agent_enabled", "agent_addr", "agent_url", "agent_tailscale_only":
 			return meta.IsDefined(key)
 		default:
 			return false
@@ -247,6 +248,34 @@ func (d *Daemon) Validate() error {
 	if strings.ContainsAny(d.DashboardDomain, "/ \t\n") {
 		return fmt.Errorf("dashboard_domain must be a hostname")
 	}
+	publicURL, err := NormalizePublicURL(d.PublicURL)
+	if err != nil {
+		return err
+	}
+	if publicURL != "" {
+		u, _ := url.Parse(publicURL)
+		if strings.EqualFold(u.Hostname(), strings.TrimSuffix(strings.TrimSpace(d.DashboardDomain), ".")) {
+			return fmt.Errorf("public_url must use a different host from dashboard_domain")
+		}
+		if d.RouterDisabled {
+			return fmt.Errorf("public_url requires the public router")
+		}
+		port := u.Port()
+		if port == "" {
+			port = "80"
+			if u.Scheme == "https" {
+				port = "443"
+			}
+		}
+		for _, address := range d.DashboardListen {
+			_, dashboardPort, _ := net.SplitHostPort(address)
+			n, _ := strconv.Atoi(dashboardPort)
+			if strconv.Itoa(n) == port {
+				return fmt.Errorf("public_url must use a router port, not a dashboard listen port")
+			}
+		}
+	}
+	d.PublicURL = publicURL
 	return nil
 }
 func ValidateListen(s string) error {

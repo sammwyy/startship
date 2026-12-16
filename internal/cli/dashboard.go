@@ -132,7 +132,7 @@ func (c *cli) runInterfaces(args []string) error {
 
 func (c *cli) runDashboard(args []string) error {
 	const path = "system/dashboard"
-	const usage = "usage: dashboard [show | set [--listen ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--port PORT] [--domain HOST] [--trusted-proxies CIDR[,CIDR]]]"
+	const usage = "usage: dashboard [show | set [--listen ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--port PORT] [--domain HOST] [--trusted-proxies CIDR[,CIDR]] [--public-url ORIGIN]]"
 	op := "show"
 	if len(args) > 0 {
 		op, args = args[0], args[1:]
@@ -142,6 +142,7 @@ func (c *cli) runDashboard(args []string) error {
 	var portValue string
 	var hasDomain bool
 	var domainValue string
+	var publicURL *string
 	var hasTrustedProxies bool
 	var trustedProxiesValue []string
 	switch op {
@@ -150,7 +151,7 @@ func (c *cli) runDashboard(args []string) error {
 			return fmt.Errorf("%s", usage)
 		}
 	case "set":
-		opts, err := parseAccessArgs(args, "listen interface port domain trusted-proxies")
+		opts, err := parseAccessArgs(args, "listen interface port domain trusted-proxies public-url")
 		if err != nil {
 			return err
 		}
@@ -186,6 +187,13 @@ func (c *cli) runDashboard(args []string) error {
 		if opts.has("domain") {
 			hasDomain = true
 			domainValue = strings.TrimSpace(opts.value("domain"))
+		}
+		if opts.has("public-url") {
+			value, err := daemonconfig.NormalizePublicURL(opts.value("public-url"))
+			if err != nil {
+				return err
+			}
+			publicURL = &value
 		}
 		if opts.has("trusted-proxies") {
 			hasTrustedProxies = true
@@ -245,6 +253,9 @@ func (c *cli) runDashboard(args []string) error {
 	}
 	if hasDomain {
 		payload["dashboard_domain"] = domainValue
+	}
+	if publicURL != nil {
+		payload["public_url"] = *publicURL
 	}
 	if hasTrustedProxies {
 		payload["trusted_proxies"] = trustedProxiesValue

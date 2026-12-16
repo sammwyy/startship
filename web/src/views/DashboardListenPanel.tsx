@@ -37,6 +37,7 @@ export function DashboardListenPanel() {
   const [draft, setDraft] = useState<string>();
   const [domainDraft, setDomainDraft] = useState<string>();
   const [proxiesDraft, setProxiesDraft] = useState<string>();
+  const [publicURLDraft, setPublicURLDraft] = useState<string>();
   const save = useMutation({
     mutationFn: (body: DashboardSettings) =>
       request<DashboardConfig>("system/dashboard", body, "PUT"),
@@ -46,6 +47,11 @@ export function DashboardListenPanel() {
       setDraft(undefined);
       setDomainDraft(undefined);
       setProxiesDraft(undefined);
+      setPublicURLDraft(undefined);
+      if (!data.public_url || data.public_url !== savedPublicURL)
+        void client.invalidateQueries({
+          queryKey: queries.githubApp().queryKey,
+        });
     },
   });
   const cfg = status.data;
@@ -73,7 +79,11 @@ export function DashboardListenPanel() {
   const proxiesChanged =
     !!cfg && nextProxies.join(",") !== savedProxies.join(",");
 
-  const changed = listenChanged || domainChanged || proxiesChanged;
+  const savedPublicURL = cfg?.public_url ?? "";
+  const publicURL = (admin ? publicURLDraft : undefined) ?? savedPublicURL;
+  const publicURLChanged = !!cfg && publicURL.trim() !== savedPublicURL;
+  const changed =
+    listenChanged || domainChanged || proxiesChanged || publicURLChanged;
   const interfaces = interfacesQuery.data?.interfaces ?? [];
 
   return (
@@ -109,6 +119,7 @@ export function DashboardListenPanel() {
               if (listenChanged) body.dashboard_listen = addresses;
               if (domainChanged) body.dashboard_domain = nextDomain;
               if (proxiesChanged) body.trusted_proxies = nextProxies;
+              if (publicURLChanged) body.public_url = publicURL.trim();
               save.mutate(body);
             }
           }}
@@ -187,6 +198,31 @@ export function DashboardListenPanel() {
                 </>
               )}
             </dl>
+          )}
+          <Field
+            label="Public webhook URL"
+            placeholder="https://hooks.example.com or 203.0.113.10"
+            value={publicURL}
+            readOnly={!admin}
+            disabled={save.isPending}
+            onChange={(event) => {
+              setPublicURLDraft(event.target.value);
+              if (save.isError) save.reset();
+            }}
+          />
+          <p className="small muted">
+            Optional. The router serves GitHub webhooks on this host, never the
+            dashboard or internal API. Startship uses it when creating a GitHub
+            App. HTTPS domains use the router’s ACME settings.
+          </p>
+          {admin && !savedPublicURL && cfg.suggested_public_url && (
+            <button
+              type="button"
+              disabled={save.isPending}
+              onClick={() => setPublicURLDraft(cfg.suggested_public_url)}
+            >
+              Use detected address: {cfg.suggested_public_url}
+            </button>
           )}
           <ErrorMessage error={save.error} />
           {admin ? (

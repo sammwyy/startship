@@ -21,6 +21,7 @@ type githubAppSettings struct {
 	UpdatedAt       int64    `json:"updated_at,omitempty"`
 	Integrations    int      `json:"integrations"`
 	WebhookURL      string   `json:"webhook_url"`
+	PublicWebhook   bool     `json:"public_webhook"`
 	CallbackURL     string   `json:"callback_url"`
 	SettingsURL     string   `json:"settings_url,omitempty"`
 	Permissions     []string `json:"permissions"`
@@ -42,7 +43,8 @@ func (a *Server) githubWeb() string {
 
 func (a *Server) githubAppSettings(r *http.Request) githubAppSettings {
 	base := a.githubPublicBase(r)
-	v := githubAppSettings{WebhookURL: base + "/api/webhooks/github/app", CallbackURL: base + githubCallbackPath, Permissions: githubAppPermissions, Events: githubAppEventNames}
+	webhookBase := a.publicWebhookURL()
+	v := githubAppSettings{WebhookURL: githubAppWebhookURL(base, webhookBase), PublicWebhook: webhookBase != "", CallbackURL: base + githubCallbackPath, Permissions: githubAppPermissions, Events: githubAppEventNames}
 	var clientSecret sql.NullString
 	if a.store.DB.QueryRow("SELECT app_id,slug,client_id,client_secret_id,updated_at FROM github_app_registration WHERE id=1").Scan(&v.AppID, &v.Slug, &v.ClientID, &clientSecret, &v.UpdatedAt) == nil {
 		v.Configured, v.HasClientSecret = true, clientSecret.Valid
@@ -50,6 +52,13 @@ func (a *Server) githubAppSettings(r *http.Request) githubAppSettings {
 	}
 	a.store.DB.QueryRow("SELECT count(*) FROM github_integrations").Scan(&v.Integrations)
 	return v
+}
+
+func githubAppWebhookURL(dashboard, public string) string {
+	if public != "" {
+		return public + publicGitHubWebhookPrefix + "app"
+	}
+	return dashboard + legacyGitHubWebhookPrefix + "app"
 }
 
 // githubSystemAPI serves the Platform Admin registration of the singleton GitHub App.

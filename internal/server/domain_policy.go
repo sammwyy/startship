@@ -232,6 +232,9 @@ func authorizeDomainPolicy(q domainQuery, ws, kind, target, host, projectID stri
 }
 
 func (a *Server) claimHost(tx *store.Tx, ws, kind, target, host string, platformAdmin bool) (bool, error) {
+	if host == a.publicWebhookHost() {
+		return false, domainFailure(409, "that hostname serves Startship public webhooks")
+	}
 	if dashboard, ok := canonicalHostname(a.currentDashboardDomain()); ok && dashboard == host {
 		return false, domainFailure(409, "that hostname serves the Startship dashboard")
 	}

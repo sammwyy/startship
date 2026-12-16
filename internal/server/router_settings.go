@@ -16,6 +16,7 @@ import (
 
 	"github.com/sammwyy/startship/internal/config"
 	"github.com/sammwyy/startship/internal/firewall"
+	"github.com/sammwyy/startship/internal/setup"
 )
 
 type listenerKey struct {
@@ -512,11 +513,13 @@ type dashboardHTTPSStatus struct {
 }
 
 type dashboardConfig struct {
-	DashboardListen []string             `json:"dashboard_listen"`
-	DashboardDomain string               `json:"dashboard_domain"`
-	TrustedProxies  []string             `json:"trusted_proxies"`
-	HTTPS           dashboardHTTPSStatus `json:"https"`
-	ConfigPath      string               `json:"config_path"`
+	DashboardListen    []string             `json:"dashboard_listen"`
+	DashboardDomain    string               `json:"dashboard_domain"`
+	PublicURL          string               `json:"public_url"`
+	SuggestedPublicURL string               `json:"suggested_public_url,omitempty"`
+	TrustedProxies     []string             `json:"trusted_proxies"`
+	HTTPS              dashboardHTTPSStatus `json:"https"`
+	ConfigPath         string               `json:"config_path"`
 }
 
 func (a *Server) dashboardHTTPSStatus(settings config.Daemon) dashboardHTTPSStatus {
@@ -581,18 +584,25 @@ func (a *Server) dashboardConfigFrom(settings config.Daemon) dashboardConfig {
 	if proxies == nil {
 		proxies = []string{}
 	}
+	suggestion := ""
+	if settings.PublicURL == "" {
+		suggestion = setup.Detect(setup.Probes{Interfaces: a.hostInterfaces}).PublicURLSuggestion()
+	}
 	return dashboardConfig{
-		DashboardListen: append([]string{}, settings.DashboardListen...),
-		DashboardDomain: domain,
-		TrustedProxies:  proxies,
-		HTTPS:           a.dashboardHTTPSStatus(settings),
-		ConfigPath:      settings.ConfigPath,
+		DashboardListen:    append([]string{}, settings.DashboardListen...),
+		DashboardDomain:    domain,
+		PublicURL:          settings.PublicURL,
+		SuggestedPublicURL: suggestion,
+		TrustedProxies:     proxies,
+		HTTPS:              a.dashboardHTTPSStatus(settings),
+		ConfigPath:         settings.ConfigPath,
 	}
 }
 
 type dashboardSettingsInput struct {
 	DashboardListen []string  `json:"dashboard_listen"`
 	DashboardDomain *string   `json:"dashboard_domain"`
+	PublicURL       *string   `json:"public_url"`
 	TrustedProxies  *[]string `json:"trusted_proxies"`
 	EnableRouter    bool      `json:"enable_router"`
 }
@@ -607,8 +617,8 @@ func (a *Server) dashboardSettingsAPI(w http.ResponseWriter, r *http.Request, ui
 			return
 		}
 		var input dashboardSettingsInput
-		if err := decode(w, r, &input); err != nil || (input.DashboardListen == nil && input.DashboardDomain == nil && input.TrustedProxies == nil) {
-			fail(w, http.StatusBadRequest, "dashboard_listen, dashboard_domain, or trusted_proxies is required")
+		if err := decode(w, r, &input); err != nil || (input.DashboardListen == nil && input.DashboardDomain == nil && input.TrustedProxies == nil && input.PublicURL == nil) {
+			fail(w, http.StatusBadRequest, "dashboard_listen, dashboard_domain, trusted_proxies, or public_url is required")
 			return
 		}
 		a.updateDashboardSettings(w, r, uid, input, r.Method == http.MethodPost)
@@ -662,6 +672,9 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 	} else {
 		next.TrustedProxies = slices.Clone(current.TrustedProxies)
 	}
+	if input.PublicURL != nil {
+		next.PublicURL = *input.PublicURL
+	}
 	if err := next.Validate(); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -674,7 +687,8 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 	listenChanged := !slices.Equal(next.DashboardListen, current.DashboardListen)
 	domainChanged := next.DashboardDomain != current.DashboardDomain
 	proxiesChanged := !slices.Equal(next.TrustedProxies, current.TrustedProxies)
-	if !listenChanged && !domainChanged && !proxiesChanged {
+	publicURLChanged := next.PublicURL != current.PublicURL
+	if !listenChanged && !domainChanged && !proxiesChanged && !publicURLChanged {
 		reply(w, http.StatusOK, a.dashboardConfigFrom(current))
 		return
 	}
@@ -687,6 +701,16 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 	}
 	a.resourcesMu.Lock()
 	defer a.resourcesMu.Unlock()
+	if publicURLChanged {
+		if err := a.checkPublicWebhookHost(next.PublicURL); err != nil {
+			if failure, ok := err.(domainError); ok {
+				fail(w, failure.status, failure.Error())
+			} else {
+				fail(w, http.StatusInternalServerError, err.Error())
+			}
+			return
+		}
+	}
 	var prepared preparedListeners
 	if listenChanged {
 		if err := a.checkDashboardPortConflicts(next); err != nil {
@@ -712,6 +736,9 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 	}
 	if proxiesChanged {
 		changes["trusted_proxies"] = next.TrustedProxies
+	}
+	if publicURLChanged {
+		changes["public_url"] = []string{next.PublicURL}
 	}
 	if preflight {
 		if input.EnableRouter && current.RouterDisabled {
@@ -748,10 +775,15 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 	if proxiesChanged {
 		a.setTrustedProxies(parsedProxies)
 	}
+	if publicURLChanged {
+		a.setPublicWebhookURL(next.PublicURL)
+		a.ensurePublicWebhookCertificate()
+	}
 	a.audit(r.Context(), uid, "system.dashboard", "dashboard", scopePlatform, "", map[string]string{
 		"dashboard_listen": strings.Join(next.DashboardListen, ","),
 		"dashboard_domain": next.DashboardDomain,
 		"trusted_proxies":  strings.Join(next.TrustedProxies, ","),
+		"public_url":       next.PublicURL,
 	})
 	a.live.publish(liveEvent{id: "system_dashboard", changeKey: "system_dashboard"})
 	reply(w, http.StatusOK, a.dashboardConfigFrom(next))

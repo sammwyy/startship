@@ -57,6 +57,7 @@ type Hooks struct {
 	Wake                func(context.Context, string) error
 	Activity            func(string) func()
 	Challenge           func(http.ResponseWriter, *http.Request) bool
+	PublicWebhooks      func(http.ResponseWriter, *http.Request) bool
 	Dashboard           func(http.ResponseWriter, *http.Request) bool
 	Traffic             func(Traffic)
 	Event               func(firewall.Event)
@@ -185,6 +186,9 @@ func (r *Router) UpdateEnvironmentRoutingRules(environment string, rules *Routin
 
 func (a *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.hooks.Challenge != nil && a.hooks.Challenge(w, r) {
+		return
+	}
+	if a.hooks.PublicWebhooks != nil && a.hooks.PublicWebhooks(w, r) {
 		return
 	}
 	if r.TLS != nil {
