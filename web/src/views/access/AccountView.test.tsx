@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -8,6 +9,47 @@ import { UIProvider } from "../../providers/UIProvider";
 import { AccountView } from "./AccountView";
 
 const root = document.documentElement;
+
+it.each([
+  { enabled: false, status: "Not enabled.", action: "Set up authenticator" },
+  {
+    enabled: true,
+    status: /Enabled for your account/,
+    action: "Disable authenticator",
+  },
+])("uses the padded security panel body when enabled is $enabled", (state) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  client.setQueryData(["totp-status"], {
+    enabled: state.enabled,
+    required: false,
+  });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/account/security"]}>
+        <UIProvider>
+          <Routes>
+            <Route path="/account/:section" element={<AccountView />} />
+          </Routes>
+        </UIProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const body = container.querySelector<HTMLElement>(
+    ".account-totp > .account-form",
+  )!;
+  expect(within(body).getByText(state.status)).toBeInTheDocument();
+  expect(
+    within(body).getByRole("button", { name: state.action }),
+  ).toBeInTheDocument();
+  if (state.enabled)
+    expect(within(body).queryByRole("note")).not.toBeInTheDocument();
+  else
+    expect(within(body).getByRole("note")).toHaveTextContent(
+      "Before you enroll:",
+    );
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

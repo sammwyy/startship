@@ -79,55 +79,57 @@ function AccountSecurity() {
         title="Two-factor authentication"
         description="Use a six-digit code from your authenticator app after entering your password."
       />
-      {status.isPending && <Loading />}
-      <ErrorMessage error={status.error} />
-      {status.data && (
-        <>
-          <p className="small">
-            {status.data.required
-              ? "Required on this platform."
-              : status.data.enabled
-                ? "Enabled for your account. Personal access tokens cannot be used while it’s enabled."
-                : "Not enabled."}
-          </p>
-          {!status.data.enabled && !status.data.required && (
-            <p className="small" role="note">
-              <strong>Before you enroll:</strong> Your personal access tokens
-              for both the API and MCP will stop working while two-factor
-              authentication is enabled. Automations using those tokens will
-              stop working.
+      <div className="account-form">
+        {status.isPending && <Loading />}
+        <ErrorMessage error={status.error} />
+        {status.data && (
+          <>
+            <p className="small">
+              {status.data.required
+                ? "Required on this platform."
+                : status.data.enabled
+                  ? "Enabled for your account. Personal access tokens cannot be used while it’s enabled."
+                  : "Not enabled."}
             </p>
-          )}
-          {mode ? (
-            <TOTPForm
-              mode={mode}
-              onCancel={() => setMode(undefined)}
-              onComplete={async () => {
-                setMode(undefined);
-                await status.refetch();
-                notify(
-                  mode === "enroll"
-                    ? "Authenticator enabled"
-                    : "Authenticator disabled",
-                );
-              }}
-            />
-          ) : (
-            !status.data.required && (
-              <button
-                className={status.data.enabled ? undefined : "primary"}
-                onClick={() =>
-                  setMode(status.data.enabled ? "disable" : "enroll")
-                }
-              >
-                {status.data.enabled
-                  ? "Disable authenticator"
-                  : "Set up authenticator"}
-              </button>
-            )
-          )}
-        </>
-      )}
+            {!status.data.enabled && !status.data.required && (
+              <p className="small" role="note">
+                <strong>Before you enroll:</strong> Your personal access tokens
+                for both the API and MCP will stop working while two-factor
+                authentication is enabled. Automations using those tokens will
+                stop working.
+              </p>
+            )}
+            {mode ? (
+              <TOTPForm
+                mode={mode}
+                onCancel={() => setMode(undefined)}
+                onComplete={async () => {
+                  setMode(undefined);
+                  await status.refetch();
+                  notify(
+                    mode === "enroll"
+                      ? "Authenticator enabled"
+                      : "Authenticator disabled",
+                  );
+                }}
+              />
+            ) : (
+              !status.data.required && (
+                <button
+                  className={status.data.enabled ? undefined : "primary"}
+                  onClick={() =>
+                    setMode(status.data.enabled ? "disable" : "enroll")
+                  }
+                >
+                  {status.data.enabled
+                    ? "Disable authenticator"
+                    : "Set up authenticator"}
+                </button>
+              )
+            )}
+          </>
+        )}
+      </div>
     </section>
   );
 }
