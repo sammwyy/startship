@@ -27,6 +27,7 @@ export function AuthView() {
           <TOTPForm
             key={session.totp}
             mode={session.totp}
+            signIn
             onComplete={session.completeTOTP}
             onCancel={() => void session.logout()}
           />
@@ -83,6 +84,7 @@ export function AuthView() {
             session.temporaryPassword && (
               <>
                 <Field
+                  className="field-lg"
                   label="New password"
                   name="new_password"
                   type="password"
@@ -92,6 +94,7 @@ export function AuthView() {
                   autoComplete="new-password"
                 />
                 <Field
+                  className="field-lg"
                   label="Confirm password"
                   name="confirm"
                   type="password"
@@ -103,22 +106,26 @@ export function AuthView() {
           ) : (
             <>
               <Field
+                className="field-lg"
                 label="Username"
                 name="username"
                 required
                 autoComplete="username"
+                placeholder="Enter your username"
               />
               <Field
+                className="field-lg"
                 label="Password"
                 name="password"
                 type="password"
                 required
                 minLength={8}
                 autoComplete={setup ? "new-password" : "current-password"}
+                placeholder="Enter your password"
               />
             </>
           )}
-          <button className="primary" type="submit">
+          <button className="primary button-brand button-lg" type="submit">
             {force
               ? session.temporaryPassword
                 ? "Set password"

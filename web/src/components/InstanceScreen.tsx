@@ -4,7 +4,7 @@ import "./InstanceScreen.css";
 
 export function InstanceScreen({ children }: { children: ReactNode }) {
   return (
-    <div className="instance-screen">
+    <div className="instance-screen focus-neutral">
       <header className="instance-header">
         <span role="img" aria-label="Startship">
           <img
@@ -22,7 +22,7 @@ export function InstanceScreen({ children }: { children: ReactNode }) {
             height="32"
           />
         </span>
-        <ThemeButton />
+        <ThemeButton className="button-clear-hover" />
       </header>
       <main className="instance-main">
         <div className="instance-card">

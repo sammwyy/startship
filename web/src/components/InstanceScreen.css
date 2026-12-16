@@ -13,9 +13,6 @@
 .instance-header img {
   filter: grayscale(1);
 }
-.instance-header .theme-toggle {
-  background: transparent;
-}
 .instance-logo-dark,
 :root[data-theme="light"] .instance-logo-light {
   display: block;
@@ -46,10 +43,10 @@
 }
 .instance-body h1 {
   margin: 0;
-  font-size: clamp(28px, 5vw, 34px);
-  line-height: 1.2;
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-size: clamp(28px, 6vw, 36px);
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.055em;
 }
 .instance-body p {
   margin: 0 0 8px;
@@ -69,32 +66,9 @@
   font-size: 13px;
   font-weight: 550;
 }
-.instance-body input {
-  min-height: 46px;
-  border-radius: 7px;
-  padding: 10px 12px;
-  background: var(--panel);
-  color: var(--text);
-  font-size: 16px;
-}
-.instance-body input:focus-visible,
-.instance-screen button:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
 .instance-body button[type="submit"] {
-  justify-content: center;
-  min-height: 46px;
   width: 100%;
   margin-top: 4px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: #c9f75a;
-  color: #172007;
-  font-size: 14px;
-}
-.instance-body button[type="submit"]:not(:disabled):hover {
-  background: #b7e745;
 }
 .instance-body .totp-secondary {
   justify-content: center;
@@ -104,11 +78,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-}
-.totp-secondary button {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
 }
 .totp-code {
   font-variant-numeric: tabular-nums;

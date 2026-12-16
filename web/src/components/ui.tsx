@@ -90,12 +90,12 @@ export function AsyncForm({
     </form>
   );
 }
-export function ThemeButton() {
+export function ThemeButton({ className = "" }: { className?: string }) {
   const next = useAppliedTheme() === "light" ? "dark" : "light";
   return (
     <button
       type="button"
-      className="theme-toggle"
+      className={className ? `theme-toggle ${className}` : "theme-toggle"}
       aria-label={`Switch to ${next} theme`}
       onClick={() => setThemePreference(next)}
     >

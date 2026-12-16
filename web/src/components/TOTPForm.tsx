@@ -13,10 +13,10 @@ interface Enrollment {
   qr_png: string;
 }
 
-function CodeField() {
+function CodeField({ signIn }: { signIn: boolean }) {
   return (
     <Field
-      className="totp-code"
+      className={signIn ? "totp-code field-lg" : "totp-code"}
       label="Authenticator code"
       name="code"
       autoComplete="one-time-code"
@@ -30,10 +30,12 @@ function CodeField() {
 
 export function TOTPForm({
   mode,
+  signIn = false,
   onComplete,
   onCancel,
 }: {
   mode: "enroll" | "verify" | "disable";
+  signIn?: boolean;
   onComplete: () => Promise<unknown>;
   onCancel: () => void;
 }) {
@@ -80,6 +82,7 @@ export function TOTPForm({
       )}
       {(start || mode === "disable") && (
         <Field
+          className={signIn ? "field-lg" : undefined}
           label="Current password"
           name="password"
           type="password"
@@ -87,8 +90,11 @@ export function TOTPForm({
           required
         />
       )}
-      {!start && <CodeField />}
-      <button type="submit" className="primary">
+      {!start && <CodeField signIn={signIn} />}
+      <button
+        type="submit"
+        className={signIn ? "primary button-brand button-lg" : "primary"}
+      >
         {start
           ? "Continue"
           : mode === "enroll"
@@ -99,11 +105,15 @@ export function TOTPForm({
       </button>
       <div className="totp-secondary">
         {enrollment && (
-          <button type="button" onClick={() => setEnrollment(undefined)}>
+          <button
+            className="ghost"
+            type="button"
+            onClick={() => setEnrollment(undefined)}
+          >
             Start over
           </button>
         )}
-        <button type="button" onClick={onCancel}>
+        <button className="ghost" type="button" onClick={onCancel}>
           {mode === "verify" ? "Back to sign in" : "Cancel"}
         </button>
       </div>
