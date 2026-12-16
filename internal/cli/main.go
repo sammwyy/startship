@@ -183,13 +183,13 @@ func (c *cli) doAPIReader(method, path string, body io.ReadSeeker, contentType s
 		} else if c.Token != "" && path != "refresh" {
 			r.AddCookie(&http.Cookie{Name: "startship_session", Value: c.Token})
 		}
-		if c.Refresh != "" && (path == "refresh" || path == "logout") {
+		if c.Refresh != "" && (path == "refresh" || path == "logout" || path == "totp" || strings.HasPrefix(path, "totp/")) {
 			r.AddCookie(&http.Cookie{Name: "startship_refresh", Value: c.Refresh})
 		}
 		return client.Do(r)
 	}
 	resp, err := send()
-	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.Refresh == "" || path == "login" || path == "logout" || path == "refresh" {
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.Refresh == "" || path == "login" || path == "logout" || path == "refresh" || path == "totp" || strings.HasPrefix(path, "totp/") {
 		return resp, err
 	}
 	resp.Body.Close()
@@ -335,6 +335,7 @@ const usage = `startship [--json] COMMAND
   audit [--workspace W]
   login [SERVER]                 prompt for username and password
   logout | whoami | passwd       session and account management
+  totp [status | enroll [--yes] | verify | disable]  manage your HTTP session's authenticator
   account update [USERNAME] [--display-name NAME] [--email EMAIL]
   account sessions | account revoke SESSION
   account activity [--follow]    your recent actions
@@ -861,6 +862,8 @@ func (c *cli) run(args []string) error {
 			return e
 		}
 		path = "me"
+	case "totp":
+		return c.runTOTP(a)
 	case "passwd":
 		if e := need(0); e != nil {
 			return e
@@ -1162,6 +1165,25 @@ func (c *cli) run(args []string) error {
 	v, err := c.request(method, path, body)
 	if err != nil {
 		return err
+	}
+	if cmd == "login" {
+		account, _ := v.(map[string]any)
+		switch field(account, "totp") {
+		case "verify":
+			if err := c.runTOTP([]string{"verify"}); err != nil {
+				return err
+			}
+		case "enroll":
+			if err := c.enrollTOTP(body.(map[string]string)["password"]); err != nil {
+				return err
+			}
+		default:
+			return c.print(v)
+		}
+		v, err = c.request("GET", "me", nil)
+		if err != nil {
+			return err
+		}
 	}
 	if wait && (cmd == "deploy" || cmd == "redeploy" || cmd == "rollback") {
 		return c.waitDeployment(v)

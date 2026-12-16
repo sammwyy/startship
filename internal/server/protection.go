@@ -190,7 +190,7 @@ func (a *Server) protectionAccess(scope router.ProtectionScope, session string) 
 	}
 	var uid string
 	if err := a.store.DB.QueryRow(`SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id
-		WHERE s.id=? AND s.expires>? AND s.refresh_digest IS NOT NULL AND u.must_change_password=0`, session, time.Now().Unix()).Scan(&uid); err != nil {
+		WHERE s.id=? AND s.expires>? AND s.refresh_digest IS NOT NULL AND u.must_change_password=0 AND (`+totpSessionState+`)=''`, session, time.Now().Unix()).Scan(&uid); err != nil {
 		return false
 	}
 	project, err := a.store.Get(scope.Project)
@@ -208,6 +208,10 @@ func (a *Server) protectionLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s := a.authenticate(r)
+	if s.totp != "" {
+		failTOTP(w, s.totp)
+		return
+	}
 	if s.local || s.token != nil || s.sessionID == "" {
 		fail(w, 401, "Sign in to Startship to access this deployment.")
 		return

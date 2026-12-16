@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { request } from "../services/api";
@@ -24,6 +24,7 @@ describe("SystemPoliciesView", () => {
     vi.mocked(request).mockClear();
     session.user.platform_admin = true;
     policies = {
+      security: { require_totp: false },
       git_source: { allow_local: false, allow_private_network: false },
       domains: {
         require_dns_verification: false,
@@ -36,8 +37,10 @@ describe("SystemPoliciesView", () => {
         const changes = body as {
           git_source?: Partial<PlatformPolicies["git_source"]>;
           domains?: Partial<PlatformPolicies["domains"]>;
+          security?: Partial<PlatformPolicies["security"]>;
         };
         policies = {
+          security: { ...policies.security, ...changes.security },
           git_source: { ...policies.git_source, ...changes.git_source },
           domains: { ...policies.domains, ...changes.domains },
         };
@@ -116,6 +119,7 @@ describe("SystemPoliciesView", () => {
     await user.click(allowPrivate);
 
     policies = {
+      ...policies,
       git_source: { ...policies.git_source, allow_private_network: true },
       domains: { ...policies.domains, require_dns_verification: true },
     };
@@ -153,5 +157,58 @@ describe("SystemPoliciesView", () => {
     expect(allowPrivate).toBeChecked();
     expect(requireDNS).toBeChecked();
     expect(restrictDomains).not.toBeChecked();
+  });
+
+  it("saves the two-factor requirement without changing other policies", async () => {
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SystemPoliciesView />
+      </QueryClientProvider>,
+    );
+    const control = await screen.findByLabelText(
+      "Require two-factor authentication",
+    );
+    expect(control).not.toBeChecked();
+    const user = userEvent.setup();
+    await user.click(control);
+    expect(screen.getByRole("note")).toHaveTextContent(/API and MCP/);
+    await user.click(screen.getByRole("button", { name: "Save policies" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Require two-factor authentication?",
+    });
+    expect(dialog).toHaveTextContent(/Automations using those tokens/);
+    expect(request).not.toHaveBeenCalledWith(
+      "system/policies",
+      expect.anything(),
+      "PUT",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(request).not.toHaveBeenCalledWith(
+      "system/policies",
+      expect.anything(),
+      "PUT",
+    );
+    await user.click(screen.getByRole("button", { name: "Save policies" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Require two-factor authentication",
+      }),
+    );
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "system/policies",
+        { security: { require_totp: true } },
+        "PUT",
+      ),
+    );
+    delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>)
+      .showModal;
   });
 });

@@ -11,6 +11,8 @@
   --warning: #e7ce8d; --warning-bg: #e7ce8d12; --shadow: 0 24px 80px #0002;
 
   --accent-green: var(--startship-lime, #bef264); --accent-blue: #91bfff; --accent-violet: #c4a7ff;
+  --startship-action: #c9f75a; --startship-action-text: #172007; --startship-action-hover: #b7e745;
+  --control-radius: 7px;
   --accent-pink: #ffa9ce; --accent-orange: #ffc084; --accent-cyan: #7de3e8;
   --accent: var(--accent-green); --accent-text: #172005;
   --accent-ink: var(--accent);
@@ -63,12 +65,18 @@
 body { margin: 0; background: var(--outer); color: var(--text); font: 13px/1.6 Inter, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font: inherit; }
-button, .button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 7px 12px; border: 1px solid var(--line-strong); border-radius: 7px; background: transparent; color: var(--text); font-size: 12px; font-weight: 500; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
+button, .button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 7px 12px; border: 1px solid var(--line-strong); border-radius: var(--control-radius); background: transparent; color: var(--text); font-size: 12px; font-weight: 500; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
 button:hover, .button:hover { background: var(--raised); border-color: var(--muted); }
-button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-button.primary:hover, .button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.primary, .button.primary { background: var(--button-primary, var(--accent)); border-color: var(--button-primary-border, var(--accent)); color: var(--button-primary-text, var(--accent-text)); }
+button.primary:hover, .button.primary:hover { background: var(--button-primary-hover, var(--accent-hover)); border-color: var(--button-primary-hover-border, var(--accent-hover)); }
+button.ghost { border: 0; background: transparent; color: var(--muted); }
+button.button-clear-hover:hover { background: transparent; }
+.button-brand { --button-primary: var(--startship-action); --button-primary-text: var(--startship-action-text); --button-primary-hover: var(--startship-action-hover); --button-primary-border: transparent; --button-primary-hover-border: transparent; }
+.button-brand:disabled:hover { --button-primary-hover: var(--startship-action); }
+.button-lg { min-height: 46px; font-size: 14px; }
 button:disabled { opacity: .5; cursor: wait; }
 :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; }
+.focus-neutral :is(button, input):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .icon { width: 17px; height: 17px; flex-shrink: 0; vertical-align: middle; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; min-height: 32px; padding: 7px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); }
 .theme-toggle { gap: 7px; border-color: var(--line); font-size: 10px; min-height: 34px; padding: 7px 12px; }
@@ -200,7 +208,8 @@ tr.selected td:first-child { box-shadow: inset 2px 0 var(--accent-ink); }
 .note { border: 1px solid var(--line); border-radius: 10px; background: var(--accent-soft); color: var(--muted); padding: 13px 16px; font-size: 10px; margin-top: 14px; overflow-wrap: anywhere; }
 .note summary { cursor: pointer; }
 .note p { color: inherit; margin: 10px 0 0; }
-input, select, textarea { width: 100%; min-width: 0; border: 1px solid var(--dashboard-field-line, var(--line-strong)); border-radius: 9px; background: var(--field); padding: 10px 12px; color: var(--text); outline: none; font-size: 12px; }
+input, select, textarea { width: 100%; min-width: 0; border: 1px solid var(--dashboard-field-line, var(--line-strong)); border-radius: var(--field-radius, 9px); background: var(--field-surface, var(--field)); padding: 10px 12px; color: var(--text); outline: none; font-size: 12px; }
+.field-lg { --field-radius: var(--control-radius); --field-surface: var(--panel); min-height: 46px; font-size: 16px; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 input:focus, select:focus, textarea:focus { border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
 label { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-bottom: 16px; }

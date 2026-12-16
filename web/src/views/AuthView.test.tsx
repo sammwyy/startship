@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   login: vi.fn(),
   logout: vi.fn(),
   updateAccount: vi.fn(),
+  totp: null as "verify" | "enroll" | null,
+  completeTOTP: vi.fn(),
 }));
 vi.mock("../providers/SessionProvider", () => ({
   useSession: () => ({
@@ -28,6 +30,7 @@ const view = () => (
 beforeEach(() => {
   state.force = false;
   state.setup = false;
+  state.totp = null;
 });
 describe("authentication forms", () => {
   it("shows an accessible startup status without exposing sign-in fields", () => {
@@ -71,6 +74,31 @@ describe("authentication forms", () => {
       "autocomplete",
       "new-password",
     );
+  });
+  it("replaces password sign-in with the authenticator challenge", async () => {
+    state.totp = "verify";
+    const send = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}"));
+    try {
+      render(view());
+      expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Enter your code" }),
+      ).toBeVisible();
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText("Authenticator code"), "012345");
+      await user.click(
+        screen.getByRole("button", { name: "Verify and sign in" }),
+      );
+      expect(send).toHaveBeenCalledWith(
+        "/api/totp/verify",
+        expect.objectContaining({ body: '{"code":"012345"}' }),
+      );
+      expect(state.completeTOTP).toHaveBeenCalled();
+    } finally {
+      send.mockRestore();
+    }
   });
   it("starts rotation with empty fields instead of reusing the sign-in credentials", async () => {
     const { rerender } = render(view());

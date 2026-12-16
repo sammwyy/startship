@@ -27,6 +27,16 @@ Login prompts for the username and password. Session settings are stored in `$XD
 
 The CLI uses a saved refresh credential to renew its five-minute access credential. HTTP sessions last up to seven days unless revoked sooner. If the saved session is no longer valid, sign in again.
 
+### Two-factor authentication
+
+Set up an authenticator in **Account settings → Security** or run `startship totp enroll` from an HTTP session. Keep the setup key private. On future sign-ins, enter the six-digit code when prompted. A code cannot be reused: if you just enrolled or signed in on another device, wait for the next code.
+
+Platform Admins can enforce two-factor authentication in **System settings → Policies**, or with `startship system policies set --require-totp true`. The policy defaults to off. Enabling it also gates existing sessions: users must verify or enroll before they regain access. `startship totp status`, `startship totp enroll`, and `startship totp verify` can continue a pending session; `startship totp disable` needs the password and a fresh code and is unavailable while enforcement is on.
+
+The CLI asks you to confirm the token impact before enrollment or enabling the policy. Add `--yes` to skip that confirmation; enrollment still requires your password and an authenticator code.
+
+Personal access tokens (including MCP tokens) cannot satisfy the authenticator prompt. Existing tokens are blocked while the platform requires two-factor authentication, or while their owner has an authenticator enabled. Use an HTTP login session instead. The trusted local administration socket is not an HTTP user session and can still manage system policy. Preserve the instance's data directory and master key when backing up the database so users can keep their existing authenticators.
+
 See [Build Bot](build-bot.md#cli) for commands to configure CI projects, trigger builds, inspect logs, and download artifacts.
 
 Use [`startship setup`](configuration.md#setup-wizard) to configure dashboard access and platform policies. Use [`startship gitops`](blueprints.md#continuous-gitops) to manage continuous workspace reconciliation.

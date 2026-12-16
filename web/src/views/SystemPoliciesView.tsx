@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ServiceModal } from "../components/ServiceUI";
 import { ErrorMessage, Loading } from "../components/ui";
 import { useLiveSubscription } from "../providers/LiveProvider";
 import { useSession } from "../providers/SessionProvider";
@@ -10,6 +11,9 @@ import type { PlatformPolicies } from "../services/types";
 type PolicyDraft = {
   [Section in keyof PlatformPolicies]?: Partial<PlatformPolicies[Section]>;
 };
+
+const tokenImpact =
+  "While this policy is on, all users’ personal access tokens for both the API and MCP will stop working. Automations using those tokens will stop working.";
 
 function changedFields<T>(draft: Partial<T> | undefined, saved: T) {
   const changes: Partial<T> = {};
@@ -30,6 +34,7 @@ export function SystemPoliciesView() {
   useLiveSubscription({ topic: "system_policies" });
 
   const [draft, setDraft] = useState<PolicyDraft>({});
+  const [confirmEnable, setConfirmEnable] = useState(false);
   const save = useMutation({
     mutationFn: (body: PolicyDraft) =>
       request<PlatformPolicies>("system/policies", body, "PUT"),
@@ -44,13 +49,16 @@ export function SystemPoliciesView() {
   if (admin && saved) {
     const gitSource = changedFields(draft.git_source, saved.git_source);
     const domains = changedFields(draft.domains, saved.domains);
+    const security = changedFields(draft.security, saved.security);
     if (gitSource) changes.git_source = gitSource;
     if (domains) changes.domains = domains;
+    if (security) changes.security = security;
   }
   const changed = Object.keys(changes).length > 0;
   const current = saved && {
     git_source: { ...saved.git_source, ...changes.git_source },
     domains: { ...saved.domains, ...changes.domains },
+    security: { ...saved.security, ...changes.security },
   };
 
   const updateDraft = <
@@ -83,10 +91,39 @@ export function SystemPoliciesView() {
           onSubmit={(event) => {
             event.preventDefault();
             if (admin && changed && !save.isPending) {
-              save.mutate(changes);
+              if (changes.security?.require_totp) setConfirmEnable(true);
+              else save.mutate(changes);
             }
           }}
         >
+          <section
+            className="panel panel-pad"
+            aria-labelledby="two-factor-policy"
+          >
+            <div className="section-head">
+              <div>
+                <h2 id="two-factor-policy">Sign-in security</h2>
+                <p className="small muted">
+                  Require an authenticator for every user. Unverified sessions
+                  must complete setup or verify a code before they can continue.
+                </p>
+              </div>
+            </div>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={current.security.require_totp ?? false}
+                disabled={!admin || save.isPending}
+                onChange={(event) =>
+                  updateDraft("security", "require_totp", event.target.checked)
+                }
+              />
+              <span>Require two-factor authentication</span>
+            </label>
+            <p className="small" role="note">
+              {tokenImpact}
+            </p>
+          </section>
           <section
             className="panel panel-pad"
             aria-labelledby="git-source-policy-title"
@@ -220,6 +257,30 @@ export function SystemPoliciesView() {
             </p>
           )}
         </form>
+      )}
+      {admin && confirmEnable && changes.security?.require_totp && (
+        <ServiceModal
+          title="Require two-factor authentication?"
+          eyebrow=""
+          description={tokenImpact}
+          onClose={() => setConfirmEnable(false)}
+        >
+          <div className="service-modal-foot">
+            <button type="button" onClick={() => setConfirmEnable(false)}>
+              Cancel
+            </button>
+            <button
+              className="primary"
+              type="button"
+              onClick={() => {
+                setConfirmEnable(false);
+                save.mutate(changes);
+              }}
+            >
+              Require two-factor authentication
+            </button>
+          </div>
+        </ServiceModal>
       )}
     </div>
   );

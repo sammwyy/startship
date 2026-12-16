@@ -30,6 +30,11 @@ type DomainPlatformPolicy struct {
 type PlatformPolicies struct {
 	GitSource GitSourcePolicy      `json:"git_source"`
 	Domains   DomainPlatformPolicy `json:"domains"`
+	Security  SecurityPolicy       `json:"security"`
+}
+
+type SecurityPolicy struct {
+	RequireTOTP bool `json:"require_totp"`
 }
 
 const platformPoliciesSettingKey = "platform_policies"
@@ -93,6 +98,9 @@ func (a *Server) policiesAPI(w http.ResponseWriter, r *http.Request, uid string,
 			return
 		}
 		var input struct {
+			Security *struct {
+				RequireTOTP *bool `json:"require_totp"`
+			} `json:"security"`
 			GitSource *struct {
 				AllowLocal          *bool `json:"allow_local"`
 				AllowPrivateNetwork *bool `json:"allow_private_network"`
@@ -107,14 +115,17 @@ func (a *Server) policiesAPI(w http.ResponseWriter, r *http.Request, uid string,
 			fail(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
-		if input.GitSource == nil && input.Domains == nil {
-			fail(w, http.StatusBadRequest, "git_source or domains policy is required")
+		if input.GitSource == nil && input.Domains == nil && input.Security == nil {
+			fail(w, http.StatusBadRequest, "git_source, domains or security policy is required")
 			return
 		}
 		a.certMu.Lock()
 		defer a.certMu.Unlock()
 		next := a.platformPolicies()
 		previousDomains := next.Domains
+		if input.Security != nil && input.Security.RequireTOTP != nil {
+			next.Security.RequireTOTP = *input.Security.RequireTOTP
+		}
 		if input.GitSource != nil {
 			if input.GitSource.AllowLocal != nil {
 				next.GitSource.AllowLocal = *input.GitSource.AllowLocal
@@ -147,6 +158,7 @@ func (a *Server) policiesAPI(w http.ResponseWriter, r *http.Request, uid string,
 			"require_dns_verification": strconv.FormatBool(next.Domains.RequireDNSVerification),
 			"restrict_project_domains": strconv.FormatBool(next.Domains.RestrictProjectDomains),
 			"admin_bypass":             strconv.FormatBool(next.Domains.AdminBypass),
+			"require_totp":             strconv.FormatBool(next.Security.RequireTOTP),
 		})
 		a.live.publish(liveEvent{id: "system_policies", changeKey: "system_policies"})
 		reply(w, http.StatusOK, next)

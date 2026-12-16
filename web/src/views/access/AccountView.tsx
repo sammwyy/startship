@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { Link, Navigate, NavLink, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { Heading } from "../../components/Heading";
 import { Icon } from "../../components/Icon";
+import { TOTPForm, type TOTPStatus } from "../../components/TOTPForm";
 import { AsyncForm, ErrorMessage, Field, Loading } from "../../components/ui";
 import { text } from "../../lib/project";
 import {
@@ -17,7 +20,7 @@ import {
 import { useLiveFeed } from "../../providers/LiveProvider";
 import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
-import { remove } from "../../services/api";
+import { remove, request } from "../../services/api";
 import type { AccountSession } from "../../services/types";
 import { ActivityFeed, ActivityTime } from "./ActivityView";
 import { Tokens } from "./TokensPanel";
@@ -26,6 +29,7 @@ import "./AccountView.css";
 const tabs = [
   ["", "Profile", "user"],
   ["appearance", "Appearance", "sun"],
+  ["security", "Security", "lock"],
   ["sessions", "Sessions", "key"],
   ["tokens", "Tokens", "plug"],
   ["activity", "Activity", "history"],
@@ -52,12 +56,81 @@ export function AccountView() {
       </nav>
       {section === "" && <Profile />}
       {section === "appearance" && <Appearance />}
+      {section === "security" && <AccountSecurity />}
       {section === "sessions" && <Sessions />}
       {section === "tokens" && <Tokens />}
       {section === "activity" && (
         <ActivityFeed spec={{ topic: "account_activity" }} personal />
       )}
     </div>
+  );
+}
+
+function AccountSecurity() {
+  const [mode, setMode] = useState<"enroll" | "disable">();
+  const { notify } = useUI();
+  const status = useQuery({
+    queryKey: ["totp-status"],
+    queryFn: () => request<TOTPStatus>("totp"),
+  });
+  return (
+    <section className="panel account-panel account-totp">
+      <PanelHeading
+        title="Two-factor authentication"
+        description="Use a six-digit code from your authenticator app after entering your password."
+      />
+      <div className="account-form">
+        {status.isPending && <Loading />}
+        <ErrorMessage error={status.error} />
+        {status.data && (
+          <>
+            <p className="small">
+              {status.data.required
+                ? "Required on this platform."
+                : status.data.enabled
+                  ? "Enabled for your account. Personal access tokens cannot be used while it’s enabled."
+                  : "Not enabled."}
+            </p>
+            {!status.data.enabled && !status.data.required && (
+              <p className="small" role="note">
+                <strong>Before you enroll:</strong> Your personal access tokens
+                for both the API and MCP will stop working while two-factor
+                authentication is enabled. Automations using those tokens will
+                stop working.
+              </p>
+            )}
+            {mode ? (
+              <TOTPForm
+                mode={mode}
+                onCancel={() => setMode(undefined)}
+                onComplete={async () => {
+                  setMode(undefined);
+                  await status.refetch();
+                  notify(
+                    mode === "enroll"
+                      ? "Authenticator enabled"
+                      : "Authenticator disabled",
+                  );
+                }}
+              />
+            ) : (
+              !status.data.required && (
+                <button
+                  className={status.data.enabled ? undefined : "primary"}
+                  onClick={() =>
+                    setMode(status.data.enabled ? "disable" : "enroll")
+                  }
+                >
+                  {status.data.enabled
+                    ? "Disable authenticator"
+                    : "Set up authenticator"}
+                </button>
+              )
+            )}
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 

@@ -82,12 +82,18 @@ func (a *Server) authenticateToken(r *http.Request, secret string) (s sessionIde
 	t := &tokenScope{}
 	var list string
 	var expires, last int64
+	var totpBlocked bool
 	var lastIP, level string
-	err := a.store.DB.QueryRow(`SELECT t.id,t.user_id,t.name,t.all_workspaces,t.workspaces,t.access,t.api,t.mcp,t.expires,t.last_used_at,t.last_used_ip
+	err := a.store.DB.QueryRow(`SELECT t.id,t.user_id,t.name,t.all_workspaces,t.workspaces,t.access,t.api,t.mcp,t.expires,t.last_used_at,t.last_used_ip,
+		u.totp_secret_id IS NOT NULL OR `+totpRequiredSQL+`
 		FROM access_tokens t JOIN users u ON u.id=t.user_id WHERE t.digest=? AND (t.expires=0 OR t.expires>?)`, digestToken(secret), now.Unix()).
-		Scan(&t.id, &s.userID, &t.name, &t.all, &list, &level, &t.api, &t.mcp, &expires, &last, &lastIP)
+		Scan(&t.id, &s.userID, &t.name, &t.all, &list, &level, &t.api, &t.mcp, &expires, &last, &lastIP, &totpBlocked)
 	if err != nil {
 		return sessionIdentity{}
+	}
+	if totpBlocked {
+		s.totp = totpToken
+		return s
 	}
 	t.admin = level == "admin"
 	var ids []string

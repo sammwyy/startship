@@ -4,17 +4,14 @@
   min-height: 100dvh;
   background: var(--bg);
 }
-.instance-header,
-.instance-label-row,
-.instance-host {
+.instance-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-.instance-header {
   justify-content: space-between;
-  padding: 14px clamp(18px, 4vw, 48px);
-  border-bottom: 1px solid var(--line);
+  padding: 20px clamp(22px, 4vw, 48px);
+}
+.instance-header img {
+  filter: grayscale(1);
 }
 .instance-logo-dark,
 :root[data-theme="light"] .instance-logo-light {
@@ -26,71 +23,96 @@
 }
 .instance-main {
   display: grid;
-  place-items: center;
-  padding: clamp(20px, 5vw, 56px);
+  place-items: start center;
+  padding: clamp(56px, 19vh, 160px) clamp(24px, 6vw, 56px) 56px;
 }
 .instance-card {
-  width: min(100%, 420px);
+  width: min(100%, 360px);
   min-width: 0;
-  background: var(--panel);
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  overflow: hidden;
 }
-.instance-label-row,
 .instance-host {
-  padding: 14px 22px;
-  background: var(--raised);
+  margin-top: 24px;
   color: var(--muted);
-  font-size: 11px;
-}
-.instance-label-row {
-  border-bottom: 1px solid var(--line);
-  font-family: ui-monospace, monospace;
-}
-.instance-label-row .icon {
-  color: var(--accent-ink);
-}
-.instance-host {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  border-top: 1px solid var(--line);
-}
-.instance-host code {
-  color: var(--text);
+  font-size: 12px;
+  text-align: center;
   overflow-wrap: anywhere;
 }
-.instance-body {
-  padding: clamp(20px, 5vw, 30px);
+.instance-body .form-fields {
+  display: grid;
+  gap: 14px;
 }
 .instance-body h1 {
   margin: 0;
-  font-size: 27px;
-  letter-spacing: -0.7px;
+  font-size: clamp(28px, 6vw, 36px);
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.055em;
 }
 .instance-body p {
-  font-size: 12px;
-  line-height: 1.6;
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
+}
+.instance-body > p {
+  margin: 12px 0 24px;
+}
+.instance-body .form-fields > p {
+  margin: -2px 0 9px;
 }
 .instance-body label {
   color: var(--text);
-  font-size: 12px;
-}
-.instance-body input {
-  min-height: 42px;
+  font-size: 13px;
+  font-weight: 550;
 }
 .instance-body button[type="submit"] {
-  justify-content: space-between;
-  min-height: 42px;
   width: 100%;
   margin-top: 4px;
-  border-radius: 8px;
-  font-size: 12px;
 }
-.instance-body .instance-help {
-  margin: 14px 0 0;
-  font-size: 11px;
+.instance-body .totp-secondary {
+  justify-content: center;
+  margin-top: -8px;
+}
+.totp-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.totp-code {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.22em;
+}
+.totp-enrollment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+.totp-enrollment img {
+  display: block;
+  border-radius: 6px;
+}
+.totp-enrollment summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.totp-enrollment code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.account-totp .totp-form {
+  max-width: 420px;
+}
+@media (max-width: 480px) {
+  .instance-main {
+    padding-top: clamp(46px, 10vh, 80px);
+  }
+}
+@media (max-width: 360px) {
+  .totp-enrollment {
+    grid-template-columns: 1fr;
+  }
 }
 .instance-progress {
   height: 4px;
@@ -104,7 +126,7 @@
   display: block;
   width: 33%;
   height: 100%;
-  background: var(--accent-ink);
+  background: var(--muted);
   animation: instance-progress 1.4s ease-in-out infinite alternate;
 }
 @keyframes instance-progress {
