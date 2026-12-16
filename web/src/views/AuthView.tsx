@@ -107,7 +107,6 @@ export function AuthView() {
                 name="username"
                 required
                 autoComplete="username"
-                placeholder="Enter your username"
               />
               <Field
                 label="Password"
@@ -116,7 +115,6 @@ export function AuthView() {
                 required
                 minLength={8}
                 autoComplete={setup ? "new-password" : "current-password"}
-                placeholder="Enter your password"
               />
             </>
           )}

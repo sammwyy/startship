@@ -94,6 +94,7 @@ try:
     assert request("system/policies") == {
         "git_source": {"allow_local": True, "allow_private_network": False},
         "domains": {"require_dns_verification": False, "restrict_project_domains": True, "admin_bypass": False},
+        "security": {"require_totp": False},
     }, request("system/policies")
     dashboard = request("system/dashboard")
     assert dashboard["dashboard_listen"] == ["127.0.0.1:" + dashboard_port] and dashboard["trusted_proxies"] == [], dashboard
@@ -114,6 +115,7 @@ try:
     assert request("system/policies") == {
         "git_source": {"allow_local": False, "allow_private_network": True},
         "domains": {"require_dns_verification": False, "restrict_project_domains": False, "admin_bypass": True},
+        "security": {"require_totp": False},
     }, request("system/policies")
     assert request("system/dashboard")["trusted_proxies"] == ["127.0.0.1/32", "::1/128"]
     assert 'trusted_proxies = ["127.0.0.1/32", "::1/128"]' in config.read_text(), config.read_text()

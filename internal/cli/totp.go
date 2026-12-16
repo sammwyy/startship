@@ -3,14 +3,36 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 )
 
+func (c *cli) confirmTOTPChange(warning string, yes bool) (bool, error) {
+	if c.raw {
+		out := c.out
+		c.out = os.Stderr
+		defer func() { c.out = out }()
+	}
+	fmt.Fprintln(c.out, warning)
+	if yes {
+		return true, nil
+	}
+	answer, err := c.prompt("Continue? [y/N]", false)
+	if err != nil {
+		return false, err
+	}
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes", nil
+}
+
 func (c *cli) runTOTP(args []string) error {
-	if len(args) > 1 {
-		return errors.New("usage: totp [status|enroll|verify|disable]")
+	const usage = "usage: totp [status | enroll [--yes] | verify | disable]"
+	yes := len(args) == 2 && args[0] == "enroll" && args[1] == "--yes"
+	if len(args) > 1 && !yes {
+		return errors.New(usage)
 	}
 	op := "status"
-	if len(args) == 1 {
+	if len(args) > 0 {
 		op = args[0]
 	}
 	switch op {
@@ -21,6 +43,12 @@ func (c *cli) runTOTP(args []string) error {
 		}
 		return c.print(v)
 	case "enroll", "disable", "verify":
+		if op == "enroll" {
+			ok, err := c.confirmTOTPChange("Enabling two-factor authentication blocks your personal access tokens for both API and MCP. Automations using those tokens will stop working.", yes)
+			if err != nil || !ok {
+				return err
+			}
+		}
 		input := map[string]string{}
 		if op != "verify" {
 			password, err := c.prompt("Current password", true)
@@ -45,7 +73,7 @@ func (c *cli) runTOTP(args []string) error {
 		}
 		return nil
 	default:
-		return errors.New("usage: totp [status|enroll|verify|disable]")
+		return errors.New(usage)
 	}
 }
 

@@ -335,7 +335,7 @@ const usage = `startship [--json] COMMAND
   audit [--workspace W]
   login [SERVER]                 prompt for username and password
   logout | whoami | passwd       session and account management
-  totp [status|enroll|verify|disable]  manage your HTTP session's authenticator
+  totp [status | enroll [--yes] | verify | disable]  manage your HTTP session's authenticator
   account update [USERNAME] [--display-name NAME] [--email EMAIL]
   account sessions | account revoke SESSION
   account activity [--follow]    your recent actions

@@ -51,3 +51,52 @@ func TestTOTPLoginPrompt(t *testing.T) {
 		t.Fatal("expected a code prompt without echoing the entered value")
 	}
 }
+
+func TestTOTPTokenImpactConfirmation(t *testing.T) {
+	tests := []struct {
+		name  string
+		args  []string
+		input string
+		path  string
+	}{
+		{"decline enrollment", []string{"totp", "enroll"}, "no\n", ""},
+		{"confirm enrollment", []string{"totp", "enroll"}, "yes\npassword\n", "/api/totp/enroll"},
+		{"decline policy", []string{"system", "policies", "set", "--require-totp", "true"}, "\n", ""},
+		{"confirm policy", []string{"system", "policies", "set", "--require-totp", "true"}, "y\n", "/api/system/policies"},
+		{"policy with yes flag", []string{"system", "policies", "set", "--yes", "--require-totp", "true"}, "", "/api/system/policies"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			paths := make(chan string, 1)
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths <- r.URL.Path
+				w.Write([]byte(`{}`))
+			}))
+			defer s.Close()
+			var out bytes.Buffer
+			c := &cli{
+				config: config{Server: s.URL, Token: "session"}, client: s.Client(),
+				in: bufio.NewReader(strings.NewReader(tt.input)), out: &out,
+			}
+			err := c.run(tt.args)
+			if tt.path == "/api/totp/enroll" {
+				if err == nil || err.Error() != "no setup key received" {
+					t.Fatalf("expected setup to reach the enrollment endpoint, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			var path string
+			select {
+			case path = <-paths:
+			default:
+			}
+			if path != tt.path {
+				t.Fatalf("got request %q, want %q", path, tt.path)
+			}
+			if !strings.Contains(out.String(), "API and MCP") || !strings.Contains(out.String(), "Automations") {
+				t.Fatal("missing token impact warning")
+			}
+		})
+	}
+}

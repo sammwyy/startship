@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,7 +17,7 @@ func parseBoolFlag(name, raw string) (bool, error) {
 
 func (c *cli) runSystemPolicies(args []string) error {
 	const path = "system/policies"
-	const usage = "usage: system policies [show | set [--require-totp BOOL] [--allow-local-git BOOL] [--allow-private-git BOOL] [--require-dns-verification BOOL] [--restrict-project-domains BOOL] [--admin-domain-bypass BOOL]]"
+	const usage = "usage: system policies [show | set [--require-totp BOOL] [--yes] [--allow-local-git BOOL] [--allow-private-git BOOL] [--require-dns-verification BOOL] [--restrict-project-domains BOOL] [--admin-domain-bypass BOOL]]"
 	op := "show"
 	if len(args) > 0 {
 		op, args = args[0], args[1:]
@@ -32,6 +33,11 @@ func (c *cli) runSystemPolicies(args []string) error {
 		}
 		return c.print(v)
 	case "set":
+		yes := false
+		if i := slices.Index(args, "--yes"); i >= 0 {
+			yes = true
+			args = slices.Delete(slices.Clone(args), i, i+1)
+		}
 		opts, err := parseAccessArgs(args, "allow-local-git allow-private-git require-dns-verification restrict-project-domains admin-domain-bypass require-totp")
 		if err != nil {
 			return err
@@ -77,18 +83,29 @@ func (c *cli) runSystemPolicies(args []string) error {
 			domains["admin_bypass"] = v
 		}
 		payload := map[string]any{}
+		requireTOTP := false
 		if opts.has("require-totp") {
 			v, err := parseBoolFlag("require-totp", opts.value("require-totp"))
 			if err != nil {
 				return err
 			}
 			payload["security"] = map[string]bool{"require_totp": v}
+			requireTOTP = v
+		}
+		if yes && !requireTOTP {
+			return fmt.Errorf("--yes requires --require-totp true")
 		}
 		if len(gitSource) > 0 {
 			payload["git_source"] = gitSource
 		}
 		if len(domains) > 0 {
 			payload["domains"] = domains
+		}
+		if requireTOTP {
+			ok, err := c.confirmTOTPChange("Requiring two-factor authentication blocks all users’ personal access tokens for both API and MCP while the policy is on. Automations using those tokens will stop working.", yes)
+			if err != nil || !ok {
+				return err
+			}
 		}
 		v, err := c.request("PUT", path, payload)
 		if err != nil {
