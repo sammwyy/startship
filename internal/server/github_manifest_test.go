@@ -42,7 +42,7 @@ func TestGitHubManifestConnectsWorkspace(t *testing.T) {
 		manifest["url"] != origin || manifest["public"] != true || manifest["redirect_url"] != origin+githubManifestCallbackPath ||
 		manifest["setup_url"] != origin+githubCallbackPath || !reflect.DeepEqual(manifest["callback_urls"], []any{origin + githubCallbackPath}) ||
 		!reflect.DeepEqual(manifest["hook_attributes"], map[string]any{"url": origin + "/api/webhooks/github/app", "active": true}) ||
-		!reflect.DeepEqual(manifest["default_permissions"], map[string]any{"contents": "read", "metadata": "read", "pull_requests": "read"}) ||
+		!reflect.DeepEqual(manifest["default_permissions"], map[string]any{"contents": "read", "metadata": "read", "pull_requests": "read", "members": "read"}) ||
 		!reflect.DeepEqual(manifest["default_events"], []any{"push", "delete", "pull_request"}) {
 		t.Fatal("unexpected GitHub manifest", path, manifest)
 	}

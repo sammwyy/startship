@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useLiveFeed } from "../providers/LiveProvider";
 import { useSession } from "../providers/SessionProvider";
 import { useUI } from "../providers/UIProvider";
+import { text } from "../lib/project";
 import { remove, request } from "../services/api";
 import { queries } from "../services/queries";
 import type {
@@ -13,7 +14,7 @@ import type {
 } from "../services/types";
 import { Heading } from "../components/Heading";
 import { Icon } from "../components/Icon";
-import { ErrorMessage, Loading } from "../components/ui";
+import { ErrorMessage, Field, Loading } from "../components/ui";
 import { useGitHubManifest } from "./useGitHubManifest";
 import "./WorkspaceIntegrationsView.css";
 
@@ -171,13 +172,26 @@ export function WorkspaceIntegrationsView() {
   const data = live.data ?? fallback.data;
   const manifest = useGitHubManifest();
   const base = `workspaces/${id}/integrations`;
-  const connect = async () => {
+  const connect = async (installation?: string) => {
+    const query =
+      installation === undefined
+        ? ""
+        : "?" + new URLSearchParams({ installation_id: installation });
     const attempt = await request<{ url: string }>(
-      `${base}/github/connect`,
+      `${base}/github/connect${query}`,
       {},
     );
     window.location.assign(attempt.url);
   };
+  const connectExisting = () =>
+    ui.dialog({
+      title: "Connect existing installation",
+      description:
+        "Open Configure for this installation on GitHub. Enter the number at the end of the URL, after /installations/.",
+      submit: "Continue to GitHub",
+      fields: <Field label="Installation ID" name="installation_id" required />,
+      onSubmit: (form) => connect(text(form, "installation_id")),
+    });
 
   const integrations = data?.integrations ?? [];
   const activeCount = integrations.filter((i) => i.status === "active").length;
@@ -210,15 +224,20 @@ export function WorkspaceIntegrationsView() {
                 </Link>
               )}
               {data.can_manage && (
-                <button
-                  className="primary"
-                  onClick={() =>
-                    connect().catch((error) => ui.notify(String(error)))
-                  }
-                >
-                  <Icon name="github" />
-                  Connect GitHub
-                </button>
+                <>
+                  <button className="button" onClick={connectExisting}>
+                    Connect existing installation
+                  </button>
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      connect().catch((error) => ui.notify(String(error)))
+                    }
+                  >
+                    <Icon name="github" />
+                    Connect GitHub
+                  </button>
+                </>
               )}
             </>
           ) : data &&

@@ -233,7 +233,7 @@ export function GitHubAppView() {
               </dd>
             </dl>
             <div>
-              <strong>Repository permissions</strong>
+              <strong>GitHub App permissions</strong>
               <ul>
                 {v.permissions.map((p) => (
                   <li key={p}>{p}</li>
