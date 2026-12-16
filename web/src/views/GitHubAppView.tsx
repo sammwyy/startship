@@ -56,6 +56,12 @@ export function GitHubAppView() {
             Startship configures the webhook and permissions and saves the
             credentials automatically.
           </p>
+          {!v.public_webhook && (
+            <p className="note">
+              Without a <Link to="/system/network">public webhook URL</Link>,
+              GitHub must be able to reach the dashboard address for deliveries.
+            </p>
+          )}
           <div className="settings-grid">
             <ServicePicker
               label="Connect to workspace (optional)"

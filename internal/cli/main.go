@@ -534,7 +534,7 @@ const usage = `startship [--json] COMMAND
   interfaces                     list host network interfaces available for listening
   dashboard [show]               show active dashboard listeners, HTTPS domain, and trusted proxies
   dashboard set [--listen ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--port PORT]
-                [--domain HOST] [--trusted-proxies CIDR[,CIDR]]
+                [--domain HOST] [--trusted-proxies CIDR[,CIDR]] [--public-url ORIGIN]
   router [show]                  show active router settings and startup overrides
   router set [--http ADDR[,ADDR]] [--https ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--http-port PORT] [--https-port PORT]
   router disable | router enable  apply and save changes without a restart (Platform Admin)

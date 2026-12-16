@@ -91,6 +91,7 @@ type Server struct {
 	trustedProxiesSet   bool
 	trustedProxiesList  []netip.Prefix
 	dashboardDomain     string
+	publicWebhookBase   string
 	https               bool
 	updates             *updates
 	live                *liveHub
@@ -368,12 +369,8 @@ func (a *Server) api() http.Handler {
 			fail(w, 404, "Startship JSON API")
 			return
 		}
-		if len(p) == 4 && p[1] == "webhooks" && p[2] == "github" && p[3] == "app" {
-			a.githubAppWebhook(w, r)
-			return
-		}
 		if len(p) == 4 && p[1] == "webhooks" && p[2] == "github" {
-			a.webhook(w, r, p[3])
+			a.serveGitHubWebhook(w, r, p[3])
 			return
 		}
 		if len(p) == 2 && p[1] == "deployment-protection-login" {

@@ -188,7 +188,10 @@ startship projects source website '{"github":{"integration_id":"INTEGRATION","re
 startship projects update website '{"webhook_filters":{"branches":["main","feature/**"],"include_paths":["src/**"],"exclude_paths":["src/docs/**"],"skip_markers":["[skip ci]","[ci skip]"]}}'
 ```
 
-GitHub sends every event to the single `/api/webhooks/github/app` endpoint.
+When a Platform Admin creates the App through the dashboard, Startship
+automatically registers the [public webhook URL](configuration.md#public-github-webhooks-with-a-private-dashboard)
+with GitHub as `/_public/webhooks/github/app`. If no separate URL is configured,
+the App uses the dashboard’s existing `/api/webhooks/github/app` endpoint.
 Startship verifies the signature, records the delivery once, and deploys only
 projects whose source references an active integration in the same workspace,
 at the exact pushed commit. Each clone uses a short-lived token scoped to one

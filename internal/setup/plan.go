@@ -135,6 +135,7 @@ type Answers struct {
 	Listen    []string
 	Domain    string
 	ACMEEmail string
+	PublicURL *string
 	Policies  Policies
 }
 
@@ -146,6 +147,7 @@ type Plan struct {
 	DashboardDomain string
 	TrustedProxies  []string
 	ACMEEmail       string
+	PublicURL       *string
 	EnableRouter    bool
 	Policies        Policies
 }
@@ -287,8 +289,15 @@ func (a Answers) Plan() (Plan, error) {
 	check.TrustedProxies = append([]string{}, p.TrustedProxies...)
 	check.DashboardDomain = p.DashboardDomain
 	check.ACMEEmail = p.ACMEEmail
+	if a.PublicURL != nil {
+		check.PublicURL = *a.PublicURL
+	}
 	if err := check.Validate(); err != nil {
 		return Plan{}, err
+	}
+	if a.PublicURL != nil {
+		p.PublicURL = &check.PublicURL
+		p.EnableRouter = p.EnableRouter || check.PublicURL != ""
 	}
 	return p, nil
 }
@@ -302,6 +311,9 @@ func (p Plan) ConfigChanges() map[string][]string {
 	}
 	if p.DashboardDomain != "" {
 		changes["dashboard_domain"] = []string{p.DashboardDomain}
+	}
+	if p.PublicURL != nil {
+		changes["public_url"] = []string{*p.PublicURL}
 	}
 	if p.ACMEEmail != "" {
 		changes["acme_email"] = []string{p.ACMEEmail}
@@ -354,6 +366,9 @@ func (a Answers) Summary(p Plan) []SummaryRow {
 	}
 	if p.DashboardDomain != "" {
 		rows = append(rows, SummaryRow{"Admin domain", "https://" + p.DashboardDomain + " (Let's Encrypt, " + p.ACMEEmail + ")"})
+	}
+	if p.PublicURL != nil {
+		rows = append(rows, SummaryRow{"Public webhook URL", firstNonEmpty(*p.PublicURL, "Disabled")})
 	}
 	if len(p.TrustedProxies) > 0 {
 		rows = append(rows, SummaryRow{"Trusted proxies", strings.Join(p.TrustedProxies, ", ")})

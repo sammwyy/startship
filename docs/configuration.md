@@ -32,7 +32,7 @@ Run `startshipd --help` for the corresponding flags. Listeners accept `host:port
 
 ## Setup wizard
 
-`startship setup` (alias `startship init`) asks five questions: who uses the server (solo self-hoster or team), how to reach the dashboard (loopback, a VPN interface, a tunnel, a reverse proxy, or an HTTPS admin domain with an automatic Let's Encrypt certificate), Git source policies, domain policies, and a final review. It detects Tailscale, Cloudflare Tunnel, WireGuard and other VPN interfaces, and LAN and public addresses to mark the safest option as `[recommended]`. Nothing is written until you confirm the summary.
+`startship setup` (alias `startship init`) asks who uses the server (solo self-hoster or team), how to reach the dashboard (loopback, a VPN interface, a tunnel, a reverse proxy, or an HTTPS admin domain with an automatic Let's Encrypt certificate), Git source and domain policies, and whether to configure a separate public webhook URL. It detects Tailscale, Cloudflare Tunnel, WireGuard and other VPN interfaces, and LAN and public addresses to mark the safest option as `[recommended]`. Nothing is written until you confirm the summary.
 
 When the daemon is reachable, setup applies the answers through the API and saves them to the TOML. Before the first start it writes the TOML and leaves the platform policies in `setup-policies.json` next to it; the daemon applies and removes that file when it starts. The installer runs the interactive wizard on a first install from a terminal unless you specify a dashboard listener or domain or pass `--no-setup`. Use `--setup-mode solo|team` for unattended first-run setup. Explicit installer options such as `--dashboard-listen` take precedence over the wizard's answers.
 
@@ -72,6 +72,30 @@ The router listens on both HTTP and HTTPS. To serve TLS, the request's hostname 
 
 - **Application domains:** Add the hostname to the workspace and point its DNS at Startship. Under workspace **Certificates**, request a Let's Encrypt certificate or upload your own. Set an ACME account email before requesting certificates, and make sure public port 80 reaches Startship for HTTP-01 validation. HTTP-01 cannot issue wildcard certificates. In a project's **Domains**, choose a matching certificate or let the router select one, and enable HTTPS redirection if you want it.
 - **Dashboard hostname:** Set `STARTSHIP_DASHBOARD_DOMAIN` and `STARTSHIP_ACME_EMAIL`, point the hostname at the server, and allow public TCP 80 and 443. These settings enable the automatic certificate flow and expose the panel through the application router over HTTPS only. HTTP requests redirect once HTTPS is available; until then, use the private dashboard listener for setup. Keep raw dashboard port 9000 private.
+
+## Public GitHub webhooks with a private dashboard
+
+Set **Public webhook URL** under **System → Network → Dashboard**, run
+`startship dashboard set --public-url hooks.example.com`, or add
+`public_url = "https://hooks.example.com"` to `startship.toml`. The setup wizard
+offers an editable suggestion if it finds a public interface IP. It does not
+verify internet reachability; addresses behind NAT must be entered manually.
+Unattended setup only uses an explicit `--public-url`.
+
+Use a separate hostname from the dashboard and project domains. Point its DNS
+at the enabled application router, configure an ACME account email, and allow
+TCP 80 and 443 for automatic HTTPS. A bare IP selects HTTP instead (for
+example, `203.0.113.10:8081`); the chosen port must reach the router’s HTTP
+listener, never the dashboard listener. GitHub signs webhook payloads but
+sends them unencrypted over HTTP. Use an HTTPS domain for encrypted delivery.
+Startship does not open firewall ports or change DNS.
+
+This host accepts only `/_public/webhooks/github/…` and the router’s ACME
+challenge when applicable. **Create GitHub App** automatically supplies this
+URL to GitHub; browser callbacks still use the dashboard address. Existing
+Apps and repository hooks keep their current URLs in GitHub, and the legacy
+`/api/webhooks/github/…` route remains on the dashboard. Clear the setting
+with `startship dashboard set --public-url=""` to disable the separate host.
 
 Store the PostgreSQL database, its password file, the daemon's data directory, and any copies of them securely: the database holds platform state, including private certificate material. Keep copies of service and application volumes separately; service backups go to the workspace's backup destinations.
 

@@ -35,6 +35,7 @@ const setupUsage = `usage: startship setup|init [options]
   --trusted-proxies CIDR[,CIDR]
   --domain HOST --acme-email EMAIL
                             HTTPS admin domain for --exposure domain
+  --public-url ORIGIN       separate public webhook domain or IP (empty to disable)
   --allow-local-git BOOL --allow-private-git BOOL
   --require-dns-verification BOOL --restrict-project-domains BOOL
   --admin-domain-bypass BOOL`
@@ -153,6 +154,11 @@ func parseSetupArgs(args []string) (setupOptions, error) {
 				return o, fmt.Errorf("--acme-email: %w", err)
 			}
 			o.preset.ACMEEmail = str()
+		case "public-url":
+			if _, err := daemonconfig.NormalizePublicURL(value); err != nil {
+				return o, fmt.Errorf("--public-url: %w", err)
+			}
+			o.preset.PublicURL = str()
 		default:
 			return o, fmt.Errorf("unknown option --%s\n%s", key, setupUsage)
 		}
@@ -185,6 +191,15 @@ func (c *cli) runSetup(args []string) error {
 		Color:   interactive && c.stdoutTerminal() && os.Getenv("NO_COLOR") == "",
 		Network: setup.Detect(c.setupProbes()), Preset: o.preset,
 	}
+	if interactive && o.preset.PublicURL == nil && o.target != "config" && c.Server != "" {
+		var suggestion string
+		if result, err := c.request("GET", "system/dashboard", nil); err == nil {
+			if dashboard, ok := result.(map[string]any); ok {
+				suggestion, _ = dashboard["suggested_public_url"].(string)
+			}
+		}
+		w.RemotePublicURL = &suggestion
+	}
 	answers, plan, err := w.Run()
 	if err != nil {
 		return err
@@ -193,6 +208,9 @@ func (c *cli) runSetup(args []string) error {
 		fmt.Fprintln(c.out, "Startship setup")
 		for _, r := range answers.Summary(plan) {
 			fmt.Fprintf(c.out, "  %-20s %s\n", r.Label, r.Value)
+		}
+		if plan.PublicURL != nil && strings.HasPrefix(*plan.PublicURL, "http://") {
+			fmt.Fprintln(c.out, "Warning:", daemonconfig.PublicWebhookHTTPWarning)
 		}
 	}
 	if o.dryRun {
@@ -227,6 +245,12 @@ func (c *cli) runSetup(args []string) error {
 	}
 	for _, line := range setupNextSteps(answers, plan) {
 		fmt.Fprintln(c.out, line)
+	}
+	if plan.PublicURL != nil && *plan.PublicURL != "" {
+		fmt.Fprintln(c.out, "Make sure GitHub can reach "+*plan.PublicURL+" on the router. Startship uses it automatically when you create a GitHub App.")
+		if strings.HasPrefix(*plan.PublicURL, "https://") && plan.ACMEEmail == "" {
+			fmt.Fprintln(c.out, "For automatic HTTPS, configure the Node ACME account in a workspace’s Certificates and allow HTTP-01 on port 80.")
+		}
 	}
 	return nil
 }
@@ -333,7 +357,11 @@ func (c *cli) preflightSetupLive(plan setup.Plan) ([]setupStep, error) {
 			steps = append(steps, setupStep{name: "router", path: "system/router", next: next, previous: router})
 		}
 	}
-	dashboard, err := c.setupSnapshot("system/dashboard", "dashboard_listen", "dashboard_domain", "trusted_proxies")
+	fields := []string{"dashboard_listen", "dashboard_domain", "trusted_proxies"}
+	if plan.PublicURL != nil {
+		fields = append(fields, "public_url")
+	}
+	dashboard, err := c.setupSnapshot("system/dashboard", fields...)
 	if err != nil {
 		return nil, err
 	}
@@ -344,6 +372,9 @@ func (c *cli) preflightSetupLive(plan setup.Plan) ([]setupStep, error) {
 	preflight := map[string]any{
 		"dashboard_listen": next["dashboard_listen"], "dashboard_domain": next["dashboard_domain"],
 		"trusted_proxies": next["trusted_proxies"], "enable_router": plan.EnableRouter,
+	}
+	if plan.PublicURL != nil {
+		next["public_url"], preflight["public_url"] = *plan.PublicURL, *plan.PublicURL
 	}
 	if err := c.checkSetupLiveStep("system/dashboard", preflight); err != nil {
 		return nil, fmt.Errorf("dashboard: %w", err)

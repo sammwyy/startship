@@ -68,10 +68,11 @@ try:
         "",   # DNS verification: skip [recommended for solo]
         "2",  # project domains: workspace domains only
         "1",  # admin bypass: off
+        "skip",  # leave the optional public webhook URL unchanged
         "1",  # apply
     ]) + "\n"
     out = setup("--interactive", "--target", "config", "--exposure", "loopback", "--port", dashboard_port, answers=answers)
-    for text in ("Step 1 of 5", "[recommended]", "Review", "Public and host-local repositories", "Workspace domains only",
+    for text in ("Step 1 of 6", "[recommended]", "Public webhook URL (optional)", "Review", "Public and host-local repositories", "Workspace domains only",
                  "platform policies apply when startshipd starts"):
         assert text in out, out
     assert f'dashboard_listen = ["127.0.0.1:{dashboard_port}"]' in config.read_text(), config.read_text()

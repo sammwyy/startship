@@ -18,6 +18,7 @@ import (
 )
 
 const dashboardCertificateID = "system:dashboard"
+const publicWebhookCertificateID = "system:public-webhooks"
 
 type httpChallenge struct{ Host, Response string }
 
@@ -304,42 +305,48 @@ func (a *Server) hasUsableDashboardCertificate(host string) bool {
 	return ok && c.usable() && c.covers(host)
 }
 
-func (a *Server) clearDashboardCertificate() {
-	if a.store == nil || a.store.DB == nil {
-		return
-	}
-	a.certMu.Lock()
-	a.cancelDashboardIssuanceLocked()
-	_ = a.deleteCertificate(dashboardCertificateID)
-	a.certMu.Unlock()
-}
-
-func (a *Server) cancelDashboardIssuanceLocked() {
-	if job, ok := a.issuing.LoadAndDelete(dashboardCertificateID); ok {
+func (a *Server) cancelSystemIssuanceLocked(id string) {
+	if job, ok := a.issuing.LoadAndDelete(id); ok {
 		job.(*issuanceJob).cancel()
 	}
 }
 
 func (a *Server) ensureDashboardCertificate() {
+	host, _ := canonicalHostname(a.currentDashboardDomain())
+	a.ensureSystemCertificate(dashboardCertificateID, host)
+}
+
+func (a *Server) ensurePublicWebhookCertificate() {
+	u := publicWebhookOrigin(a.publicWebhookURL())
+	host := ""
+	if u.Scheme == "https" {
+		host = u.Hostname()
+	}
+	a.ensureSystemCertificate(publicWebhookCertificateID, host)
+}
+
+func (a *Server) ensureSystemCertificate(id, host string) {
 	if a.store == nil || a.store.DB == nil {
 		return
 	}
-	host, ok := canonicalHostname(a.currentDashboardDomain())
-	if !ok || host == "" {
-		a.clearDashboardCertificate()
+	if host == "" {
+		a.certMu.Lock()
+		a.cancelSystemIssuanceLocked(id)
+		_ = a.deleteCertificate(id)
+		a.certMu.Unlock()
 		return
 	}
 	if a.acmeSettings().Email == "" {
 		return
 	}
 	a.certMu.Lock()
-	existing, err := a.certificate(dashboardCertificateID)
+	existing, err := a.certificate(id)
 	needsCreate := err != nil || len(existing.Domains) != 1 || existing.Domains[0] != host
 	if needsCreate {
-		a.cancelDashboardIssuanceLocked()
+		a.cancelSystemIssuanceLocked(id)
 		now := time.Now().UTC()
 		c := Certificate{
-			ID:        dashboardCertificateID,
+			ID:        id,
 			Domains:   []string{host},
 			Source:    "acme",
 			Status:    "pending",
@@ -349,14 +356,14 @@ func (a *Server) ensureDashboardCertificate() {
 		err = a.saveCertificate(c)
 		a.certMu.Unlock()
 		if err == nil {
-			a.startIssuance(dashboardCertificateID)
+			a.startIssuance(id)
 		}
 		return
 	}
 	shouldIssue := renewalDue(existing, time.Now()) || existing.Status == "pending" || existing.Status == "failed"
 	a.certMu.Unlock()
 	if shouldIssue {
-		a.startIssuance(dashboardCertificateID)
+		a.startIssuance(id)
 	}
 }
 
@@ -387,6 +394,7 @@ func (a *Server) recoverCertificateIssuance(includePending bool) {
 }
 
 func (a *Server) watchCertificates(ctx context.Context) {
+	a.ensurePublicWebhookCertificate()
 	a.recoverCertificateIssuance(true)
 	a.ensureDashboardCertificate()
 	a.renewCertificates(time.Now())

@@ -116,15 +116,15 @@ func TestSetupInteractiveAppliesToRunningDaemon(t *testing.T) {
 		case "GET /api/system/policies":
 			_ = json.NewEncoder(w).Encode(setup.Plan{}.PoliciesPayload())
 		case "GET /api/system/dashboard":
-			_ = json.NewEncoder(w).Encode(map[string]any{"dashboard_listen": []string{"127.0.0.1:9000"}, "dashboard_domain": "", "trusted_proxies": []string{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"dashboard_listen": []string{"127.0.0.1:9000"}, "dashboard_domain": "", "trusted_proxies": []string{}, "public_url": "", "suggested_public_url": "http://203.0.113.9"})
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{})
 		}
 	}))
 	defer srv.Close()
 	public := daemonconfig.NetworkInterface{Name: "ens3", Addresses: []string{"203.0.113.7"}, Up: true}
-	// Solo, HTTPS domain [recommended], domain, email, Git defaults, keep any-domain, keep DNS off, no bypass, apply.
-	input := "\n\ndeploy.example.com\nops@example.com\n\n\n\n\n1\n\n"
+	// Solo, HTTPS domain, domain, email, Git defaults, keep any-domain, keep DNS off, no bypass, edit webhook URL, apply.
+	input := "\n\ndeploy.example.com\nops@example.com\n\n\n\n\n1\nhooks.example.com\n\n"
 	var out bytes.Buffer
 	c := &cli{config: config{Server: srv.URL, Token: "tok"}, client: srv.Client(), out: &out,
 		in: bufio.NewReader(strings.NewReader(input)), probes: fakeProbes(public), terminal: func() bool { return true }}
@@ -137,7 +137,7 @@ func TestSetupInteractiveAppliesToRunningDaemon(t *testing.T) {
 	if router := calls["PUT /api/system/router"]; router["enabled"] != true {
 		t.Fatalf("router = %v", router)
 	}
-	if dash := calls["PUT /api/system/dashboard"]; dash["dashboard_domain"] != "deploy.example.com" {
+	if dash := calls["PUT /api/system/dashboard"]; dash["dashboard_domain"] != "deploy.example.com" || dash["public_url"] != "https://hooks.example.com" {
 		t.Fatalf("dashboard = %v", dash)
 	}
 	pol := calls["PUT /api/system/policies"]
@@ -147,7 +147,7 @@ func TestSetupInteractiveAppliesToRunningDaemon(t *testing.T) {
 	if order[len(order)-1] != "PUT /api/system/dashboard" {
 		t.Fatalf("dashboard must be applied last: %v", order)
 	}
-	if !strings.Contains(out.String(), "Applied to the running daemon") {
+	if !strings.Contains(out.String(), "Applied to the running daemon") || !strings.Contains(out.String(), "[http://203.0.113.9]") {
 		t.Fatalf("output:\n%s", out.String())
 	}
 }

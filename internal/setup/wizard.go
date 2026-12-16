@@ -22,6 +22,7 @@ type Preset struct {
 	TrustedProxies []string
 	Domain         *string
 	ACMEEmail      *string
+	PublicURL      *string
 
 	AllowLocalGit          *bool
 	AllowPrivateGit        *bool
@@ -41,11 +42,13 @@ type Wizard struct {
 	Confirm bool
 	Network Network
 	Preset  Preset
+	// RemotePublicURL is the daemon's suggestion when configuring another host.
+	RemotePublicURL *string
 }
 
 var ErrCancelled = errors.New("setup cancelled; nothing was changed")
 
-const totalSteps = 5
+const totalSteps = 6
 
 type option struct {
 	label, help string
@@ -393,6 +396,36 @@ func (w *Wizard) choosePolicies(a *Answers) error {
 	return nil
 }
 
+func (w *Wizard) choosePublicURL(a *Answers) error {
+	a.PublicURL = w.Preset.PublicURL
+	if a.PublicURL != nil || !w.Interactive {
+		return nil
+	}
+	w.step(5, "Public webhooks", "GitHub can send webhooks to a separate router host without exposing the dashboard.")
+	suggestion := w.Network.PublicURLSuggestion()
+	if w.RemotePublicURL != nil {
+		suggestion = *w.RemotePublicURL
+	}
+	if suggestion != "" {
+		w.printf("  Detected address: %s — Startship has not checked whether it is reachable from the internet.\n", suggestion)
+	}
+	value, err := w.ask("Public webhook URL (optional)",
+		"Enter a domain or IP, or type skip to leave this unchanged.",
+		suggestion, func(value string) error {
+			if strings.EqualFold(value, "skip") || value == "" {
+				return nil
+			}
+			check := *a
+			check.PublicURL = &value
+			_, err := check.Plan()
+			return err
+		})
+	if err == nil && value != "" && !strings.EqualFold(value, "skip") {
+		a.PublicURL = &value
+	}
+	return err
+}
+
 // Run walks the steps and returns the answers and the plan to apply.
 func (w *Wizard) Run() (Answers, Plan, error) {
 	var a Answers
@@ -407,12 +440,18 @@ func (w *Wizard) Run() (Answers, Plan, error) {
 		if err = w.chooseExposure(&a); err != nil {
 			return a, Plan{}, err
 		}
-		plan, perr := a.Plan()
+		_, perr := a.Plan()
 		if perr == nil {
 			if err = w.choosePolicies(&a); err != nil {
 				return a, Plan{}, err
 			}
-			plan.Policies = a.Policies
+			if err = w.choosePublicURL(&a); err != nil {
+				return a, Plan{}, err
+			}
+			plan, err := a.Plan()
+			if err != nil {
+				return a, Plan{}, err
+			}
 			if !w.Interactive {
 				return a, plan, nil
 			}
@@ -427,7 +466,7 @@ func (w *Wizard) Run() (Answers, Plan, error) {
 }
 
 func (w *Wizard) review(a Answers, plan Plan) (Answers, Plan, error) {
-	w.step(5, "Review", "")
+	w.step(6, "Review", "")
 	rows := a.Summary(plan)
 	width := 0
 	for _, r := range rows {
@@ -436,6 +475,9 @@ func (w *Wizard) review(a Answers, plan Plan) (Answers, Plan, error) {
 	w.printf("\n")
 	for _, r := range rows {
 		w.printf("  %-*s  %s\n", width, r.Label, r.Value)
+	}
+	if plan.PublicURL != nil && strings.HasPrefix(*plan.PublicURL, "http://") {
+		w.printf("\n  %s\n", w.style("33", "Warning: "+config.PublicWebhookHTTPWarning))
 	}
 	if !w.Confirm {
 		return a, plan, nil
