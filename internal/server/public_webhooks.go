@@ -49,7 +49,7 @@ func (a *Server) checkPublicWebhookHost(base string) error {
 	if err != nil {
 		return fmt.Errorf("check public webhook host: %w", err)
 	}
-	return domainFailure(http.StatusConflict, "the public webhook hostname is already claimed by an existing route")
+	return domainFailure(http.StatusConflict, "Public webhook URL uses a hostname already claimed by an existing route")
 }
 
 func (a *Server) servePublicWebhooks(w http.ResponseWriter, r *http.Request) bool {

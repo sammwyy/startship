@@ -37,8 +37,17 @@ func TestPublicWebhookSettingsAndManifest(t *testing.T) {
 	}
 	input := `{"public_url":"203.0.113.10:8080"}`
 	accountRequest(t, f.h, "PUT", "system/dashboard", input, f.alice, 403)
-	accountRequest(t, f.h, "PUT", "system/dashboard", `{"public_url":"panel.example","dashboard_domain":"panel.example"}`, f.root, 400)
-	accountRequest(t, f.h, "PUT", "system/dashboard", `{"public_url":"203.0.113.10:9000"}`, f.root, 400)
+	for _, body := range []string{
+		`{"public_url":"https://hooks.example/path"}`,
+		`{"public_url":"https://203.0.113.10"}`,
+		`{"public_url":"panel.example","dashboard_domain":"panel.example"}`,
+		`{"public_url":"203.0.113.10:9000"}`,
+	} {
+		w := accountRequest(t, f.h, "PUT", "system/dashboard", body, f.root, 400)
+		if msg := decodeBody[map[string]string](t, w.Body.Bytes())["error"]; !strings.HasPrefix(msg, "Public webhook URL") || strings.Contains(msg, "public_url") {
+			t.Fatalf("dashboard validation uses an internal field name: %q", msg)
+		}
+	}
 	accountRequest(t, f.h, "POST", "system/dashboard", input, f.root, 200)
 	if got := f.a.publicWebhookURL(); got != "" {
 		t.Fatalf("preflight activated public URL %q", got)

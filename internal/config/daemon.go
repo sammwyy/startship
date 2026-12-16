@@ -255,10 +255,10 @@ func (d *Daemon) Validate() error {
 	if publicURL != "" {
 		u, _ := url.Parse(publicURL)
 		if strings.EqualFold(u.Hostname(), strings.TrimSuffix(strings.TrimSpace(d.DashboardDomain), ".")) {
-			return fmt.Errorf("public_url must use a different host from dashboard_domain")
+			return fmt.Errorf("Public webhook URL must use a different host from the HTTPS admin domain")
 		}
 		if d.RouterDisabled {
-			return fmt.Errorf("public_url requires the public router")
+			return fmt.Errorf("Public webhook URL requires the public router")
 		}
 		port := u.Port()
 		if port == "" {
@@ -271,7 +271,7 @@ func (d *Daemon) Validate() error {
 			_, dashboardPort, _ := net.SplitHostPort(address)
 			n, _ := strconv.Atoi(dashboardPort)
 			if strconv.Itoa(n) == port {
-				return fmt.Errorf("public_url must use a router port, not a dashboard listen port")
+				return fmt.Errorf("Public webhook URL must use a router port, not a dashboard listen port")
 			}
 		}
 	}

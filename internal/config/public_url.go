@@ -19,7 +19,7 @@ func NormalizePublicURL(raw string) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
-	invalid := fmt.Errorf("public_url must be an HTTP(S) origin with a domain or IP address and optional port")
+	invalid := fmt.Errorf("Public webhook URL must be an HTTP(S) origin with a domain or IP address and optional port")
 	if !strings.Contains(raw, "://") {
 		if ip, err := netip.ParseAddr(raw); err == nil && ip.Is6() {
 			raw = "[" + raw + "]"
@@ -45,7 +45,7 @@ func NormalizePublicURL(raw string) (string, error) {
 	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
 		host = ip.Unmap().String()
 		if u.Scheme == "https" {
-			return "", fmt.Errorf("HTTPS public_url requires a domain name; use HTTP for a direct IP address")
+			return "", fmt.Errorf("Public webhook URL requires a domain name for HTTPS; use HTTP for a direct IP address")
 		}
 	} else {
 		if len(host) > 253 || !strings.Contains(host, ".") || strings.HasPrefix(u.Host, "[") {

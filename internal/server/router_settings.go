@@ -618,7 +618,7 @@ func (a *Server) dashboardSettingsAPI(w http.ResponseWriter, r *http.Request, ui
 		}
 		var input dashboardSettingsInput
 		if err := decode(w, r, &input); err != nil || (input.DashboardListen == nil && input.DashboardDomain == nil && input.TrustedProxies == nil && input.PublicURL == nil) {
-			fail(w, http.StatusBadRequest, "dashboard_listen, dashboard_domain, trusted_proxies, or public_url is required")
+			fail(w, http.StatusBadRequest, "Provide dashboard listen addresses, an HTTPS admin domain, trusted proxy CIDRs, or a Public webhook URL")
 			return
 		}
 		a.updateDashboardSettings(w, r, uid, input, r.Method == http.MethodPost)
