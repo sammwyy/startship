@@ -9,6 +9,7 @@ import "../access.css";
 import "./styles.css";
 import "./uptime.css";
 import "./layouts/DashboardHierarchy.css";
+import "./layouts/DashboardIdentity.css";
 
 initTheme();
 watchDashboardChunks(import.meta.url);

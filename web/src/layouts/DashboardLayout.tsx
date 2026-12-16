@@ -524,20 +524,18 @@ export function DashboardLayout() {
             </Link>
           </Popover>
         )}
+        <button
+          type="button"
+          className="icon-button command-trigger"
+          aria-label="Open command palette"
+          aria-haspopup="dialog"
+          aria-keyshortcuts={commandKeyShortcuts}
+          title={`Open command palette (${commandShortcut})`}
+          onClick={() => setPaletteOpen(true)}
+        >
+          <Icon name="search" />
+        </button>
       </div>
-      <button
-        type="button"
-        className="command-trigger"
-        aria-label="Open command palette"
-        aria-haspopup="dialog"
-        aria-keyshortcuts={commandKeyShortcuts}
-        title={`Open command palette (${commandShortcut})`}
-        onClick={() => setPaletteOpen(true)}
-      >
-        <Icon name="search" />
-        <span>Find anything</span>
-        <kbd>{commandShortcut}</kbd>
-      </button>
       <div className="sidebar-body">
         <nav
           className="sidebar-nav"
