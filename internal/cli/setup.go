@@ -209,6 +209,9 @@ func (c *cli) runSetup(args []string) error {
 		for _, r := range answers.Summary(plan) {
 			fmt.Fprintf(c.out, "  %-20s %s\n", r.Label, r.Value)
 		}
+		if plan.PublicURL != nil && strings.HasPrefix(*plan.PublicURL, "http://") {
+			fmt.Fprintln(c.out, "Warning:", daemonconfig.PublicWebhookHTTPWarning)
+		}
 	}
 	if o.dryRun {
 		fmt.Fprintln(c.out, "Dry run: nothing was changed.")

@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 
@@ -256,6 +257,13 @@ func (c *cli) runDashboard(args []string) error {
 	}
 	if publicURL != nil {
 		payload["public_url"] = *publicURL
+		if strings.HasPrefix(*publicURL, "http://") {
+			out := c.out
+			if c.raw {
+				out = os.Stderr
+			}
+			fmt.Fprintln(out, "Warning:", daemonconfig.PublicWebhookHTTPWarning)
+		}
 	}
 	if hasTrustedProxies {
 		payload["trusted_proxies"] = trustedProxiesValue

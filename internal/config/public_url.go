@@ -12,6 +12,8 @@ import (
 
 var publicDNSLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+const PublicWebhookHTTPWarning = "HTTP sends GitHub webhook payloads unencrypted. GitHub signs the payload, but the signature does not encrypt it. Use an HTTPS domain for encrypted delivery."
+
 // NormalizePublicURL accepts an origin, a DNS hostname or an IP address.
 // Bare DNS names default to HTTPS; bare IP addresses default to HTTP.
 func NormalizePublicURL(raw string) (string, error) {

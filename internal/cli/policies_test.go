@@ -63,6 +63,10 @@ func TestCLIPoliciesDashboardAndDomainVerify(t *testing.T) {
 	if !strings.Contains(out, "panel.example.com") {
 		t.Fatalf("unexpected dashboard output: %s", out)
 	}
+	out = run("dashboard", "set", "--public-url", "203.0.113.10")
+	if seenBody["public_url"] != "http://203.0.113.10" || !strings.Contains(out, "HTTP sends GitHub webhook payloads unencrypted") {
+		t.Fatalf("unexpected public URL request or missing warning: %+v\n%s", seenBody, out)
+	}
 
 	// 2. system policies set
 	out = run("system", "policies", "set", "--allow-local-git", "true", "--require-dns-verification", "true", "--admin-domain-bypass", "true")

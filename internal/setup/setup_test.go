@@ -203,6 +203,24 @@ func TestWizardSoloTailscaleAcceptsRecommendations(t *testing.T) {
 	}
 }
 
+func TestWizardWarnsBeforeConfirmingDetectedHTTP(t *testing.T) {
+	n := Detect(probes([]config.NetworkInterface{lo, public}, nil, nil))
+	loopback := ExposureLoopback
+	w, out := wizard(strings.Repeat("\n", 8), n, Preset{Exposure: &loopback})
+	_, plan, err := w.Run()
+	if err != nil || plan.PublicURL == nil || *plan.PublicURL != n.PublicURLSuggestion() {
+		t.Fatalf("plan = %+v, err = %v, output:\n%s", plan, err, out)
+	}
+	output := out.String()
+	if !strings.Contains(output, "Detected address: "+*plan.PublicURL+" — Startship has not checked whether it is reachable from the internet.") {
+		t.Fatalf("missing reachability disclaimer:\n%s", out)
+	}
+	warning := strings.Index(output, config.PublicWebhookHTTPWarning)
+	if warning < 0 || warning >= strings.Index(output, "Apply these settings?") {
+		t.Fatalf("missing HTTP warning before confirmation:\n%s", out)
+	}
+}
+
 func TestWizardTeamDomainWithOptIns(t *testing.T) {
 	n := Detect(probes([]config.NetworkInterface{lo, public}, nil, nil))
 	input := strings.Join([]string{

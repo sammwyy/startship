@@ -157,19 +157,33 @@ describe("node dashboard listen settings", () => {
     const save = panel.getByRole("button", { name: "Save" });
     expect(field).toHaveValue("");
     expect(save).toBeDisabled();
+    expect(
+      panel.getByText(/has not checked whether this address is reachable/),
+    ).toBeVisible();
     await user.click(
       panel.getByRole("button", {
         name: "Use detected address: http://203.0.113.10",
       }),
     );
     expect(field).toHaveValue("http://203.0.113.10");
+    expect(
+      panel.getByText(/HTTP sends GitHub webhook payloads unencrypted/),
+    ).toBeVisible();
     expect(request).not.toHaveBeenCalledWith(
       "system/dashboard",
       expect.anything(),
       "PUT",
     );
     await user.clear(field);
+    await user.type(field, "2001:db8::1");
+    expect(
+      panel.getByText(/HTTP sends GitHub webhook payloads unencrypted/),
+    ).toBeVisible();
+    await user.clear(field);
     await user.type(field, "https://hooks.example.com");
+    expect(
+      panel.queryByText(/HTTP sends GitHub webhook payloads unencrypted/),
+    ).not.toBeInTheDocument();
     await user.click(save);
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(

@@ -25,6 +25,16 @@ function httpsStatusLabel(status?: string): string {
   }
 }
 
+function usesPlainHTTP(value: string): boolean {
+  const address = value.trim();
+  if (/^http:\/\//i.test(address)) return true;
+  if (address.includes("://")) return false;
+  return (
+    /^\d{1,3}(\.\d{1,3}){3}(?::\d+)?\/?$/.test(address) ||
+    (address.match(/:/g)?.length ?? 0) > 1
+  );
+}
+
 export function DashboardListenPanel() {
   const { user } = useSession();
   const connection = useLiveStatus();
@@ -81,6 +91,7 @@ export function DashboardListenPanel() {
 
   const savedPublicURL = cfg?.public_url ?? "";
   const publicURL = (admin ? publicURLDraft : undefined) ?? savedPublicURL;
+  const publicURLUsesHTTP = usesPlainHTTP(publicURL);
   const publicURLChanged = !!cfg && publicURL.trim() !== savedPublicURL;
   const changed =
     listenChanged || domainChanged || proxiesChanged || publicURLChanged;
@@ -201,6 +212,11 @@ export function DashboardListenPanel() {
           )}
           <Field
             label="Public webhook URL"
+            aria-describedby={
+              publicURLUsesHTTP
+                ? "public-webhook-help public-webhook-http-warning"
+                : "public-webhook-help"
+            }
             placeholder="https://hooks.example.com or 203.0.113.10"
             value={publicURL}
             readOnly={!admin}
@@ -210,19 +226,32 @@ export function DashboardListenPanel() {
               if (save.isError) save.reset();
             }}
           />
-          <p className="small muted">
+          <p className="small muted" id="public-webhook-help">
             Optional. The router serves GitHub webhooks on this host, never the
             dashboard or internal API. Startship uses it when creating a GitHub
             App. HTTPS domains use the router’s ACME settings.
           </p>
+          {publicURLUsesHTTP && (
+            <p className="note router-warning" id="public-webhook-http-warning">
+              HTTP sends GitHub webhook payloads unencrypted. GitHub signs the
+              payload, but the signature does not encrypt it. Use an HTTPS
+              domain for encrypted delivery.
+            </p>
+          )}
           {admin && !savedPublicURL && cfg.suggested_public_url && (
-            <button
-              type="button"
-              disabled={save.isPending}
-              onClick={() => setPublicURLDraft(cfg.suggested_public_url)}
-            >
-              Use detected address: {cfg.suggested_public_url}
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={save.isPending}
+                onClick={() => setPublicURLDraft(cfg.suggested_public_url)}
+              >
+                Use detected address: {cfg.suggested_public_url}
+              </button>
+              <p className="small muted">
+                Startship has not checked whether this address is reachable from
+                the internet.
+              </p>
+            </>
           )}
           <ErrorMessage error={save.error} />
           {admin ? (

@@ -78,16 +78,17 @@ The router listens on both HTTP and HTTPS. To serve TLS, the request's hostname 
 Set **Public webhook URL** under **System → Network → Dashboard**, run
 `startship dashboard set --public-url hooks.example.com`, or add
 `public_url = "https://hooks.example.com"` to `startship.toml`. The setup wizard
-offers an editable suggestion if it finds a public interface IP; addresses
-behind NAT must be entered manually. Unattended setup only uses an explicit
-`--public-url`.
+offers an editable suggestion if it finds a public interface IP. It does not
+verify internet reachability; addresses behind NAT must be entered manually.
+Unattended setup only uses an explicit `--public-url`.
 
 Use a separate hostname from the dashboard and project domains. Point its DNS
 at the enabled application router, configure an ACME account email, and allow
 TCP 80 and 443 for automatic HTTPS. A bare IP selects HTTP instead (for
 example, `203.0.113.10:8081`); the chosen port must reach the router’s HTTP
-listener, never the dashboard listener. Startship does not open firewall ports
-or change DNS.
+listener, never the dashboard listener. GitHub signs webhook payloads but
+sends them unencrypted over HTTP. Use an HTTPS domain for encrypted delivery.
+Startship does not open firewall ports or change DNS.
 
 This host accepts only `/_public/webhooks/github/…` and the router’s ACME
 challenge when applicable. **Create GitHub App** automatically supplies this

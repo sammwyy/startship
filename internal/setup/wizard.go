@@ -406,8 +406,11 @@ func (w *Wizard) choosePublicURL(a *Answers) error {
 	if w.RemotePublicURL != nil {
 		suggestion = *w.RemotePublicURL
 	}
+	if suggestion != "" {
+		w.printf("  Detected address: %s — Startship has not checked whether it is reachable from the internet.\n", suggestion)
+	}
 	value, err := w.ask("Public webhook URL (optional)",
-		"Enter a domain or IP, or type skip to leave this unchanged. A detected IP is a suggestion, not a reachability check.",
+		"Enter a domain or IP, or type skip to leave this unchanged.",
 		suggestion, func(value string) error {
 			if strings.EqualFold(value, "skip") || value == "" {
 				return nil
@@ -472,6 +475,9 @@ func (w *Wizard) review(a Answers, plan Plan) (Answers, Plan, error) {
 	w.printf("\n")
 	for _, r := range rows {
 		w.printf("  %-*s  %s\n", width, r.Label, r.Value)
+	}
+	if plan.PublicURL != nil && strings.HasPrefix(*plan.PublicURL, "http://") {
+		w.printf("\n  %s\n", w.style("33", "Warning: "+config.PublicWebhookHTTPWarning))
 	}
 	if !w.Confirm {
 		return a, plan, nil
