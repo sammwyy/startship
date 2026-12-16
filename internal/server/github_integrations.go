@@ -406,6 +406,23 @@ func (a *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	state, code := q.Get("state"), q.Get("code")
+	s := a.totpIdentity(r, a.authenticate(r))
+	if s.totp != "" {
+		failTOTP(w, s.totp)
+		return
+	}
+	var requiresSession bool
+	var owner string
+	if err := a.store.DB.QueryRow(`SELECT u.id,u.totp_secret_id IS NOT NULL OR `+totpRequiredSQL+`
+		FROM github_connect_attempts g JOIN users u ON u.id=g.actor_id WHERE g.state_digest=?`, githubStateDigest(state)).
+		Scan(&owner, &requiresSession); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		fail(w, 500, "could not check GitHub connection access")
+		return
+	}
+	if requiresSession && (s.sessionID == "" || s.userID != owner) {
+		page(403, "Sign in to Startship", "Sign in with your authenticator before continuing this connection.", "/")
+		return
+	}
 	installation, _ := strconv.ParseInt(q.Get("installation_id"), 10, 64)
 	if _, hint, ok := strings.Cut(state, "."); ok {
 		installation, _ = strconv.ParseInt(hint, 10, 64)
@@ -429,7 +446,7 @@ func (a *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		a.publishIntegrations(workspace)
 		page(400, "GitHub was not connected", msg, link)
 	}
-	if s := a.authenticate(r); s.userID != "" && s.userID != actor {
+	if s.userID != "" && s.userID != actor {
 		finish("This connection was started by another user. Sign in as that user or start a new connection.")
 		return
 	}

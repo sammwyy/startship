@@ -24,6 +24,7 @@ describe("SystemPoliciesView", () => {
     vi.mocked(request).mockClear();
     session.user.platform_admin = true;
     policies = {
+      security: { require_totp: false },
       git_source: { allow_local: false, allow_private_network: false },
       domains: {
         require_dns_verification: false,
@@ -36,8 +37,10 @@ describe("SystemPoliciesView", () => {
         const changes = body as {
           git_source?: Partial<PlatformPolicies["git_source"]>;
           domains?: Partial<PlatformPolicies["domains"]>;
+          security?: Partial<PlatformPolicies["security"]>;
         };
         policies = {
+          security: { ...policies.security, ...changes.security },
           git_source: { ...policies.git_source, ...changes.git_source },
           domains: { ...policies.domains, ...changes.domains },
         };
@@ -116,6 +119,7 @@ describe("SystemPoliciesView", () => {
     await user.click(allowPrivate);
 
     policies = {
+      ...policies,
       git_source: { ...policies.git_source, allow_private_network: true },
       domains: { ...policies.domains, require_dns_verification: true },
     };
@@ -153,5 +157,27 @@ describe("SystemPoliciesView", () => {
     expect(allowPrivate).toBeChecked();
     expect(requireDNS).toBeChecked();
     expect(restrictDomains).not.toBeChecked();
+  });
+
+  it("saves the two-factor requirement without changing other policies", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SystemPoliciesView />
+      </QueryClientProvider>,
+    );
+    const control = await screen.findByLabelText(
+      "Require two-factor authentication",
+    );
+    expect(control).not.toBeChecked();
+    const user = userEvent.setup();
+    await user.click(control);
+    await user.click(screen.getByRole("button", { name: "Save policies" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "system/policies",
+        { security: { require_totp: true } },
+        "PUT",
+      ),
+    );
   });
 });

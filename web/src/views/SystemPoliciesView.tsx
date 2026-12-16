@@ -44,13 +44,16 @@ export function SystemPoliciesView() {
   if (admin && saved) {
     const gitSource = changedFields(draft.git_source, saved.git_source);
     const domains = changedFields(draft.domains, saved.domains);
+    const security = changedFields(draft.security, saved.security);
     if (gitSource) changes.git_source = gitSource;
     if (domains) changes.domains = domains;
+    if (security) changes.security = security;
   }
   const changed = Object.keys(changes).length > 0;
   const current = saved && {
     git_source: { ...saved.git_source, ...changes.git_source },
     domains: { ...saved.domains, ...changes.domains },
+    security: { ...saved.security, ...changes.security },
   };
 
   const updateDraft = <
@@ -87,6 +90,33 @@ export function SystemPoliciesView() {
             }
           }}
         >
+          <section
+            className="panel panel-pad"
+            aria-labelledby="two-factor-policy"
+          >
+            <div className="section-head">
+              <div>
+                <h2 id="two-factor-policy">Sign-in security</h2>
+                <p className="small muted">
+                  Require an authenticator for every user. Unverified sessions
+                  must complete setup or verify a code before they can continue.
+                  Personal access tokens will stop working while this is
+                  enabled.
+                </p>
+              </div>
+            </div>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={current.security.require_totp ?? false}
+                disabled={!admin || save.isPending}
+                onChange={(event) =>
+                  updateDraft("security", "require_totp", event.target.checked)
+                }
+              />
+              <span>Require two-factor authentication</span>
+            </label>
+          </section>
           <section
             className="panel panel-pad"
             aria-labelledby="git-source-policy-title"

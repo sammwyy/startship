@@ -21,6 +21,7 @@ function SessionGate() {
   if (session.error) return <ErrorMessage error={session.error} />;
   if (
     !session.user ||
+    session.totp ||
     session.user.must_change_password ||
     session.setupRequired
   )

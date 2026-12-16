@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -7,6 +7,7 @@ import {
   request,
   setCredentialRotation,
 } from "../services/api";
+import type { TOTPChallenge } from "../services/api";
 import type { Scoped, User } from "../services/types";
 
 export interface AccountChanges {
@@ -23,6 +24,8 @@ interface Session {
   setupRequired: boolean;
   error: Error | null;
   temporaryPassword: string;
+  totp: TOTPChallenge | null;
+  completeTOTP: () => Promise<void>;
   login: (username: string, password: string, setup?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   updateAccount: (changes: AccountChanges) => Promise<void>;
@@ -44,6 +47,8 @@ async function cacheSession(client: QueryClient, account: User | null) {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [totp, setTOTP] = useState<TOTPChallenge | null>(null);
+  const recentPassword = useRef("");
   const setup = useQuery({
     queryKey: ["setup"],
     queryFn: () => request<{ required: boolean }>("setup"),
@@ -60,24 +65,52 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const expire = () => {
       void cacheSession(client, null);
       setTemporaryPassword("");
+      setTOTP(null);
+      recentPassword.current = "";
     };
+    const challenge = (event: Event) =>
+      setTOTP((event as CustomEvent<TOTPChallenge>).detail);
     window.addEventListener("session-expired", expire);
-    return () => window.removeEventListener("session-expired", expire);
+    window.addEventListener("session-totp", challenge);
+    return () => {
+      window.removeEventListener("session-expired", expire);
+      window.removeEventListener("session-totp", challenge);
+    };
   }, [client]);
   const user = me.data ?? null;
   async function login(username: string, password: string, firstRun = false) {
     if (firstRun) await request("setup", { username, password });
-    await request("login", { username, password });
+    const result = await request<{ totp?: TOTPChallenge }>("login", {
+      username,
+      password,
+    });
     beginSessionChange();
+    if (result.totp) {
+      recentPassword.current = password;
+      setTOTP(result.totp);
+      return;
+    }
     const account = await request<User>("me");
     setTemporaryPassword(account.must_change_password ? password : "");
     await cacheSession(client, account);
+  }
+  async function completeTOTP() {
+    beginSessionChange();
+    const account = await request<User>("me");
+    setTemporaryPassword(
+      account.must_change_password ? recentPassword.current : "",
+    );
+    recentPassword.current = "";
+    await cacheSession(client, account);
+    setTOTP(null);
   }
   async function logout() {
     beginSessionChange();
     await request("logout", {});
     await cacheSession(client, null);
     setTemporaryPassword("");
+    recentPassword.current = "";
+    setTOTP(null);
   }
   async function updateAccount(changes: AccountChanges) {
     const rotatesCredentials =
@@ -112,6 +145,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         temporaryPassword,
+        totp,
+        completeTOTP,
         login,
         logout,
         updateAccount,

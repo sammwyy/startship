@@ -1,3 +1,12 @@
+export type TOTPChallenge = "verify" | "enroll";
+
+function announceTOTP(data: { totp?: unknown } | undefined) {
+  if (data?.totp === "verify" || data?.totp === "enroll")
+    window.dispatchEvent(
+      new CustomEvent("session-totp", { detail: data.totp }),
+    );
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -27,14 +36,19 @@ export function setCredentialRotation(value: boolean) {
 
 export function refreshAccess(): Promise<boolean> {
   if (renewal) return renewal.promise;
+  const revision = sessionRevision;
   const controller = new AbortController();
   const promise = fetch("/api/refresh", {
     method: "POST",
     credentials: "same-origin",
     signal: controller.signal,
   })
-    .then((response) => {
+    .then(async (response) => {
       if (response.status === 401) return false;
+      if (response.status === 403 && revision === sessionRevision) {
+        const data = await response.json().catch(() => undefined);
+        if (revision === sessionRevision) announceTOTP(data);
+      }
       if (!response.ok)
         throw new ApiError("Could not renew access", response.status);
       return true;
@@ -92,6 +106,8 @@ async function requestResponse(
   }
   if (!response.ok) {
     const data = await response.json().catch(() => undefined);
+    if (response.status === 403 && revision === sessionRevision)
+      announceTOTP(data);
     if (
       response.status === 401 &&
       revision === sessionRevision &&

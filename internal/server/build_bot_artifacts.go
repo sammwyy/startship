@@ -151,6 +151,10 @@ func (a *Server) serveBuildBotArtifacts(w http.ResponseWriter, r *http.Request) 
 	}
 	if !project.BuildBot.Public {
 		s := a.authenticate(r)
+		if s.totp != "" {
+			failTOTP(w, s.totp)
+			return
+		}
 		if s.userID == "" {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="startship"`)
 			fail(w, 401, "authentication required")

@@ -790,6 +790,10 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				}
 			}()
 		case req := <-input:
+			if a.user(r) != uid {
+				conn.Close(websocket.StatusCode(a.liveSessionClose(identity)), "reauthentication required")
+				return
+			}
 			req.identity = identity
 			a.touchSession(identity)
 			if old := subs[req.ID]; old != nil {
@@ -851,6 +855,10 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				isReleaseLog := s.Topic == "release_log" && s.ReleaseID == event.id
 				isCronLog := s.Topic == "cron_run_log" && "cron_run:"+s.RunID == event.id
 				if isReleaseLog || isCronLog || (s.Topic == "container_log" && s == event.subscription && s.active == event.active) {
+					if a.user(r) != uid {
+						conn.Close(websocket.StatusCode(a.liveSessionClose(identity)), "reauthentication required")
+						return
+					}
 					if _, _, why := a.liveAccess(uid, s); why != "" {
 						drop(s, why)
 						continue
@@ -877,7 +885,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 			pending := c.pending
 			c.pending = map[string]liveEvent{}
 			a.live.mu.Unlock()
-			if _, changed := pending["account_sessions:"+uid]; changed && a.user(r) != uid {
+			if len(pending) != 0 && a.user(r) != uid {
 				conn.Close(websocket.StatusCode(a.liveSessionClose(identity)), "reauthentication required")
 				return
 			}
@@ -985,8 +993,8 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				if !relevant && !periodic {
 					continue
 				}
-				if s.identity.token != nil && a.user(r) != uid {
-					conn.Close(websocket.StatusCode(4401), "reauthentication required")
+				if periodic && a.user(r) != uid {
+					conn.Close(websocket.StatusCode(a.liveSessionClose(identity)), "reauthentication required")
 					return
 				}
 				if (s.Topic == "traffic" || s.Topic == "system_update") && !periodic {

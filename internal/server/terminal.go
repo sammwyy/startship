@@ -177,18 +177,29 @@ func (a *Server) terminalAPI(w http.ResponseWriter, r *http.Request, p []string,
 	return true
 }
 
+func (a *Server) terminalSessionAllowed(r *http.Request, s sessionIdentity) bool {
+	if s.local {
+		return true
+	}
+	if s.sessionID == "" {
+		return a.user(r) == s.userID
+	}
+	var valid bool
+	a.store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.user_id=?
+		AND s.expires>? AND s.refresh_digest IS NOT NULL AND (`+totpSessionState+`)='')`,
+		s.sessionID, s.userID, time.Now().Unix()).Scan(&valid)
+	return valid
+}
+
 func (a *Server) terminalAuthorized(r *http.Request, p []string, s sessionIdentity, target terminalTarget) bool {
 	identity := s
 	if s.sessionID != "" {
-		var valid bool
-		a.store.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND user_id=? AND expires>? AND refresh_digest IS NOT NULL)",
-			s.sessionID, s.userID, time.Now().Unix()).Scan(&valid)
-		if !valid {
+		if !a.terminalSessionAllowed(r, s) {
 			return false
 		}
 	} else {
 		identity = a.authenticate(r)
-		if identity.userID != s.userID || identity.token != nil && tokenDenied(r, p, identity.token) != "" {
+		if identity.userID != s.userID || identity.totp != "" || identity.token != nil && tokenDenied(r, p, identity.token) != "" {
 			return false
 		}
 	}
@@ -247,13 +258,20 @@ func (a *Server) serveTerminal(r *http.Request, p []string, s sessionIdentity, t
 	a.audit(ctx, s.userID, "containers.exec", target.name, scope, scopeID, nil)
 
 	inputs := make(chan terminalInput, 16)
+	sessionAllowed := func() bool {
+		if a.terminalSessionAllowed(r, s) {
+			return true
+		}
+		cancel(errors.New("terminal access ended"))
+		return false
+	}
 	go func() {
 		defer cancel(nil)
 		readTerminalInput(ctx, conn, inputs)
 	}()
 	go func() {
 		defer cancel(nil)
-		writeTerminalInput(ctx, terminal, inputs)
+		writeTerminalInput(ctx, terminal, inputs, sessionAllowed)
 	}()
 	go func() {
 		checks := time.NewTicker(10 * time.Second)
@@ -274,6 +292,9 @@ func (a *Server) serveTerminal(r *http.Request, p []string, s sessionIdentity, t
 	for {
 		n, err := terminal.Read(buf)
 		if n > 0 {
+			if !sessionAllowed() {
+				break
+			}
 			write, done := context.WithTimeout(ctx, 5*time.Second)
 			writeErr := conn.Write(write, websocket.MessageBinary, buf[:n])
 			done()
@@ -335,12 +356,15 @@ func readTerminalInput(ctx context.Context, conn *websocket.Conn, inputs chan<- 
 	}
 }
 
-func writeTerminalInput(ctx context.Context, terminal *os.File, inputs <-chan terminalInput) {
+func writeTerminalInput(ctx context.Context, terminal *os.File, inputs <-chan terminalInput, allowed func() bool) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case input := <-inputs:
+			if !allowed() {
+				return
+			}
 			if input.size != nil {
 				if pty.Setsize(terminal, input.size) != nil {
 					return

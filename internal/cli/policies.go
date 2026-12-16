@@ -16,7 +16,7 @@ func parseBoolFlag(name, raw string) (bool, error) {
 
 func (c *cli) runSystemPolicies(args []string) error {
 	const path = "system/policies"
-	const usage = "usage: system policies [show | set [--allow-local-git BOOL] [--allow-private-git BOOL] [--require-dns-verification BOOL] [--restrict-project-domains BOOL] [--admin-domain-bypass BOOL]]"
+	const usage = "usage: system policies [show | set [--require-totp BOOL] [--allow-local-git BOOL] [--allow-private-git BOOL] [--require-dns-verification BOOL] [--restrict-project-domains BOOL] [--admin-domain-bypass BOOL]]"
 	op := "show"
 	if len(args) > 0 {
 		op, args = args[0], args[1:]
@@ -32,7 +32,7 @@ func (c *cli) runSystemPolicies(args []string) error {
 		}
 		return c.print(v)
 	case "set":
-		opts, err := parseAccessArgs(args, "allow-local-git allow-private-git require-dns-verification restrict-project-domains admin-domain-bypass")
+		opts, err := parseAccessArgs(args, "allow-local-git allow-private-git require-dns-verification restrict-project-domains admin-domain-bypass require-totp")
 		if err != nil {
 			return err
 		}
@@ -77,6 +77,13 @@ func (c *cli) runSystemPolicies(args []string) error {
 			domains["admin_bypass"] = v
 		}
 		payload := map[string]any{}
+		if opts.has("require-totp") {
+			v, err := parseBoolFlag("require-totp", opts.value("require-totp"))
+			if err != nil {
+				return err
+			}
+			payload["security"] = map[string]bool{"require_totp": v}
+		}
 		if len(gitSource) > 0 {
 			payload["git_source"] = gitSource
 		}

@@ -30,6 +30,7 @@ type sessionIdentity struct {
 	expires                   int64
 	local                     bool
 	token                     *tokenScope
+	totp                      totpState
 }
 
 type sessionKey struct{}
@@ -59,8 +60,10 @@ func (a *Server) authenticate(r *http.Request) (s sessionIdentity) {
 	}
 	s.digest = digestToken(c.Value)
 	now := time.Now().Unix()
-	a.store.DB.QueryRow(`SELECT s.user_id,s.id,t.expires FROM session_access t JOIN sessions s ON s.id=t.session_id
-		WHERE t.digest=? AND t.expires>? AND s.expires>? AND s.refresh_digest IS NOT NULL`, s.digest, now, now).Scan(&s.userID, &s.sessionID, &s.expires)
+	if err := a.store.DB.QueryRow(`SELECT s.user_id,s.id,t.expires,`+totpSessionState+` FROM session_access t JOIN sessions s ON s.id=t.session_id JOIN users u ON u.id=s.user_id
+		WHERE t.digest=? AND t.expires>? AND s.expires>? AND s.refresh_digest IS NOT NULL`, s.digest, now, now).Scan(&s.userID, &s.sessionID, &s.expires, &s.totp); err != nil {
+		return sessionIdentity{digest: s.digest}
+	}
 	return s
 }
 
@@ -150,14 +153,17 @@ func (a *Server) login(w http.ResponseWriter, r *http.Request) {
 	expires := now + int64(sessionTTL/time.Second)
 	sid, refresh := randomID(), randomID()
 	ip := peerIP(r)
-	res, err := tx.Exec(`INSERT INTO sessions(id,user_id,expires,refresh_digest,logged_at,last_activity_at,ip,user_agent)
-		SELECT ?,id,?,?,?,?,?,? FROM users WHERE id=? AND password=?`, sid, expires, digestToken(refresh), now, now, ip, trimMetadata(r.UserAgent(), 512), uid, hash)
-	if err != nil {
-		fail(w, 500, "session failed")
+	var state totpState
+	err = tx.QueryRow(`INSERT INTO sessions(id,user_id,expires,refresh_digest,logged_at,last_activity_at,ip,user_agent)
+		SELECT ?,id,?,?,?,?,?,? FROM users WHERE id=? AND password=?
+		RETURNING (SELECT CASE WHEN totp_secret_id IS NOT NULL THEN 'verify' WHEN `+totpRequiredSQL+` THEN 'enroll' ELSE '' END FROM users WHERE id=sessions.user_id)`,
+		sid, expires, digestToken(refresh), now, now, ip, trimMetadata(r.UserAgent(), 512), uid, hash).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusUnauthorized, invalidLogin)
 		return
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		fail(w, http.StatusUnauthorized, invalidLogin)
+	if err != nil {
+		fail(w, 500, "session failed")
 		return
 	}
 	token, tokenExpiry, err := issueAccess(tx, sid, now, expires)
@@ -169,11 +175,11 @@ func (a *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := context.WithValue(r.Context(), sessionKey{}, sessionIdentity{userID: uid, sessionID: sid})
-	a.audit(ctx, uid, "session.login", "Signed in", scopeAccount, uid, nil)
+	a.audit(ctx, uid, "session.login", "Signed in", scopeAccount, uid, map[string]string{"totp": string(state)})
 	a.publishAccount(uid)
 	a.setAuthCookie(w, r, accessCookie, token, tokenExpiry)
 	a.setAuthCookie(w, r, refreshCookie, refresh, expires)
-	reply(w, 200, map[string]string{"id": uid})
+	reply(w, 200, map[string]string{"id": uid, "totp": string(state)})
 }
 
 func (a *Server) refreshSession(w http.ResponseWriter, r *http.Request) {
@@ -191,13 +197,19 @@ func (a *Server) refreshSession(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()
 	var sid string
 	var expires int64
-	err = tx.QueryRow("SELECT id,expires FROM sessions WHERE refresh_digest=? AND expires>?", digestToken(c.Value), now).Scan(&sid, &expires)
+	var state totpState
+	err = tx.QueryRow(`SELECT s.id,s.expires,`+totpSessionState+` FROM sessions s JOIN users u ON u.id=s.user_id
+		WHERE s.refresh_digest=? AND s.expires>? FOR UPDATE OF s`, digestToken(c.Value), now).Scan(&sid, &expires, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 401, "sign in again")
 		return
 	}
 	if err != nil {
 		fail(w, 500, "session unavailable")
+		return
+	}
+	if state != "" {
+		failTOTP(w, state)
 		return
 	}
 	token, tokenExpiry, err := issueAccess(tx, sid, now, expires)

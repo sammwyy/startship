@@ -1,8 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { useSession } from "../providers/SessionProvider";
 import { AsyncForm, Field } from "../components/ui";
-import { Icon } from "../components/Icon";
 import { InstanceScreen } from "../components/InstanceScreen";
+import { TOTPForm } from "../components/TOTPForm";
 import { text } from "../lib/project";
 
 export function AuthView() {
@@ -10,6 +10,29 @@ export function AuthView() {
     navigate = useNavigate();
   const force = session.user?.must_change_password,
     setup = session.setupRequired;
+  if (session.totp)
+    return (
+      <InstanceScreen>
+        <div className="instance-body">
+          <h1>
+            {session.totp === "verify"
+              ? "Enter your code"
+              : "Set up two-factor authentication"}
+          </h1>
+          <p>
+            {session.totp === "verify"
+              ? "Use the six-digit code from your authenticator app."
+              : "Add this instance to your authenticator app to continue."}
+          </p>
+          <TOTPForm
+            key={session.totp}
+            mode={session.totp}
+            onComplete={session.completeTOTP}
+            onCancel={() => void session.logout()}
+          />
+        </div>
+      </InstanceScreen>
+    );
   return (
     <InstanceScreen>
       <div className="instance-body">
@@ -54,7 +77,7 @@ export function AuthView() {
                 : "Please sign in again with the temporary password to complete setup."
               : setup
                 ? "Create the administrator account for this server."
-                : "Use your account on this instance."}
+                : "Enter your account details to continue."}
           </p>
           {force ? (
             session.temporaryPassword && (
@@ -105,14 +128,7 @@ export function AuthView() {
               : setup
                 ? "Create account"
                 : "Sign in"}
-            <Icon name="next" />
           </button>
-          {!force && !setup && (
-            <p className="instance-help">
-              First sign-in? Check <code>docker compose logs startship</code>{" "}
-              for the initial admin credentials.
-            </p>
-          )}
         </AsyncForm>
       </div>
     </InstanceScreen>

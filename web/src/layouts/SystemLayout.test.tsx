@@ -61,6 +61,7 @@ function renderSystem(
     update_available: false,
   });
   client.setQueryData(queries.policies().queryKey, {
+    security: { require_totp: false },
     git_source: { allow_local: false, allow_private_network: false },
     domains: {
       require_dns_verification: true,
@@ -101,6 +102,8 @@ function renderSystem(
 }
 
 const useSessionDefaults: ReturnType<typeof useSession> = {
+  totp: null,
+  completeTOTP: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
   updateAccount: vi.fn(),
@@ -173,7 +176,7 @@ it("lets a member without platform roles open and read Policies without editing"
   expect(main.getByRole("heading", { name: "Policies" })).toBeVisible();
   expect(main.getByRole("checkbox", { name: /Require DNS TXT/ })).toBeChecked();
   const controls = main.getAllByRole("checkbox");
-  expect(controls).toHaveLength(5);
+  expect(controls).toHaveLength(6);
   controls.forEach((control) => expect(control).toBeDisabled());
   expect(
     main.queryByRole("button", { name: "Save policies" }),

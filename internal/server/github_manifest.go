@@ -98,12 +98,10 @@ func (a *Server) githubManifestCallback(w http.ResponseWriter, r *http.Request) 
 		fail(w, 400, "invalid GitHub App creation callback")
 		return
 	}
-	s := a.authenticate(r)
-	if s.sessionID == "" {
-		if cookie, err := r.Cookie(refreshCookie); err == nil && cookie.Value != "" {
-			a.store.DB.QueryRow("SELECT user_id,id FROM sessions WHERE refresh_digest=? AND expires>?",
-				digestToken(cookie.Value), time.Now().Unix()).Scan(&s.userID, &s.sessionID)
-		}
+	s := a.totpIdentity(r, a.authenticate(r))
+	if s.totp != "" {
+		failTOTP(w, s.totp)
+		return
 	}
 	x := a.access(s.userID)
 	if s.sessionID == "" || !x.admin {

@@ -42,6 +42,7 @@ type Server struct {
 	gitops               gitOpsRuntime
 	oom                  oomGuard
 	loginLimits          loginLimiter
+	totpLimits           loginLimiter
 	buildBotMu           sync.Mutex
 	buildBotSlots        chan struct{}
 	buildBotQueue        int
@@ -326,7 +327,13 @@ func (a *Server) resetPassword(uid, pass string) error {
 	a.publishAccount(uid)
 	return nil
 }
-func (a *Server) user(r *http.Request) string { return a.authenticate(r).userID }
+func (a *Server) user(r *http.Request) string {
+	s := a.authenticate(r)
+	if s.totp != "" {
+		return ""
+	}
+	return s.userID
+}
 
 func (a *Server) api() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -434,7 +441,19 @@ func (a *Server) api() http.Handler {
 				return
 			}
 		}
+		if (len(p) == 2 || len(p) == 3) && p[1] == "totp" {
+			action := ""
+			if len(p) == 3 {
+				action = p[2]
+			}
+			a.totpAPI(w, r, action)
+			return
+		}
 		s := a.authenticate(r)
+		if s.totp != "" {
+			failTOTP(w, s.totp)
+			return
+		}
 		uid := s.userID
 		if p[1] == "mcp" && len(p) == 2 && s.token == nil {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="startship"`)

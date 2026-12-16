@@ -639,6 +639,7 @@ export interface DomainPlatformPolicy {
 export interface PlatformPolicies {
   git_source: GitSourcePolicy;
   domains: DomainPlatformPolicy;
+  security: { require_totp: boolean };
 }
 export interface RouterSettings {
   enabled: boolean;
