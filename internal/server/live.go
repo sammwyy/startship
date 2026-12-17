@@ -110,7 +110,7 @@ func (s *liveSub) relevant(r Record) bool {
 		return r.Kind == buildBotProjectKind && r.ID == s.ProjectID || r.Kind == buildBotRunKind && r.ProjectID == s.ProjectID
 	case "build_bot_log":
 		return r.Kind == buildBotRunKind && r.ID == s.RunID || r.Kind == buildBotProjectKind && r.ID == s.ProjectID
-	case "uptime", "cron", "cron_run_log":
+	case "uptime", "cron", "cron_run_log", "project_source":
 		return r.ID == s.ProjectID
 	case "status_page", "notifications":
 		return r.ID == s.WorkspaceID
@@ -187,7 +187,7 @@ func (a *Server) liveAccess(uid string, s *liveSub) (*access, Record, string) {
 		}
 		_, r, why := a.liveEnvironmentScope(x, s, p, permission)
 		return x, r, why
-	case "project", "environments", "routing_rules", "canary", "oom", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
+	case "project", "project_source", "environments", "routing_rules", "canary", "oom", "deployment_hooks", "hook_log", "traffic", "project_activity", "uptime", "cron", "cron_run_log":
 		id, kind = s.ProjectID, "projects"
 		if s.Topic == "routing_rules" {
 			perm = "project.view"
@@ -561,6 +561,8 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 		return map[string]any{"restores": list}, nil, r, ""
 	case "certificates":
 		return map[string]any{"certificates": a.certificates(s.WorkspaceID)}, nil, r, ""
+	case "project_source":
+		return a.projectSourceView(x, r), nil, r, ""
 	case "uptime":
 		data, err := a.summarizeUptime(r, time.Now(), 30, true)
 		if err != nil {
@@ -953,6 +955,8 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = "oom:" + s.ProjectID
 				case "deployment_hooks", "hook_log":
 					key = "deployment_hooks:" + s.EnvironmentID
+				case "project_source":
+					key = "project_source:" + s.ProjectID
 				case "uptime":
 					key = "uptime:" + s.ProjectID
 				case "cron":

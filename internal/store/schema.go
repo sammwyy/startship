@@ -175,6 +175,22 @@ CREATE TABLE IF NOT EXISTS github_deliveries (
   attempts BIGINT NOT NULL DEFAULT 0, retry_at BIGINT, lease_until BIGINT, error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS github_delivery_pending ON github_deliveries(state,retry_at);
+CREATE INDEX IF NOT EXISTS github_delivery_repo_event ON github_deliveries(installation_id,repository_id,event,received_at DESC);
+CREATE TABLE IF NOT EXISTS project_github_pushes (
+  project_id TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE DEFERRABLE,
+  received_at BIGINT NOT NULL,
+  source TEXT NOT NULL CHECK(source IN ('github_app','webhook')),
+  delivery_id TEXT NOT NULL DEFAULT '',
+  ref TEXT NOT NULL DEFAULT '',
+  branch TEXT NOT NULL DEFAULT '',
+  commit_sha TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL CHECK(outcome IN ('queued','skipped','deleted','failed')),
+  reason_code TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  deployment_id TEXT NOT NULL DEFAULT '',
+  deployments_count BIGINT NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS session_access(digest TEXT PRIMARY KEY, session_id TEXT NOT NULL, expires BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS session_access_session ON session_access(session_id);
 CREATE INDEX IF NOT EXISTS session_access_expiry ON session_access(expires);

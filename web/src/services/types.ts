@@ -325,6 +325,44 @@ export interface Project extends Workspace {
   env?: Record<string, string>;
   active_deployment?: string;
 }
+export interface ProjectGitHubPush {
+  received_at: number;
+  source: "github_app" | "webhook";
+  delivery_id?: string;
+  ref?: string;
+  branch?: string;
+  commit_sha?: string;
+  outcome: "queued" | "skipped" | "deleted" | "failed";
+  reason_code: string;
+  summary: string;
+  detail?: string;
+  deployment_id?: string;
+  deployments_count?: number;
+}
+export interface ProjectGitHubPendingDelivery {
+  delivery_id: string;
+  received_at: number;
+  state: "queued" | "processing" | "failed";
+  attempts: number;
+}
+export interface ProjectGitHubPushStatus {
+  evidence: "recorded" | "pending_delivery" | "failed_delivery" | "none";
+  delivery_channel: "github_app" | "webhook" | "archive" | "unconfigured";
+  missing_reason?: string;
+  missing_detail?: string;
+  latest?: ProjectGitHubPush;
+  pending_delivery?: ProjectGitHubPendingDelivery;
+}
+export interface ProjectSourceInfo {
+  kind: "github" | "git" | "archive" | "";
+  branch?: string;
+  can_manage: boolean;
+  github?: Project["github"];
+  git_url?: string;
+  archive?: string;
+  unavailable?: string;
+  push_status: ProjectGitHubPushStatus;
+}
 export interface GitHubIntegration {
   id: string;
   workspace_id: string;

@@ -8,6 +8,7 @@ import type {
   Container,
   DomainRoute,
   Project,
+  ProjectSourceInfo,
   Preview,
   Release,
   SystemVersion,
@@ -43,6 +44,7 @@ export type LiveSubscription =
   | { topic: "firewall"; workspace_id: string }
   | { topic: "integrations"; workspace_id: string }
   | { topic: "project"; project_id: string }
+  | { topic: "project_source"; project_id: string }
   | { topic: "environments"; project_id: string }
   | { topic: "routing_rules"; project_id: string; environment_id: string }
   | { topic: "canary"; project_id: string; environment_id: string }
@@ -370,6 +372,10 @@ export function applyLiveMessage(
     ];
     void client.cancelQueries({ queryKey, exact: true });
     client.setQueryData(queryKey, event.data);
+  } else if (spec.topic === "project_source" && event.type === "snapshot") {
+    const key = queries.projectSource(spec.project_id).queryKey;
+    void client.cancelQueries({ queryKey: key, exact: true });
+    client.setQueryData(key, event.data as ProjectSourceInfo);
   } else if (spec.topic === "environments") {
     if (event.type === "snapshot") {
       const key = queries.environments(spec.project_id).queryKey;

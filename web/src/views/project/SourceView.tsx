@@ -1,8 +1,13 @@
 import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { useProject } from "../../layouts/ProjectLayout";
+import { useLiveSubscription } from "../../providers/LiveProvider";
 import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
 import { request } from "../../services/api";
+import { queries } from "../../services/queries";
+import type { ProjectGitHubPushStatus } from "../../services/types";
 import { sourceRequest } from "../../lib/project";
 import { SourceFields } from "../../components/SourceFields";
 import { ProjectHeading } from "../../components/ProjectHeading";
@@ -128,9 +133,142 @@ function ExternalConfigPreview({ projectId }: { projectId: string }) {
   );
 }
 
+const settingsReasonCodes = new Set([
+  "auto_deploy_disabled",
+  "path_filter",
+  "branch_filter",
+  "skip_marker",
+]);
+
+function formatPushTime(unixSeconds: number) {
+  return new Date(unixSeconds * 1000).toLocaleString();
+}
+
+function pushBadge(status: ProjectGitHubPushStatus): {
+  label: string;
+  tone: "ok" | "warn" | "bad" | "neutral";
+} {
+  if (status.evidence === "pending_delivery") {
+    return { label: "Pending", tone: "neutral" };
+  }
+  if (status.evidence === "failed_delivery") {
+    return { label: "Failed", tone: "bad" };
+  }
+  if (status.evidence === "recorded" && status.latest) {
+    switch (status.latest.outcome) {
+      case "queued":
+        return { label: "Queued", tone: "ok" };
+      case "skipped":
+        return { label: "Skipped", tone: "warn" };
+      case "failed":
+        return { label: "Failed", tone: "bad" };
+      default:
+        return { label: "Deleted", tone: "neutral" };
+    }
+  }
+  if (status.missing_reason === "source_unavailable") {
+    return { label: "Unavailable", tone: "warn" };
+  }
+  return { label: "No evidence", tone: "neutral" };
+}
+
+function LatestGitHubPush({ projectId }: { projectId: string }) {
+  useLiveSubscription({ topic: "project_source", project_id: projectId });
+  const sourceInfo = useQuery(queries.projectSource(projectId));
+  const status = sourceInfo.data?.push_status;
+
+  if (sourceInfo.isPending && !status) {
+    return (
+      <div className="source-push-status" aria-live="polite">
+        <p className="small muted">Checking latest GitHub push…</p>
+      </div>
+    );
+  }
+  if (sourceInfo.isError && !status) {
+    return (
+      <div className="source-push-status" aria-live="polite">
+        <ErrorMessage error={sourceInfo.error} />
+      </div>
+    );
+  }
+  if (!status) return null;
+
+  const badge = pushBadge(status);
+  const latest = status.latest;
+  const pending = status.pending_delivery;
+
+  let headline = "No signed push recorded yet";
+  let detail = status.missing_detail;
+
+  if (status.evidence === "pending_delivery") {
+    headline = "Push arrived; queued for processing";
+    detail =
+      "A signed GitHub App push arrived and is waiting for Startship to evaluate deployment rules.";
+  } else if (status.evidence === "failed_delivery") {
+    headline = "Push delivery failed";
+    detail = pending?.attempts
+      ? `A signed GitHub App push arrived, but Startship could not process it after ${pending.attempts} ${pending.attempts === 1 ? "attempt" : "attempts"}.`
+      : "A signed GitHub App push arrived, but Startship could not process it.";
+  } else if (status.evidence === "recorded" && latest) {
+    headline = latest.summary;
+    detail = latest.detail;
+  } else if (status.missing_reason === "source_unavailable") {
+    headline = "GitHub source unavailable";
+  } else if (status.missing_reason === "source_unconfigured") {
+    headline = "No repository connected";
+  }
+
+  return (
+    <div className="source-push-status" aria-live="polite">
+      <div className="source-push-header">
+        <span className="source-push-kicker">Latest GitHub push</span>
+        <span className={`source-push-badge source-push-badge-${badge.tone}`}>
+          {badge.label}
+        </span>
+      </div>
+      <p className="source-push-summary">{headline}</p>
+      {detail && <p className="small muted source-push-detail">{detail}</p>}
+      {status.evidence === "recorded" && latest && (
+        <div className="source-push-meta small muted">
+          {(latest.branch || latest.ref) && (
+            <code>{latest.branch || latest.ref}</code>
+          )}
+          {latest.commit_sha && <code>{latest.commit_sha.slice(0, 7)}</code>}
+          <span>
+            {latest.source === "github_app" ? "GitHub App" : "Webhook"}
+          </span>
+          <time>{formatPushTime(latest.received_at)}</time>
+          {latest.deployment_id && (
+            <Link to={`/project/${projectId}/deployments`}>
+              View deployments
+            </Link>
+          )}
+          {!latest.deployment_id &&
+            latest.outcome === "skipped" &&
+            settingsReasonCodes.has(latest.reason_code) && (
+              <Link to={`/project/${projectId}/settings`}>
+                Deployment settings
+              </Link>
+            )}
+        </div>
+      )}
+      {(status.evidence === "pending_delivery" ||
+        status.evidence === "failed_delivery") &&
+        pending && (
+          <div className="source-push-meta small muted">
+            <span>GitHub App</span>
+            <time>{formatPushTime(pending.received_at)}</time>
+            {latest && <span>Previous: {latest.summary}</span>}
+          </div>
+        )}
+    </div>
+  );
+}
+
 export function SourceView() {
   const { project, refresh } = useProject(),
     { can } = useSession(),
+    client = useQueryClient(),
     ui = useUI(),
     [reveal, setReveal] = useState(false),
     [saved, setSaved] = useState(0);
@@ -153,6 +291,9 @@ export function SourceView() {
                 "PATCH",
               );
               await refresh();
+              void client.invalidateQueries({
+                queryKey: queries.projectSource(project.id).queryKey,
+              });
               setSaved((value) => value + 1);
               setReveal(false);
               ui.notify("Project source saved");
@@ -183,6 +324,7 @@ export function SourceView() {
                   ? "The GitHub App delivers signed events automatically. A manually configured webhook is not needed for this source."
                   : "A signed push queues a project deployment when automatic deployment is enabled and its webhook filters match."}
               </p>
+              <LatestGitHubPush projectId={project.id} />
               {!project.github && (
                 <>
                   <Field
