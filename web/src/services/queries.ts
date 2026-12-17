@@ -7,6 +7,7 @@ import type {
   DomainRoute,
   Permission,
   Project,
+  ProjectSourceInfo,
   Preview,
   Release,
   Role,
@@ -103,6 +104,8 @@ export const queries = {
   projects: (id: string) =>
     resource<Project[]>(`projects?workspace_id=${encodeURIComponent(id)}`),
   project: (id: string) => resource<Project>(`projects/${id}`),
+  projectSource: (id: string) =>
+    resource<ProjectSourceInfo>(`projects/${id}/source`),
   previews: (id: string) => resource<Preview[]>(`projects/${id}/previews`),
   containers: (id?: string) =>
     resource<Container[]>(`containers${id ? `?project_id=${id}` : ""}`),

@@ -20,7 +20,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sammwyy/startship/internal/detect"
 	"github.com/sammwyy/startship/internal/store"
 )
 
@@ -1007,19 +1006,7 @@ func (a *Server) projectSourceAPI(w http.ResponseWriter, r *http.Request, p []st
 	}
 	switch r.Method {
 	case "GET":
-		v := map[string]any{"kind": "", "branch": project.Branch, "can_manage": x.can(project, "project.source")}
-		switch {
-		case project.GitHub != nil:
-			v["kind"], v["github"] = "github", project.GitHub
-			if _, err := a.githubSourceFor(project.ID); err != nil {
-				v["unavailable"] = strings.TrimPrefix(err.Error(), errSourceUnavailable.Error()+": ")
-			}
-		case project.SourceArchiveID != "":
-			v["kind"], v["archive"] = "archive", project.SourceArchive
-		case project.GitURL != "":
-			v["kind"], v["git_url"] = "git", detect.ScrubGitURL(project.GitURL)
-		}
-		reply(w, 200, v)
+		reply(w, 200, a.projectSourceView(x, project))
 	case "PUT":
 		if !x.can(project, "project.source") {
 			forbidden(w)
@@ -1050,6 +1037,11 @@ func (a *Server) projectSourceAPI(w http.ResponseWriter, r *http.Request, p []st
 		if err := a.store.Save(next); err != nil {
 			fail(w, 409, "could not save the project source")
 			return true
+		}
+		if projectSourceIdentityChanged(project, next) {
+			a.clearProjectGitHubPush(next.ID)
+		} else {
+			a.publishProjectSource(next.ID)
 		}
 		a.audit(r.Context(), uid, "project.source.update", next.Name, scopeProject, next.ID, map[string]any{"kind": "github", "integration_id": in.IntegrationID, "repository_id": in.RepositoryID, "repository": next.GitHub.Repository})
 		reply(w, 200, x.publicRecord(next))
