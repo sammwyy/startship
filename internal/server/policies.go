@@ -37,6 +37,42 @@ type SecurityPolicy struct {
 	RequireTOTP bool `json:"require_totp"`
 }
 
+type totpImpact struct {
+	UsersNeedingEnrollment int64 `json:"users_needing_enrollment"`
+	TokensNewlyBlocked     int64 `json:"tokens_newly_blocked"`
+	TokensUsedRecently     int64 `json:"tokens_used_recently"`
+}
+
+const totpImpactRecentWindow = 7 * 24 * time.Hour
+
+func (a *Server) totpImpactAPI(w http.ResponseWriter, r *http.Request, x *access) {
+	if !x.admin {
+		fail(w, http.StatusForbidden, "only Platform Admins can preview two-factor enforcement")
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		fail(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	now := time.Now()
+	var impact totpImpact
+	err := a.store.DB.QueryRowContext(r.Context(), `
+		SELECT (SELECT COUNT(*) FROM users WHERE totp_secret_id IS NULL),
+		       COUNT(*), COUNT(*) FILTER (WHERE t.last_used_at >= ?)
+		FROM access_tokens t JOIN users u ON u.id=t.user_id
+		WHERE (t.expires=0 OR t.expires>?) AND (t.api<>0 OR t.mcp<>0)
+		  AND u.totp_secret_id IS NULL AND NOT `+totpRequiredSQL,
+		now.Add(-totpImpactRecentWindow).Unix(), now.Unix()).
+		Scan(&impact.UsersNeedingEnrollment, &impact.TokensNewlyBlocked, &impact.TokensUsedRecently)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "two-factor impact unavailable")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	reply(w, http.StatusOK, impact)
+}
+
 const platformPoliciesSettingKey = "platform_policies"
 
 func defaultPlatformPolicies() PlatformPolicies {

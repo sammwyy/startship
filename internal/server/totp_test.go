@@ -13,6 +13,68 @@ import (
 	"github.com/pquerna/otp/totp"
 )
 
+func TestTOTPImpactPreview(t *testing.T) {
+	a := testServer(t)
+	create := func(name string) string {
+		t.Helper()
+		id, err := a.createUser(name, "fixture-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	create("admin")
+	create("member")
+	enrolledID := create("enrolled")
+	h := a.api()
+	admin := accountLogin(t, h, "admin", "fixture-password")
+	member := accountLogin(t, h, "member", "fixture-password")
+	enrolled := accountLogin(t, h, "enrolled", "fixture-password")
+	_, active := mintToken(t, h, admin, `{"name":"recent","all_workspaces":true,"api":true,"mcp":false}`)
+	olderID, _ := mintToken(t, h, member, `{"name":"older","all_workspaces":true,"api":false,"mcp":true}`)
+	mintToken(t, h, member, `{"name":"unused","all_workspaces":true,"expires_in_days":1}`)
+	expiredID, expired := mintToken(t, h, member, `{"name":"expired","all_workspaces":true}`)
+	blockedID, blocked := mintToken(t, h, enrolled, `{"name":"already blocked","all_workspaces":true}`)
+	revokedID, revoked := mintToken(t, h, member, `{"name":"revoked","all_workspaces":true}`)
+
+	now := time.Now()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := a.store.DB.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bearerCall(t, h, "GET", "me", "", active, 200)
+	exec("UPDATE access_tokens SET last_used_at=? WHERE id IN (?,?,?)", now.Unix(), expiredID, blockedID, revokedID)
+	exec("UPDATE access_tokens SET last_used_at=? WHERE id=?", now.Add(-8*24*time.Hour).Unix(), olderID)
+	exec("UPDATE access_tokens SET expires=? WHERE id=?", now.Add(-time.Minute).Unix(), expiredID)
+	secretID, err := a.sealSecret(a.store.DB, nil, totpSecretPurpose, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec("UPDATE users SET totp_secret_id=? WHERE id=?", secretID, enrolledID)
+	accountRequest(t, h, "DELETE", "me/tokens/"+revokedID, "", member, 204)
+	bearerCall(t, h, "GET", "me", "", expired, 401)
+	bearerCall(t, h, "GET", "me", "", blocked, 403)
+	bearerCall(t, h, "GET", "me", "", revoked, 401)
+
+	const path = "system/totp-impact"
+	accountRequest(t, h, "GET", path, "", nil, 401)
+	accountRequest(t, h, "GET", path, "", member, 403)
+	bearerCall(t, h, "GET", path, "", active, 403)
+	accountRequest(t, h, "PUT", path, `{"security":{"require_totp":true}}`, admin, 405)
+	w := accountRequest(t, h, "GET", path, "", admin, 200)
+	var got map[string]int
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got) != 3 ||
+		got["users_needing_enrollment"] != 2 || got["tokens_newly_blocked"] != 3 || got["tokens_used_recently"] != 1 {
+		t.Fatalf("unexpected impact response: %s", w.Body)
+	}
+	if a.platformPolicies().Security.RequireTOTP {
+		t.Fatal("preview changed the two-factor policy")
+	}
+	bearerCall(t, h, "GET", "me", "", active, 200)
+}
+
 func TestTOTPEnforcementAndLogin(t *testing.T) {
 	a := testServer(t)
 	if _, err := a.createUser("admin", "fixture-password"); err != nil {
