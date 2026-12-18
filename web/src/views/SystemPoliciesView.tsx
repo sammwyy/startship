@@ -7,13 +7,55 @@ import { useSession } from "../providers/SessionProvider";
 import { request } from "../services/api";
 import { queries } from "../services/queries";
 import type { PlatformPolicies } from "../services/types";
+import "./SystemPoliciesView.css";
 
 type PolicyDraft = {
   [Section in keyof PlatformPolicies]?: Partial<PlatformPolicies[Section]>;
 };
 
 const tokenImpact =
-  "While this policy is on, all users’ personal access tokens for both the API and MCP will stop working. Automations using those tokens will stop working.";
+  "While this policy is on, personal access tokens are blocked for both the API and MCP.";
+
+type TOTPImpact = {
+  users_needing_enrollment: number;
+  tokens_newly_blocked: number;
+  tokens_used_recently: number;
+};
+
+function TOTPImpactPreview() {
+  const { data, isError } = useQuery({
+    queryKey: ["totp-impact"],
+    queryFn: ({ signal }) =>
+      request<TOTPImpact>("system/totp-impact", undefined, "GET", signal),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+
+  return (
+    <div className="service-config-body" aria-live="polite">
+      {data ? (
+        <>
+          <dl className="totp-impact-counts">
+            <dt>Users who need to enroll</dt>
+            <dd>{data.users_needing_enrollment.toLocaleString()}</dd>
+            <dt>Personal tokens that would stop working</dt>
+            <dd>{data.tokens_newly_blocked.toLocaleString()}</dd>
+            <dt>Of those, used in the last 7 days</dt>
+            <dd>{data.tokens_used_recently.toLocaleString()}</dd>
+          </dl>
+          <p className="small muted">
+            Recent use does not identify which automations rely on these tokens.
+          </p>
+        </>
+      ) : (
+        <p className="small muted">
+          {isError ? "Impact preview unavailable." : "Checking impact…"}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function changedFields<T>(draft: Partial<T> | undefined, saved: T) {
   const changes: Partial<T> = {};
@@ -264,7 +306,9 @@ export function SystemPoliciesView() {
           eyebrow=""
           description={tokenImpact}
           onClose={() => setConfirmEnable(false)}
+          className="totp-impact-modal"
         >
+          <TOTPImpactPreview />
           <div className="service-modal-foot">
             <button type="button" onClick={() => setConfirmEnable(false)}>
               Cancel

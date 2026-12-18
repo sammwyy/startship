@@ -160,6 +160,21 @@ describe("SystemPoliciesView", () => {
   });
 
   it("saves the two-factor requirement without changing other policies", async () => {
+    let previewRequests = 0;
+    const defaultRequest = vi.mocked(request).getMockImplementation()!;
+    vi.mocked(request).mockImplementation(
+      async (path, body, method, signal) => {
+        if (path === "system/totp-impact") {
+          if (++previewRequests > 1) throw new Error("preview unavailable");
+          return {
+            users_needing_enrollment: 8,
+            tokens_newly_blocked: 5,
+            tokens_used_recently: 2,
+          };
+        }
+        return defaultRequest(path, body, method, signal);
+      },
+    );
     Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
       configurable: true,
       value: function (this: HTMLDialogElement) {
@@ -178,11 +193,24 @@ describe("SystemPoliciesView", () => {
     const user = userEvent.setup();
     await user.click(control);
     expect(screen.getByRole("note")).toHaveTextContent(/API and MCP/);
+    expect(previewRequests).toBe(0);
     await user.click(screen.getByRole("button", { name: "Save policies" }));
     const dialog = screen.getByRole("dialog", {
       name: "Require two-factor authentication?",
     });
-    expect(dialog).toHaveTextContent(/Automations using those tokens/);
+    expect(
+      (await within(dialog).findByText("Users who need to enroll"))
+        .nextElementSibling,
+    ).toHaveTextContent("8");
+    expect(
+      within(dialog).getByText("Personal tokens that would stop working")
+        .nextElementSibling,
+    ).toHaveTextContent("5");
+    expect(
+      within(dialog).getByText("Of those, used in the last 7 days")
+        .nextElementSibling,
+    ).toHaveTextContent("2");
+    expect(dialog).toHaveTextContent(/does not identify which automations/);
     expect(request).not.toHaveBeenCalledWith(
       "system/policies",
       expect.anything(),
@@ -196,6 +224,11 @@ describe("SystemPoliciesView", () => {
       "PUT",
     );
     await user.click(screen.getByRole("button", { name: "Save policies" }));
+    expect(
+      await within(screen.getByRole("dialog")).findByText(
+        "Impact preview unavailable.",
+      ),
+    ).toBeVisible();
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Require two-factor authentication",
