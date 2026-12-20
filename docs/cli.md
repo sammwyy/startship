@@ -33,7 +33,9 @@ Set up an authenticator in **Account settings → Security** or run `startship t
 
 Platform Admins can enforce two-factor authentication in **System settings → Policies**, or with `startship system policies set --require-totp true`. The policy defaults to off. Enabling it also gates existing sessions: users must verify or enroll before they regain access. `startship totp status`, `startship totp enroll`, and `startship totp verify` can continue a pending session; `startship totp disable` needs the password and a fresh code and is unavailable while enforcement is on.
 
-The CLI asks you to confirm the token impact before enrollment or enabling the policy. Add `--yes` to skip that confirmation; enrollment still requires your password and an authenticator code.
+Before enabling the global policy, run `startship system policies totp-impact` to see how many users still need to enroll, how many currently usable personal tokens would stop working, and how many of those have recorded use in the last seven days. This read-only command requires Platform Admin access and supports `--json`. Recent use does not identify which automations depend on the tokens. See the [HTTP API contract](api.md#preview-two-factor-enforcement).
+
+The CLI asks you to confirm before enrollment or enabling the policy. Add `--yes` to skip that confirmation; enrollment still requires your password and an authenticator code.
 
 Personal access tokens (including MCP tokens) cannot satisfy the authenticator prompt. Existing tokens are blocked while the platform requires two-factor authentication, or while their owner has an authenticator enabled. Use an HTTP login session instead. The trusted local administration socket is not an HTTP user session and can still manage system policy. Preserve the instance's data directory and master key when backing up the database so users can keep their existing authenticators.
 

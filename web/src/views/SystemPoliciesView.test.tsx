@@ -159,13 +159,58 @@ describe("SystemPoliciesView", () => {
     expect(restrictDomains).not.toBeChecked();
   });
 
+  it.each([
+    { admin: false, enabled: false },
+    { admin: true, enabled: true },
+  ])(
+    "does not request impact with admin=$admin and policy enabled=$enabled",
+    async ({ admin, enabled }) => {
+      session.user.platform_admin = admin;
+      policies.security.require_totp = enabled;
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <SystemPoliciesView />
+        </QueryClientProvider>,
+      );
+      const control = await screen.findByLabelText(
+        "Require two-factor authentication",
+      );
+      const user = userEvent.setup();
+      if (admin) {
+        await user.click(control);
+        await user.click(screen.getByRole("button", { name: "Save policies" }));
+        await waitFor(() =>
+          expect(request).toHaveBeenCalledWith(
+            "system/policies",
+            { security: { require_totp: false } },
+            "PUT",
+          ),
+        );
+      } else {
+        expect(control).toBeDisabled();
+        expect(
+          screen.queryByRole("button", { name: "Save policies" }),
+        ).toBeNull();
+      }
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(vi.mocked(request).mock.calls.map(([path]) => path)).not.toContain(
+        "system/totp-impact",
+      );
+    },
+  );
+
   it("saves the two-factor requirement without changing other policies", async () => {
     let previewRequests = 0;
+    let finishPreview!: () => void;
+    const previewPending = new Promise<void>((resolve) => {
+      finishPreview = resolve;
+    });
     const defaultRequest = vi.mocked(request).getMockImplementation()!;
     vi.mocked(request).mockImplementation(
       async (path, body, method, signal) => {
         if (path === "system/totp-impact") {
           if (++previewRequests > 1) throw new Error("preview unavailable");
+          await previewPending;
           return {
             users_needing_enrollment: 8,
             tokens_newly_blocked: 5,
@@ -198,6 +243,8 @@ describe("SystemPoliciesView", () => {
     const dialog = screen.getByRole("dialog", {
       name: "Require two-factor authentication?",
     });
+    expect(within(dialog).getByText("Checking impact…")).toBeVisible();
+    finishPreview();
     expect(
       (await within(dialog).findByText("Users who need to enroll"))
         .nextElementSibling,

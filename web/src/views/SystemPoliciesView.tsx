@@ -23,18 +23,19 @@ type TOTPImpact = {
 };
 
 function TOTPImpactPreview() {
-  const { data, isError } = useQuery({
+  const { data, isError, isFetching } = useQuery({
     queryKey: ["totp-impact"],
     queryFn: ({ signal }) =>
       request<TOTPImpact>("system/totp-impact", undefined, "GET", signal),
     gcTime: 0,
     retry: false,
+    staleTime: 0,
     refetchOnWindowFocus: false,
   });
 
   return (
     <div className="service-config-body" aria-live="polite">
-      {data ? (
+      {data && !isFetching && !isError ? (
         <>
           <dl className="totp-impact-counts">
             <dt>Users who need to enroll</dt>

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,6 +31,21 @@ func TestTOTPImpactPreview(t *testing.T) {
 	admin := accountLogin(t, h, "admin", "fixture-password")
 	member := accountLogin(t, h, "member", "fixture-password")
 	enrolled := accountLogin(t, h, "enrolled", "fixture-password")
+	const path = "system/totp-impact"
+	checkImpact := func(w *httptest.ResponseRecorder, want totpImpact) {
+		t.Helper()
+		var got map[string]int64
+		err := json.Unmarshal(w.Body.Bytes(), &got)
+		if w.Code != 200 || err != nil || !maps.Equal(got, map[string]int64{
+			"users_needing_enrollment": want.UsersNeedingEnrollment,
+			"tokens_newly_blocked":     want.TokensNewlyBlocked,
+			"tokens_used_recently":     want.TokensUsedRecently,
+		}) {
+			t.Fatalf("impact response: %d %s, want %+v", w.Code, w.Body, want)
+		}
+	}
+	checkImpact(accountRequest(t, h, "GET", path, "", admin, 200), totpImpact{UsersNeedingEnrollment: 3})
+
 	_, active := mintToken(t, h, admin, `{"name":"recent","all_workspaces":true,"api":true,"mcp":false}`)
 	olderID, _ := mintToken(t, h, member, `{"name":"older","all_workspaces":true,"api":false,"mcp":true}`)
 	mintToken(t, h, member, `{"name":"unused","all_workspaces":true,"expires_in_days":1}`)
@@ -58,21 +74,24 @@ func TestTOTPImpactPreview(t *testing.T) {
 	bearerCall(t, h, "GET", "me", "", blocked, 403)
 	bearerCall(t, h, "GET", "me", "", revoked, 401)
 
-	const path = "system/totp-impact"
 	accountRequest(t, h, "GET", path, "", nil, 401)
 	accountRequest(t, h, "GET", path, "", member, 403)
 	bearerCall(t, h, "GET", path, "", active, 403)
 	accountRequest(t, h, "PUT", path, `{"security":{"require_totp":true}}`, admin, 405)
-	w := accountRequest(t, h, "GET", path, "", admin, 200)
-	var got map[string]int
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got) != 3 ||
-		got["users_needing_enrollment"] != 2 || got["tokens_newly_blocked"] != 3 || got["tokens_used_recently"] != 1 {
-		t.Fatalf("unexpected impact response: %s", w.Body)
-	}
+	checkImpact(accountRequest(t, h, "GET", path, "", admin, 200),
+		totpImpact{UsersNeedingEnrollment: 2, TokensNewlyBlocked: 3, TokensUsedRecently: 1})
 	if a.platformPolicies().Security.RequireTOTP {
 		t.Fatal("preview changed the two-factor policy")
 	}
 	bearerCall(t, h, "GET", "me", "", active, 200)
+
+	accountRequest(t, h, "PUT", "system/policies", `{"security":{"require_totp":true}}`, admin, 200)
+	bearerCall(t, h, "GET", "me", "", active, 403)
+	r := httptest.NewRequest("GET", "/api/"+path, nil)
+	r = r.WithContext(context.WithValue(r.Context(), socketContextKey{}, true))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	checkImpact(w, totpImpact{UsersNeedingEnrollment: 2})
 }
 
 func TestTOTPEnforcementAndLogin(t *testing.T) {
@@ -157,6 +176,11 @@ func TestTOTPEnforcementAndLogin(t *testing.T) {
 	call("GET", "me", "", old[0], 401)
 	call("POST", "refresh", "", old[1], 401)
 	call("GET", "me", "", confirmed[0], 200)
+	impact := call("GET", "system/totp-impact", "", confirmed[0], 200)
+	var counts totpImpact
+	if err := json.Unmarshal(impact.Body.Bytes(), &counts); err != nil || counts != (totpImpact{}) {
+		t.Fatalf("want zero impact with policy enabled and all users enrolled: %s", impact.Body)
+	}
 	call("POST", "totp/disable", code, confirmed[0], 403)
 	call("PUT", "system/policies", `{"security":{"require_totp":false}}`, confirmed[0], 200)
 	bearerCall(t, h, "GET", "me", "", token, 403)

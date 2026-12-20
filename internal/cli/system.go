@@ -14,7 +14,7 @@ import (
 )
 
 func (c *cli) runSystem(args []string) error {
-	usage := errors.New("system telemetry | system prune [--yes] | system policies [show | set ...]")
+	usage := errors.New("system telemetry | system prune [--yes] | system policies [show | totp-impact | set ...]")
 	if len(args) == 0 {
 		return usage
 	}

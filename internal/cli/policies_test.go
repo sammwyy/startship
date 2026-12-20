@@ -3,11 +3,44 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestCLITOTPImpact(t *testing.T) {
+	want := map[string]int{"users_needing_enrollment": 8, "tokens_newly_blocked": 5, "tokens_used_recently": 2}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/system/totp-impact" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(want)
+	}))
+	defer srv.Close()
+
+	var out bytes.Buffer
+	c := &cli{config: config{Server: srv.URL, Token: "session"}, client: srv.Client(), out: &out}
+	if err := c.run([]string{"system", "policies", "totp-impact"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"users_needing_enrollment: 8", "tokens_newly_blocked: 5", "tokens_used_recently: 2"} {
+		if !strings.Contains(out.String(), line+"\n") {
+			t.Fatalf("missing %q from %q", line, out.String())
+		}
+	}
+	out.Reset()
+	if err := c.run([]string{"--json", "system", "policies", "totp-impact"}); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]int
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || !maps.Equal(got, want) {
+		t.Fatalf("unexpected impact JSON: %s (%v)", out.String(), err)
+	}
+}
 
 func TestCLIPoliciesDashboardAndDomainVerify(t *testing.T) {
 	var seenMethod, seenPath string

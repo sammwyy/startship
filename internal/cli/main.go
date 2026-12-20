@@ -541,6 +541,7 @@ const usage = `startship [--json] COMMAND
   router disable | router enable  apply and save changes without a restart (Platform Admin)
   system telemetry               stream host and Docker telemetry (Platform Admin)
   system policies [show]         show platform Git source and domain security policies (Platform Admin)
+  system policies totp-impact    preview two-factor enforcement impact (Platform Admin)
   system policies set [--allow-local-git BOOL] [--allow-private-git BOOL]
                       [--require-dns-verification BOOL] [--restrict-project-domains BOOL]
                       [--admin-domain-bypass BOOL]
