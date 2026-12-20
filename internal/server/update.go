@@ -127,6 +127,8 @@ func (a *Server) systemAPI(w http.ResponseWriter, r *http.Request, p []string, u
 		a.dashboardSettingsAPI(w, r, uid, x)
 	case "policies":
 		a.policiesAPI(w, r, uid, x)
+	case "totp-impact":
+		a.totpImpactAPI(w, r, x)
 	case "interfaces":
 		a.interfacesAPI(w, r, uid, x)
 	case "router":

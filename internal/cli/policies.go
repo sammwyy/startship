@@ -17,7 +17,7 @@ func parseBoolFlag(name, raw string) (bool, error) {
 
 func (c *cli) runSystemPolicies(args []string) error {
 	const path = "system/policies"
-	const usage = "usage: system policies [show | set [--require-totp BOOL] [--yes] [--allow-local-git BOOL] [--allow-private-git BOOL] [--require-dns-verification BOOL] [--restrict-project-domains BOOL] [--admin-domain-bypass BOOL]]"
+	const usage = "usage: system policies [show | totp-impact | set [--require-totp BOOL] [--yes] [--allow-local-git BOOL] [--allow-private-git BOOL] [--require-dns-verification BOOL] [--restrict-project-domains BOOL] [--admin-domain-bypass BOOL]]"
 	op := "show"
 	if len(args) > 0 {
 		op, args = args[0], args[1:]
@@ -32,6 +32,11 @@ func (c *cli) runSystemPolicies(args []string) error {
 			return err
 		}
 		return c.print(v)
+	case "totp-impact":
+		if len(args) != 0 {
+			return fmt.Errorf("%s", usage)
+		}
+		return c.requestPrint("GET", "system/totp-impact", nil)
 	case "set":
 		yes := false
 		if i := slices.Index(args, "--yes"); i >= 0 {
