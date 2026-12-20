@@ -101,84 +101,11 @@ func webhookMatches(patterns []string, value string) bool {
 }
 
 func webhookPushAllowed(f *store.WebhookFilters, branch string, e githubWebhookEvent) bool {
-	markers := []string{"[skip ci]", "[ci skip]"}
-	if f != nil && f.SkipMarkers != nil {
-		markers = *f.SkipMarkers
-	}
-	if e.HeadCommit != nil {
-		message := strings.ToLower(e.HeadCommit.Message)
-		for _, marker := range markers {
-			if strings.Contains(message, strings.ToLower(marker)) {
-				return false
-			}
-		}
-	}
-	if f == nil {
-		return true
-	}
-	if len(f.Branches) > 0 && !webhookMatches(f.Branches, branch) {
-		return false
-	}
-	if len(f.IncludePaths) == 0 && len(f.ExcludePaths) == 0 {
-		return true
-	}
-	commits := e.Commits
-	if e.HeadCommit != nil {
-		commits = append(append([]githubCommit(nil), commits...), *e.HeadCommit)
-	}
-	for _, commit := range commits {
-		for _, paths := range [][]string{commit.Added, commit.Modified, commit.Removed} {
-			for _, file := range paths {
-				if (len(f.IncludePaths) == 0 || webhookMatches(f.IncludePaths, file)) && !webhookMatches(f.ExcludePaths, file) {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	return evaluateWebhookPush(f, branch, e).Allowed
 }
 
 func (a *Server) declarativePushAllowed(project Record, environment, branch string, event githubWebhookEvent) bool {
-	var filters store.WebhookFilters
-	if project.WebhookFilters != nil {
-		filters = *project.WebhookFilters
-	}
-	active := project.Active
-	if environment != "" {
-		active = ""
-		_ = a.store.Tx(func(tx *store.Tx) error {
-			d, err := tx.ActiveDeployment(environment)
-			active = d.ID
-			return err
-		})
-	}
-	release, err := a.store.Get(active)
-	if err != nil || len(release.ContainerReleases) == 0 {
-		return webhookPushAllowed(&filters, branch, event)
-	}
-	for _, id := range release.ContainerReleases {
-		revision, err := a.store.Get(id)
-		if err != nil || revision.Pipeline == nil {
-			if webhookPushAllowed(&filters, branch, event) {
-				return true
-			}
-			continue
-		}
-		d := revision.Pipeline.Deploy
-		effective := filters
-		if d.WatchSource == "startship.yaml" {
-			effective.IncludePaths = nil
-		}
-		if !webhookPushAllowed(&effective, branch, event) {
-			continue
-		}
-		if (d.WatchSource == "external" && filters.IncludePaths == nil || d.WatchSource == "startship.yaml") &&
-			!declarativeWatchedChange(revision.RootDir, d.WatchPatterns, event) {
-			continue
-		}
-		return true
-	}
-	return false
+	return a.evaluateDeclarativePush(project, environment, branch, event).Allowed
 }
 
 func declarativeWatchedChange(root string, patterns []string, event githubWebhookEvent) bool {
@@ -295,6 +222,9 @@ func (a *Server) githubAppWebhook(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]bool{"duplicate": true})
 		return
 	}
+	if kind == "push" {
+		a.notifyGitHubRepoProjects(event.Installation.ID, event.Repository.ID)
+	}
 	a.wakeGitHubDispatcher()
 	reply(w, 202, map[string]bool{"queued": true})
 }
@@ -348,6 +278,9 @@ func (a *Server) processGitHubDeliveries(ctx context.Context) {
 			a.store.DB.Exec("UPDATE github_deliveries SET state='processed',lease_until=NULL,error='' WHERE delivery_id=? AND state='processing'", id)
 		case attempts >= githubDeliveryAttempts:
 			a.store.DB.Exec("UPDATE github_deliveries SET state='failed',lease_until=NULL,error=? WHERE delivery_id=? AND state='processing'", err.Error(), id)
+			if kind == "push" {
+				a.notifyGitHubRepoProjects(installation, event.Repository.ID)
+			}
 		default:
 			a.store.DB.Exec("UPDATE github_deliveries SET state='queued',lease_until=NULL,retry_at=?,error=? WHERE delivery_id=? AND state='processing'", now+int64(10<<attempts), err.Error(), id)
 		}
@@ -411,7 +344,7 @@ func (a *Server) handleGitHubDelivery(ctx context.Context, delivery, kind string
 		if err != nil || project.Kind != "projects" {
 			continue
 		}
-		status, _ := a.handleGitHubEvent(ctx, project, kind, event, delivery)
+		status, _ := a.handleGitHubEventWithSource(ctx, project, kind, event, delivery, "github_app")
 		if status >= 500 {
 			failed++
 		}

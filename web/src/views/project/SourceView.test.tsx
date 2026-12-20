@@ -292,3 +292,141 @@ it("lists available repositories from active workspace integrations", async () =
   ).toBe(JSON.stringify(["i1", 30, "my-org/api"]));
   expect(screen.getByLabelText("Branch")).toHaveValue("trunk");
 });
+
+it("explains a branch mismatch skip for the latest GitHub push", () => {
+  state.project = project;
+  const client = new QueryClient();
+  client.setQueryData(["workspaces/workspace-1/integrations"], {
+    integrations: [],
+    can_manage: true,
+    configured: true,
+  });
+  client.setQueryData(["projects/project-1/source"], {
+    kind: "git",
+    git_url: "https://github.com/org/example.git",
+    branch: "main",
+    can_manage: true,
+    push_status: {
+      evidence: "recorded",
+      delivery_channel: "webhook",
+      latest: {
+        received_at: 1734400000,
+        source: "webhook",
+        delivery_id: "del-1",
+        ref: "refs/heads/feature/login",
+        branch: "feature/login",
+        commit_sha: "1111111222222233333333444444445555555566",
+        outcome: "skipped",
+        reason_code: "branch_mismatch",
+        summary: "Push arrived, skipped deployment",
+        detail:
+          'Pushed branch "feature/login" did not match project branch "main" or any auto-deploy environment.',
+      },
+    },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <SourceView />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByText("Latest GitHub push")).toBeVisible();
+  expect(screen.getByText("Skipped")).toBeVisible();
+  expect(screen.getByText("Push arrived, skipped deployment")).toBeVisible();
+  expect(screen.getByText(/did not match project branch "main"/)).toBeVisible();
+  expect(screen.getByText("feature/login")).toBeVisible();
+  expect(screen.getByText("1111111")).toBeVisible();
+});
+
+it("shows queued deploy, missing evidence, pending delivery, and failed delivery states", () => {
+  state.project = project;
+  const renderWithStatus = (pushStatus: Record<string, unknown>) => {
+    const client = new QueryClient();
+    client.setQueryData(["workspaces/workspace-1/integrations"], {
+      integrations: [],
+      can_manage: true,
+      configured: true,
+    });
+    client.setQueryData(["projects/project-1/source"], {
+      kind: "git",
+      git_url: "https://github.com/org/example.git",
+      branch: "main",
+      can_manage: true,
+      push_status: pushStatus,
+    });
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/project/project-1/source"]}>
+          <SourceView />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  const first = renderWithStatus({
+    evidence: "recorded",
+    delivery_channel: "webhook",
+    latest: {
+      received_at: 1734400000,
+      source: "webhook",
+      ref: "refs/heads/main",
+      branch: "main",
+      commit_sha: "4444444555555566666666777777778888888899",
+      outcome: "queued",
+      reason_code: "queued",
+      summary: "Push arrived and queued a deployment",
+      detail: "Queued deployment for production.",
+      deployment_id: "dep-1",
+      deployments_count: 1,
+    },
+  });
+  expect(screen.getByText("Queued")).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "View deployments" }),
+  ).toHaveAttribute("href", "/project/project-1/deployments");
+  first.unmount();
+
+  const second = renderWithStatus({
+    evidence: "none",
+    delivery_channel: "webhook",
+    missing_reason: "no_recorded_push",
+    missing_detail: "No signed GitHub push has been recorded yet.",
+  });
+  expect(screen.getByText("No evidence")).toBeVisible();
+  expect(
+    screen.getByText("No signed GitHub push has been recorded yet."),
+  ).toBeVisible();
+  second.unmount();
+
+  const third = renderWithStatus({
+    evidence: "pending_delivery",
+    delivery_channel: "github_app",
+    pending_delivery: {
+      delivery_id: "gh-1",
+      state: "queued",
+      received_at: 1734400000,
+      attempts: 0,
+    },
+  });
+  expect(screen.getByText("Pending")).toBeVisible();
+  expect(
+    screen.getByText(/waiting for Startship to evaluate deployment rules/i),
+  ).toBeVisible();
+  third.unmount();
+
+  const fourth = renderWithStatus({
+    evidence: "failed_delivery",
+    delivery_channel: "github_app",
+    pending_delivery: {
+      delivery_id: "gh-2",
+      state: "failed",
+      received_at: 1734400000,
+      attempts: 3,
+    },
+  });
+  expect(screen.getByText("Failed")).toBeVisible();
+  expect(screen.getByText(/after 3 attempts/i)).toBeVisible();
+  fourth.unmount();
+});

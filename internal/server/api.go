@@ -1363,6 +1363,9 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		archiveID = ""
+		if kind == "projects" && old.ID != "" && projectSourceIdentityChanged(old, v) {
+			a.clearProjectGitHubPush(v.ID)
+		}
 		if kind == "projects" && !v.Previews {
 			for _, preview := range a.previews(v.ID) {
 				if err := a.removePreview(preview); err != nil {
@@ -1459,10 +1462,14 @@ func (a *Server) dispatchProjectWebhook(ctx context.Context, verified Record, ki
 	if project.Kind == buildBotProjectKind {
 		return a.dispatchBuildBotWebhook(project, kind, delivery, event)
 	}
-	return a.handleGitHubEvent(ctx, project, kind, event, delivery)
+	return a.handleGitHubEventWithSource(ctx, project, kind, event, delivery, "webhook")
 }
 
 func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind string, event githubWebhookEvent, delivery string) (int, any) {
+	return a.handleGitHubEventWithSource(ctx, project, kind, event, delivery, "webhook")
+}
+
+func (a *Server) handleGitHubEventWithSource(ctx context.Context, project Record, kind string, event githubWebhookEvent, delivery, source string) (int, any) {
 	branch := strings.TrimPrefix(event.Ref, "refs/heads/")
 	remove := kind == "push" && event.Deleted
 	if kind == "delete" && event.RefType == "branch" {
@@ -1471,8 +1478,32 @@ func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind str
 	if kind == "pull_request" && event.Action == "closed" {
 		branch, remove = event.PullRequest.Head.Ref, true
 	}
+	recordPush := func(outcome, reasonCode, summary, detail, deploymentID string, count int) {
+		if kind != "push" {
+			return
+		}
+		recordedBranch := ""
+		if strings.HasPrefix(event.Ref, "refs/heads/") {
+			recordedBranch = branch
+		}
+		a.recordProjectGitHubPush(project.ID, projectGitHubPush{
+			Source:           source,
+			DeliveryID:       delivery,
+			Ref:              event.Ref,
+			Branch:           recordedBranch,
+			CommitSHA:        event.After,
+			Outcome:          outcome,
+			ReasonCode:       reasonCode,
+			Summary:          summary,
+			Detail:           detail,
+			DeploymentID:     deploymentID,
+			DeploymentsCount: count,
+		})
+	}
 	productionBranch, productionEnabled := project.Branch, true
+	productionRefKind, productionState := "", "enabled"
 	var matching []store.Environment
+	var disabledBranchEnv string
 	err := a.store.Tx(func(tx *store.Tx) error {
 		envs, err := tx.EnvironmentsForProject(project.ID)
 		if err != nil {
@@ -1484,37 +1515,57 @@ func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind str
 				ref = *env.SourceRef
 			}
 			if env.Production {
-				productionBranch, productionEnabled = ref, env.State == "enabled" && env.RefKind != "tag"
+				productionBranch = ref
+				productionRefKind, productionState = env.RefKind, env.State
+				productionEnabled = env.State == "enabled" && env.RefKind != "tag"
 			}
 			if !env.Production && env.Kind == "persistent" && env.RefKind != "tag" && env.State == "enabled" && env.AutoDeploy && ref == branch {
 				matching = append(matching, env)
+			} else if !env.Production && env.Kind == "persistent" && env.RefKind != "tag" && ref == branch && disabledBranchEnv == "" {
+				disabledBranchEnv = env.Name
 			}
 		}
 		return nil
 	})
 	if err != nil {
+		recordPush("failed", "environment_lookup_failed", "Could not evaluate deployment environments", "Startship could not read this project's deployment environments when the push arrived.", "", 0)
 		return 500, map[string]string{"error": "could not read deployment environments"}
 	}
 	isPush := kind == "push" && !remove && strings.HasPrefix(event.Ref, "refs/heads/")
 	if isPush && len(matching) > 0 {
 		releases := []apiRecord{}
+		var firstReleaseID string
+		var lastRejection pushFilterDecision
 		if productionEnabled && project.AutoDeploy && productionBranch == branch {
 			matching = append(matching, store.Environment{})
 		}
 		for _, env := range matching {
-			if !a.declarativePushAllowed(project, env.ID, branch, event) {
+			dec := a.evaluateDeclarativePush(project, env.ID, branch, event)
+			if !dec.Allowed {
+				lastRejection = dec
 				continue
 			}
 			release, err := a.enqueueProjectWith(ctx, project, Record{EnvironmentID: env.ID, Commit: event.After},
 				projectDispatch{trigger: "webhook", delivery: delivery})
 			if err != nil {
+				recordPush("failed", "enqueue_failed", "Deployment could not be queued", err.Error(), "", 0)
 				return 409, map[string]string{"error": err.Error()}
+			}
+			if firstReleaseID == "" {
+				firstReleaseID = release.ID
 			}
 			releases = append(releases, publicRecord(release))
 		}
 		if len(releases) == 0 {
+			recordPush("skipped", lastRejection.ReasonCode, lastRejection.Summary, lastRejection.Detail, "", 0)
 			return 200, map[string]bool{"ignored": true}
 		}
+		summary := "Queued deployment"
+		if len(releases) > 1 {
+			summary = fmt.Sprintf("Queued %d deployments", len(releases))
+		}
+		detail := fmt.Sprintf("Pushed to %q and matched %d auto-deploy %s.", branch, len(releases), map[bool]string{true: "environment", false: "environments"}[len(releases) == 1])
+		recordPush("queued", "queued", summary, detail, firstReleaseID, len(releases))
 		return 202, map[string]any{"deployments": releases}
 	}
 	if project.Previews && branch != "" && branch != productionBranch && (kind == "push" && strings.HasPrefix(event.Ref, "refs/heads/") || (kind == "pull_request" || kind == "delete") && remove) {
@@ -1522,38 +1573,84 @@ func (a *Server) handleGitHubEvent(ctx context.Context, project Record, kind str
 			for _, preview := range a.previews(project.ID) {
 				if preview.Branch == branch {
 					if err := a.removePreview(preview); err != nil {
+						recordPush("failed", "preview_delete_failed", "Could not remove preview", err.Error(), "", 0)
 						return 500, map[string]string{"error": err.Error()}
 					}
 					a.audit(ctx, "", "preview.delete", preview.Name, scopeProject, project.ID, nil)
 				}
 			}
+			recordPush("deleted", "preview_deleted", "Branch deleted; preview removed", fmt.Sprintf("Branch %q was deleted, so matching preview deployments were removed.", branch), "", 0)
 			return 200, map[string]bool{"deleted": true}
 		}
 		if project.AutoDeploy {
-			if !webhookPushAllowed(project.WebhookFilters, branch, event) {
+			dec := evaluateWebhookPush(project.WebhookFilters, branch, event)
+			if !dec.Allowed {
+				recordPush("skipped", dec.ReasonCode, dec.Summary, dec.Detail, "", 0)
 				return 200, map[string]bool{"ignored": true}
 			}
 			preview, err := a.previewForBranch(project, branch)
 			if err != nil {
+				recordPush("failed", "preview_create_failed", "Could not create preview", err.Error(), "", 0)
 				return 500, map[string]string{"error": err.Error()}
 			}
 			project.Branch = branch
 			d, err := a.enqueueProjectWith(ctx, project, Record{PreviewID: preview.ID, Commit: event.After},
 				projectDispatch{trigger: "preview", delivery: delivery})
 			if err != nil {
+				recordPush("failed", "enqueue_failed", "Preview deployment could not be queued", err.Error(), "", 0)
 				return 409, map[string]string{"error": err.Error()}
 			}
+			recordPush("queued", "queued", "Queued preview deployment", fmt.Sprintf("Pushed to %q and queued a preview deployment.", branch), d.ID, 1)
 			return 202, publicRecord(d)
 		}
 	}
-	if !isPush || branch != productionBranch || !productionEnabled || !project.AutoDeploy || !a.declarativePushAllowed(project, "", branch, event) {
+	if !strings.HasPrefix(event.Ref, "refs/heads/") {
+		recordPush("skipped", "non_branch_ref", "Skipped non-branch push", fmt.Sprintf("Ref %q is not a branch under refs/heads/.", event.Ref), "", 0)
+		return 200, map[string]bool{"ignored": true}
+	}
+	if remove {
+		recordPush("deleted", "branch_deleted", "Branch deleted", fmt.Sprintf("Branch %q deletion events do not queue deployments.", branch), "", 0)
+		return 200, map[string]bool{"ignored": true}
+	}
+	if !isPush {
+		return 200, map[string]bool{"ignored": true}
+	}
+	if branch != productionBranch {
+		if project.Previews && !project.AutoDeploy {
+			recordPush("skipped", "auto_deploy_disabled", "Skipped: automatic deployments off", fmt.Sprintf("Pushed to %q, which would deploy a preview, but automatic deployments are disabled.", branch), "", 0)
+		} else {
+			detail := fmt.Sprintf("Pushed to %q, but production tracks %q.", branch, productionBranch)
+			if disabledBranchEnv != "" {
+				detail = fmt.Sprintf("Pushed to %q; production tracks %q and environment %q has automatic deployments off or disabled.", branch, productionBranch, disabledBranchEnv)
+			}
+			recordPush("skipped", "branch_mismatch", "Skipped: branch mismatch", detail, "", 0)
+		}
+		return 200, map[string]bool{"ignored": true}
+	}
+	if !productionEnabled {
+		if productionRefKind == "tag" {
+			recordPush("skipped", "production_pinned_tag", "Skipped: production pinned to tag", "Production deploys from a Git tag rather than branch pushes.", "", 0)
+		} else {
+			recordPush("skipped", "production_disabled", "Skipped: production disabled", fmt.Sprintf("The production environment is %s.", productionState), "", 0)
+		}
+		return 200, map[string]bool{"ignored": true}
+	}
+	if !project.AutoDeploy {
+		recordPush("skipped", "auto_deploy_disabled", "Skipped: automatic deployments off", fmt.Sprintf("Pushed to tracked branch %q, but automatic deployments are disabled for this project.", branch), "", 0)
+		return 200, map[string]bool{"ignored": true}
+	}
+	dec := a.evaluateDeclarativePush(project, "", branch, event)
+	if !dec.Allowed {
+		recordPush("skipped", dec.ReasonCode, dec.Summary, dec.Detail, "", 0)
 		return 200, map[string]bool{"ignored": true}
 	}
 	d, err := a.enqueueProjectWith(ctx, project, Record{Commit: event.After},
 		projectDispatch{trigger: "webhook", delivery: delivery})
 	if err != nil {
+		recordPush("failed", "enqueue_failed", "Deployment could not be queued", err.Error(), "", 0)
 		return 409, map[string]string{"error": err.Error()}
 	}
+	recordPush("queued", "queued", "Queued production deployment", fmt.Sprintf("Pushed to tracked branch %q and queued a deployment.", branch), d.ID, 1)
 	return 202, publicRecord(d)
 }
 func safeRoot(root string) bool {
