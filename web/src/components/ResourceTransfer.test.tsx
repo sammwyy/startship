@@ -30,7 +30,13 @@ it("preselects linked resources and sends only the ones kept for copy", async ()
       .mockResolvedValueOnce({
         plan_id: "plan-id",
         linked: [
-          { kind: "services", id: "db", name: "Database", allowed: true },
+          {
+            kind: "services",
+            id: "db",
+            name: "Database",
+            allowed: true,
+            volume_id: "vol",
+          },
           {
             kind: "volumes",
             id: "vol",
@@ -66,11 +72,19 @@ it("preselects linked resources and sends only the ones kept for copy", async ()
     });
     expect(database).toBeChecked();
     expect(volume).toBeChecked();
+    const emptyDataWarning =
+      /Database will be copied with an empty data volume/;
+    expect(screen.queryByText(emptyDataWarning)).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "Destination workspace" }),
     );
     fireEvent.click(screen.getByText("Destination"));
     fireEvent.click(volume);
+    expect(screen.getByText(emptyDataWarning)).toBeInTheDocument();
+    fireEvent.click(database);
+    expect(screen.queryByText(emptyDataWarning)).not.toBeInTheDocument();
+    fireEvent.click(database);
+    expect(screen.getByText(emptyDataWarning)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy resources" }));
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(
@@ -95,9 +109,11 @@ it("hides a previously authorized plan while reopening and after permission is d
     this.open = true;
   };
   try {
+    const warning = "Unlinked services won’t be transferred: postgresql.";
     vi.mocked(request)
       .mockResolvedValueOnce({
         plan_id: "old-plan",
+        warnings: [warning],
         linked: [
           { kind: "services", id: "db", name: "Database", allowed: true },
         ],
@@ -121,6 +137,7 @@ it("hides a previously authorized plan while reopening and after permission is d
       fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
     const expectNoPlan = () => {
       expect(screen.queryByText("Linked resources")).not.toBeInTheDocument();
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Copy resources" }),
       ).not.toBeInTheDocument();
@@ -129,6 +146,7 @@ it("hides a previously authorized plan while reopening and after permission is d
     expect(
       await screen.findByRole("checkbox", { name: "Database Service" }),
     ).toBeChecked();
+    expect(screen.getByText(warning)).toHaveAttribute("role", "status");
     fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
     open();
     expectNoPlan();

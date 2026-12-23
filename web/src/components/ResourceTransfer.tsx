@@ -12,8 +12,14 @@ import "./resourceTransfer.css";
 type Kind = "projects" | "apps" | "services" | "volumes";
 type Ref = { kind: Kind; id: string };
 type Resource = Ref & { name: string };
-type Linked = Resource & { allowed: boolean };
-type Plan = { linked: Linked[]; plan_id: string };
+type PlannedResource = Resource & { volume_id?: string };
+type Linked = PlannedResource & { allowed: boolean };
+type Plan = {
+  root?: PlannedResource;
+  linked: Linked[];
+  plan_id: string;
+  warnings?: string[];
+};
 type Result = { resources: Resource[]; notes: string[] };
 type Operation = "copy" | "move";
 const createPermission: Record<Kind, string> = {
@@ -104,6 +110,19 @@ function TransferDialog({
   const chosen = linked.filter(
     (item) => eligible(item) && !excluded.includes(key(item)),
   );
+  const selected = data?.root ? [data.root, ...chosen] : chosen;
+  const emptyDataServices =
+    operation === "copy"
+      ? selected.filter(
+          (item) =>
+            item.kind === "services" &&
+            item.volume_id &&
+            !chosen.some(
+              (volume) =>
+                volume.kind === "volumes" && volume.id === item.volume_id,
+            ),
+        )
+      : [];
   const action = operation === "copy" ? "Copy" : "Move";
   return (
     <ServiceModal
@@ -207,6 +226,17 @@ function TransferDialog({
               ))}
             </fieldset>
           )}
+          {data.warnings?.map((warning) => (
+            <div key={warning} className="service-notice" role="status">
+              {warning}
+            </div>
+          ))}
+          {emptyDataServices.map((service) => (
+            <div key={service.id} className="service-notice" role="status">
+              {service.name} will be copied with an empty data volume unless you
+              include its original volume.
+            </div>
+          ))}
           {operation === "copy" && (
             <p className="small muted">
               Copies don’t bring over deployments, domains or published ports.

@@ -26,6 +26,11 @@ type transferResource struct {
 	Name string `json:"name"`
 }
 
+type transferPlanResource struct {
+	transferResource
+	VolumeID string `json:"volume_id,omitempty"`
+}
+
 type transferInput struct {
 	Resource     transferRef    `json:"resource"`
 	Destination  string         `json:"destination_workspace_id"`
@@ -121,6 +126,33 @@ func (a *Server) transferGraph(root transferNode) []transferNode {
 	return result
 }
 
+func (a *Server) transferPlanWarnings(root transferNode, graph []transferNode) []string {
+	if root.Kind != "apps" && root.Kind != "projects" {
+		return nil
+	}
+	linked := map[string]bool{}
+	for _, n := range graph {
+		if n.Kind == "services" {
+			linked[n.ID] = true
+		}
+	}
+	var unlinked []string
+	for _, s := range listResources[Service](a, "services", root.workspace()) {
+		if !linked[s.ID] {
+			unlinked = append(unlinked, s.Name)
+		}
+	}
+	if len(unlinked) == 0 {
+		return nil
+	}
+	slices.Sort(unlinked)
+	names := strings.Join(unlinked[:min(3, len(unlinked))], ", ")
+	if len(unlinked) > 3 {
+		names += fmt.Sprintf(" and %d more", len(unlinked)-3)
+	}
+	return []string{fmt.Sprintf("Unlinked services won’t be transferred: %s. If you depend on one, add a Startship connection or service binding before transferring.", names)}
+}
+
 type transferBinding struct{ project, service, alias string }
 
 func (a *Server) transferBindings(ws string) []transferBinding {
@@ -200,7 +232,7 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 	planID := fmt.Sprintf("%x", hash.Sum(nil))
 	if p[2] == "plan" {
 		type dependency struct {
-			transferResource
+			transferPlanResource
 			Allowed bool `json:"allowed"`
 		}
 		linked := []dependency{}
@@ -210,9 +242,15 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 			if n.Kind == "projects" && !x.visible(n.project) {
 				resource = transferResource{transferRef: transferRef{Kind: n.Kind}}
 			}
-			linked = append(linked, dependency{resource, allowed})
+			linked = append(linked, dependency{transferPlanResource{resource, n.service.VolumeID}, allowed})
 		}
-		reply(w, 200, map[string]any{"source_workspace_id": root.workspace(), "root": root.transferResource, "linked": linked, "plan_id": planID})
+		reply(w, 200, struct {
+			SourceWorkspace string               `json:"source_workspace_id"`
+			Root            transferPlanResource `json:"root"`
+			Linked          []dependency         `json:"linked"`
+			PlanID          string               `json:"plan_id"`
+			Warnings        []string             `json:"warnings,omitempty"`
+		}{root.workspace(), transferPlanResource{root.transferResource, root.service.VolumeID}, linked, planID, a.transferPlanWarnings(root, graph)})
 		return true
 	}
 	if in.PlanID != "" && in.PlanID != planID {
@@ -440,6 +478,7 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 				v := Volume{ID: s.VolumeID, WorkspaceID: dst.ID, ServiceID: id, Name: s.Name + "-data", Created: now, CreatedBy: uid}
 				volumes = append(volumes, transferVolume{to: volumeName(v.ID)})
 				records = append(records, transferWrite{"volumes", Record{ID: v.ID, Kind: "volumes", WorkspaceID: dst.ID}, v})
+				notes = append(notes, fmt.Sprintf("Service %s was copied with an empty data volume because its original volume was not included.", s.Name))
 			}
 			if err := a.validateService(s); err != nil {
 				return nil, nil, transferConflict("service " + s.Name + ": " + err.Error())

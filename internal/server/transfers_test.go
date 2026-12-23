@@ -237,6 +237,86 @@ func TestWorkspaceTransferPartialMoveAndVolumeFailure(t *testing.T) {
 	}
 }
 
+func TestWorkspaceTransferPlanWarnsAboutUnlinkedServices(t *testing.T) {
+	f := newRBACFixture(t)
+	ws := f.workspace.ID
+	app := recipeApp{ID: "forgejo", WorkspaceID: ws, Name: "Forgejo"}
+	db := Service{ID: "db", WorkspaceID: ws, Name: "postgresql", VolumeID: "db-data"}
+	if err := f.a.saveRecipeApp(app); err != nil {
+		t.Fatal(err)
+	}
+	plan := func(kind, id string, wantWarning bool) {
+		t.Helper()
+		body := fmt.Sprintf(`{"resource":{"kind":%q,"id":%q}}`, kind, id)
+		result := decodeBody[struct {
+			Linked   []transferPlanResource
+			Warnings []string
+		}](t, accountRequest(t, f.h, "POST", "transfers/plan", body, f.root, 200).Body.Bytes())
+		if wantWarning {
+			if len(result.Linked) != 0 || len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "postgresql") {
+				t.Fatalf("expected an unlinked database warning: %+v", result)
+			}
+		} else if result.Warnings != nil {
+			t.Fatalf("expected warnings to be omitted: %+v", result)
+		}
+		if kind == "apps" && len(result.Linked) > 0 &&
+			(result.Linked[0].ID != db.ID || result.Linked[0].VolumeID != db.VolumeID) {
+			t.Fatalf("linked service lacks its volume ID: %+v", result.Linked)
+		}
+	}
+	plan("apps", app.ID, false)
+	if err := f.a.saveService(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.saveVolume(Volume{ID: db.VolumeID, WorkspaceID: ws, ServiceID: db.ID, Name: "postgres-data"}); err != nil {
+		t.Fatal(err)
+	}
+	from, to := Endpoint{"app", app.ID}, Endpoint{"service", db.ID}
+	if err := f.a.saveNetwork(Network{ID: "shared", WorkspaceID: ws, Name: "shared", Members: []Endpoint{from, to}}); err != nil {
+		t.Fatal(err)
+	}
+	plan("apps", app.ID, true)
+	plan("projects", f.project.ID, true)
+	if err := f.a.saveConnection(Connection{ID: "db-link", WorkspaceID: ws, From: from, To: to, Alias: "db"}); err != nil {
+		t.Fatal(err)
+	}
+	plan("apps", app.ID, false)
+}
+
+func TestWorkspaceTransferCopyWithoutServiceVolumeReturnsNote(t *testing.T) {
+	f := newRBACFixture(t)
+	dst := f.a.store.List("workspaces", f.bobID)[0]
+	service := Service{ID: "db", WorkspaceID: f.workspace.ID, Name: "postgresql", VolumeID: "db-data"}
+	if err := f.a.saveService(service); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.saveVolume(Volume{ID: service.VolumeID, WorkspaceID: service.WorkspaceID, ServiceID: service.ID}); err != nil {
+		t.Fatal(err)
+	}
+	var created []string
+	f.a.dockerService = func(args ...string) (string, error) {
+		if len(args) == 3 && args[0] == "volume" && args[1] == "create" {
+			created = append(created, args[2])
+		}
+		return "", nil
+	}
+	f.a.dockerStream = func(io.Writer, ...string) error { return fmt.Errorf("unexpected copy of source volume") }
+	body := fmt.Sprintf(`{"resource":{"kind":"services","id":%q},"include":[],"destination_workspace_id":%q}`, service.ID, dst.ID)
+	result := decodeBody[struct {
+		Resources []transferResource
+		Notes     []string
+	}](t, accountRequest(t, f.h, "POST", "transfers/copy", body, f.root, 200).Body.Bytes())
+	if !slices.Contains(result.Notes, "Service postgresql was copied with an empty data volume because its original volume was not included.") ||
+		len(result.Resources) != 1 {
+		t.Fatalf("expected explicit empty-volume note: %+v", result)
+	}
+	copied, err := getResource[Service](f.a, "services", result.Resources[0].ID)
+	if err != nil || copied.VolumeID == "" || copied.VolumeID == service.VolumeID ||
+		!slices.Equal(created, []string{volumeName(copied.VolumeID)}) {
+		t.Fatalf("expected a fresh data volume: %+v, commands: %v, error: %v", copied, created, err)
+	}
+}
+
 func TestWorkspaceTransferMovesProjectSourceAndServiceBindings(t *testing.T) {
 	f := newRBACFixture(t)
 	f.a.dockerService = func(...string) (string, error) { return "", nil }
