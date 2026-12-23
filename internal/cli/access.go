@@ -1,13 +1,11 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"strings"
-	"text/tabwriter"
 )
 
 func (c *cli) accessPassword() (string, error) {
@@ -93,27 +91,7 @@ func (c *cli) printAccess(v any, columns ...string) error {
 	if !ok {
 		return c.print(v)
 	}
-	w := tabwriter.NewWriter(c.out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, strings.ToUpper(strings.Join(columns, "\t")))
-	for _, row := range rows {
-		m, ok := row.(map[string]any)
-		if !ok {
-			continue
-		}
-		cells := make([]string, len(columns))
-		for i, k := range columns {
-			if value, exists := m[k]; exists {
-				if s, ok := value.(string); ok {
-					cells[i] = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(s)
-				} else {
-					b, _ := json.Marshal(value)
-					cells[i] = string(b)
-				}
-			}
-		}
-		fmt.Fprintln(w, strings.Join(cells, "\t"))
-	}
-	return w.Flush()
+	return c.printRecords(rows, columns...)
 }
 
 func (c *cli) memberRows(value any, workspaceID string) ([]any, error) {
