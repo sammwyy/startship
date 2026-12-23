@@ -4,13 +4,12 @@ Use the **systemd installer** for a Linux server, **Docker Compose** to run the 
 
 ## Linux with systemd
 
-Use Linux amd64 or arm64 with systemd, Docker Engine and the Buildx plugin, Git, curl, and standard Linux account and archive utilities. Check that Docker is running, `docker buildx version` works, and ports 80, 443, and 9000 are free. Docker Engine must provide the `docker` group. The default dashboard listener binds to `127.0.0.1:9000`. If you choose a different listener, restrict access to trusted clients before installing.
+Use Linux amd64 or arm64 with systemd, Docker Engine and the Buildx plugin, Git, curl, and standard Linux account and archive utilities. Check that Docker is running, `docker buildx version` works, and ports 80, 443, and 9000 are free. Docker Engine must provide the `docker` group. During first run, the dashboard listens on all interfaces at port 9000 unless you specify a listener. Restrict access to trusted clients before installing; finalize exposure during onboarding.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sammwyy/startship/main/install.sh -o install.sh
 # Review install.sh before running it as root.
 sudo sh install.sh
-sudo journalctl -u startshipd
 ```
 
 The installer verifies release checksums, installs `startship` and `startshipd` in `/usr/local/bin`, installs Nixpacks, and starts the daemon. It keeps existing settings in the root-owned `/etc/startship/startshipd.env` and the daemon-writable `/etc/startship/config/startship.toml`. It also starts PostgreSQL in the `startship-postgres` container with no network access, generates its password in `/etc/startship/database/password`, and the daemon creates and seeds the schema on first start. By default, other state lives in `/var/lib/startship`. See [Database](docs/configuration.md#database). The service runs as `startship` with Docker access. Without a running systemd, the script writes the units but cannot start them.
@@ -41,7 +40,7 @@ Run `sh install.sh --help` for the full list. Values accept `--option VALUE` or 
 | `--no-nixpacks` | Do not install Nixpacks. |
 | `--no-start` | Do not enable or start the systemd units. The installer still provisions and starts PostgreSQL. |
 | `--setup-mode solo\|team` | Run the [setup wizard](docs/configuration.md#setup-wizard) unattended on first install. |
-| `--no-setup` | Skip automatic interactive setup. |
+| `--no-setup` | Do not display the first-run setup code automatically. |
 
 For example, to keep the dashboard local and leave ports 80 and 443 to another web server:
 
@@ -59,10 +58,10 @@ Install Docker Engine with the Compose plugin and Git. The checkout builds the d
 git clone https://github.com/sammwyy/startship.git
 cd startship
 docker compose up --build -d
-docker compose logs startship
+docker compose exec startship curl -fsS --unix-socket /data/startship.sock http://localhost/api/setup/token
 ```
 
-The dashboard mapping in [compose.yaml](compose.yaml) already binds to `127.0.0.1:9000` on the host. For remote access, use a private tunnel rather than publishing port 9000. Keep the 80 and 443 mappings if Startship should serve public projects directly. Compose builds the daemon, not the CLI; use a separately built or installed CLI if needed.
+The last command retrieves the setup code locally inside the container. Open `http://localhost:9000` on the host: [compose.yaml](compose.yaml) binds the published dashboard port to loopback. For remote access, use a private tunnel rather than publishing port 9000. Keep the 80 and 443 mappings if Startship should serve public projects directly.
 
 System telemetry measures disk usage at `STARTSHIP_HOST_ROOT` (default `/` on a native install). The provided Compose file mounts the host root read-only at `/host` and measures that path. If using a custom container configuration, bind the filesystem to measure read-only and set `STARTSHIP_HOST_ROOT` to its container path; without a host mount, telemetry does not report the container root filesystem as host disk.
 
@@ -88,8 +87,8 @@ The example keeps all three listeners local and avoids privileged ports. For thi
 
 ## Sign in and secure access
 
-1. Find the temporary administrator credentials in the daemon logs. For a foreground source build, check the terminal you started it in. Treat these logs as sensitive.
-2. Open `http://localhost:9000` from the host (or through a private tunnel), sign in, and change the temporary password. Restarting before setup is complete issues a new temporary password; use the most recent one.
+1. Read the setup code from the systemd installer's terminal output or run `sudo startship setup token` on the server. For a native source build, run `STARTSHIP_SOCKET="$PWD/_data/startship.sock" ./startship setup token` with the matching daemon socket path. The code is never written to logs or disk; restarting the daemon before setup completes replaces it.
+2. Open a listed dashboard URL (or use a private tunnel), paste the code, and create your administrator account. To replace the code locally, run `sudo startship setup token --regenerate`.
 3. Continue to [your first deployment](docs/getting-started.md).
 
 | Default TCP port | Purpose | Exposure |

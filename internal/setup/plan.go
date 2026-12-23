@@ -68,9 +68,9 @@ func ParseExposure(s string) (Exposure, error) {
 
 // Recommendation is a suggested exposure with the reason shown to the user.
 type Recommendation struct {
-	Exposure  Exposure
-	Interface string
-	Reason    string
+	Exposure  Exposure `json:"exposure"`
+	Interface string   `json:"interface"`
+	Reason    string   `json:"reason"`
 }
 
 // RecommendExposure picks the safest exposure that still lets the expected

@@ -34,7 +34,7 @@ Run `startshipd --help` for the corresponding flags. Listeners accept `host:port
 
 `startship setup` (alias `startship init`) asks who uses the server (solo self-hoster or team), how to reach the dashboard (loopback, a VPN interface, a tunnel, a reverse proxy, or an HTTPS admin domain with an automatic Let's Encrypt certificate), Git source and domain policies, and whether to configure a separate public webhook URL. It detects Tailscale, Cloudflare Tunnel, WireGuard and other VPN interfaces, and LAN and public addresses to mark the safest option as `[recommended]`. Nothing is written until you confirm the summary.
 
-When the daemon is reachable, setup applies the answers through the API and saves them to the TOML. Before the first start it writes the TOML and leaves the platform policies in `setup-policies.json` next to it; the daemon applies and removes that file when it starts. The installer runs the interactive wizard on a first install from a terminal unless you specify a dashboard listener or domain or pass `--no-setup`. Use `--setup-mode solo|team` for unattended first-run setup. Explicit installer options such as `--dashboard-listen` take precedence over the wizard's answers.
+When the daemon is reachable, setup applies the answers through the API and saves them to the TOML. Before the first start it writes the TOML and leaves the platform policies in `setup-policies.json` next to it; the daemon applies and removes that file when it starts. To preconfigure these settings unattended, run the installer with `--setup-mode solo|team`. Explicit installer options such as `--dashboard-listen` take precedence over the wizard's answers. First-run administrator creation is separate: open the dashboard and enter the code from `startship setup token` on the server.
 
 For scripts, pass `--non-interactive` with flags such as `--mode team`, `--exposure proxy --trusted-proxies 10.0.0.0/8`, `--exposure domain --domain admin.example.com --acme-email ops@example.com`, `--allow-private-git`, or `--require-dns-verification`. Run `startship setup --help` for the full list.
 
@@ -103,7 +103,7 @@ Store the PostgreSQL database, its password file, the daemon's data directory, a
 
 | Environment variable | Purpose |
 | --- | --- |
-| `STARTSHIP_ADMIN_USER` and `STARTSHIP_ADMIN_PASSWORD` | Seed the initial administrator on an empty database without a forced password change. Otherwise, Startship generates a temporary password and writes it to the logs. |
+| `STARTSHIP_ADMIN_USER` and `STARTSHIP_ADMIN_PASSWORD` | Seed the initial administrator on an empty database without a forced password change. Otherwise, Startship generates an in-memory setup code available only through the local Unix socket. |
 | `STARTSHIP_SELF_CONTAINER` | Override how the daemon identifies its own container when joining project networks. The provided Compose file sets it. |
 | `STARTSHIP_BACKUP_IMAGE` | Override the service backup helper image (default `busybox:1.37`). |
 | `STARTSHIP_BACKUP_LOCAL_ROOTS` | Colon-separated host directories that workspaces may use as local backup destinations. Unset disables local destinations. Mount them from storage that survives the host. |

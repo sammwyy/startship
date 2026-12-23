@@ -1,8 +1,14 @@
 #!/bin/sh
 set -eu
 
+accent='' success='' reset=''
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    accent=$(printf '\033[1;36m')
+    success=$(printf '\033[1;32m')
+    reset=$(printf '\033[0m')
+fi
 die() { printf '\nStartship: %s\n' "$*" >&2; exit 1; }
-section() { printf '\n%s\n' "$1"; }
+section() { printf '\n%s%s%s\n' "$accent" "$1" "$reset"; }
 detail() { printf '  %s\n' "$@"; }
 usage() {
     cat <<'EOF'
@@ -25,11 +31,11 @@ Install options:
   --no-nixpacks             do not install Nixpacks
   --no-start                install the services without enabling or starting them
   --setup-mode solo|team    first install: run startship setup unattended with this mode
-  --no-setup                do not start the interactive setup wizard
+  --no-setup                do not display the first-run setup code automatically
   -h, --help                show this help
 
-On a first install from a terminal, the startship setup wizard asks how to
-expose the dashboard and which Git source and domain policies to apply.
+On first install, open the dashboard and paste the code shown in your local
+terminal to create your administrator account and configure Startship.
 Values accept --option VALUE or --option=VALUE. Settings are written to
 /etc/startship/config/startship.toml; on a reinstall, omitted options keep the
 current settings.
@@ -241,13 +247,6 @@ if [ "$first_install" = 1 ] && [ -n "$setup_mode" ]; then
     section 'Setting up Startship'
     run_setup --non-interactive --mode "$setup_mode" || die 'startship setup failed'
     dashboard_summary='Dashboard: configured by startship setup (see configuration below)'
-elif [ "$first_install" = 1 ] && [ "$setup" = auto ] && [ -z "$dashboard_listen$dashboard_domain" ] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
-    section 'Setting up Startship'
-    if run_setup --interactive </dev/tty; then
-        dashboard_summary='Dashboard: configured by startship setup (see configuration below)'
-    else
-        detail 'Setup was skipped; the defaults are kept. Run sudo startship setup at any time.'
-    fi
 fi
 configure "$config" 1 runuser -u startship -- || die "could not write settings to $config"
 install -d -m 0755 /etc/systemd/system
@@ -270,16 +269,36 @@ elif [ -d /run/systemd/system ]; then
 else
     status='Services were not started because systemd is not running.'
 fi
-section 'Startship installed'
+printf '\n%sStartship installed%s\n' "$success" "$reset"
 detail "$dashboard_summary" "Data:          $data" "Database:      PostgreSQL container $db_container (no network access)" "Configuration: $config" "Environment:   $env_file"
 if [ -n "$status" ]; then
     section 'Start the services'
     detail "$status" 'Run when systemd is available:' '  sudo systemctl enable --now startshipd.service startship-update.path'
 fi
-section 'First sign-in'
-detail 'After the daemon starts, retrieve the temporary admin credentials:' \
-    '  sudo journalctl -u startshipd' \
-    'Keep the logs private and change the password when you sign in.'
+setup_status=''
+if [ -z "$status" ]; then
+    socket=${STARTSHIP_SOCKET:-/run/startship/startship.sock}
+    tries=0
+    while [ "$tries" -lt 10 ]; do
+        if setup_status=$(curl --silent --fail --max-time 0.5 --unix-socket "$socket" http://localhost/api/setup); then
+            break
+        fi
+        tries=$((tries + 1))
+        sleep 0.5
+    done
+fi
+case "$setup_status" in
+    *'"token_required":true'*|'')
+        section 'First sign-in'
+        if [ -n "$setup_status" ] && [ "$setup" = auto ] && [ -t 1 ]; then
+            STARTSHIP_SOCKET="$socket" /usr/local/bin/startship setup token || detail 'Could not read the setup code yet.'
+        else
+            detail 'Once the daemon is ready, get the setup code from your local terminal.'
+        fi
+        detail 'Show the code and dashboard URLs:  sudo startship setup token' \
+               'Generate a new code:               sudo startship setup token --regenerate'
+        ;;
+esac
 section 'Change settings later'
 detail 'Re-run the setup wizard against the running daemon:' '  sudo startship setup'
 section 'CLI access'

@@ -4,12 +4,14 @@ import { AsyncForm, Field } from "../components/ui";
 import { InstanceScreen } from "../components/InstanceScreen";
 import { TOTPForm } from "../components/TOTPForm";
 import { text } from "../lib/project";
+import { OnboardingView } from "./OnboardingView";
 
 export function AuthView() {
   const session = useSession(),
     navigate = useNavigate();
-  const force = session.user?.must_change_password,
-    setup = session.setupRequired;
+  const force = session.user?.must_change_password;
+  if (session.setupRequired || session.onboardingActive)
+    return <OnboardingView />;
   if (session.totp)
     return (
       <InstanceScreen>
@@ -38,7 +40,7 @@ export function AuthView() {
     <InstanceScreen>
       <div className="instance-body">
         <AsyncForm
-          key={force ? "rotate" : setup ? "setup" : "login"}
+          key={force ? "rotate" : "login"}
           onSubmit={async (form) => {
             if (force) {
               if (!session.temporaryPassword) {
@@ -59,26 +61,19 @@ export function AuthView() {
               await session.login(
                 text(form, "username"),
                 text(form, "password"),
-                setup,
               );
             navigate("/workspaces");
           }}
         >
           <h1>
-            {force
-              ? "Change temporary password"
-              : setup
-                ? "Create the administrator"
-                : "Sign in to Startship"}
+            {force ? "Change temporary password" : "Sign in to Startship"}
           </h1>
           <p>
             {force
               ? session.temporaryPassword
                 ? "Replace the temporary password to continue."
                 : "Please sign in again with the temporary password to complete setup."
-              : setup
-                ? "Create the administrator account for this server."
-                : "Enter your account details to continue."}
+              : "Enter your account details to continue."}
           </p>
           {force ? (
             session.temporaryPassword && (
@@ -120,7 +115,7 @@ export function AuthView() {
                 type="password"
                 required
                 minLength={8}
-                autoComplete={setup ? "new-password" : "current-password"}
+                autoComplete="current-password"
                 placeholder="Enter your password"
               />
             </>
@@ -130,9 +125,7 @@ export function AuthView() {
               ? session.temporaryPassword
                 ? "Set password"
                 : "Return to sign in"
-              : setup
-                ? "Create account"
-                : "Sign in"}
+              : "Sign in"}
           </button>
         </AsyncForm>
       </div>

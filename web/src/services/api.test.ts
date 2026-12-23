@@ -59,6 +59,23 @@ describe("API service", () => {
       window.removeEventListener("session-expired", expired);
     }
   });
+  it("returns invalid setup codes without attempting session renewal", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(response(401, { error: "invalid setup code" }));
+    vi.stubGlobal("fetch", fetch);
+    const expired = vi.fn();
+    window.addEventListener("session-expired", expired);
+    try {
+      await expect(
+        request("setup/verify", { token: "invalid" }),
+      ).rejects.toThrow("invalid setup code");
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("session-expired", expired);
+    }
+  });
   it("coalesces access renewal and retries the original requests", async () => {
     let renewed = false;
     const fetch = vi.fn(async (path: string) => {

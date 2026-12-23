@@ -92,6 +92,10 @@ func Run(settings config.Daemon) {
 	if settings.GeoIPDatabase != "" {
 		a.routerOptions.GeoIP = geo
 	}
+	if e = a.bootstrapAdmin(os.Getenv("STARTSHIP_ADMIN_USER"), os.Getenv("STARTSHIP_ADMIN_PASSWORD")); e != nil {
+		log.Fatal(e)
+	}
+	settings = a.setupDashboardSettings(settings)
 	a.routerListeners.settings = settings
 	a.setRouterPorts(settings)
 	proxyHandler := a.configureRouterProxy(settings)
@@ -101,9 +105,6 @@ func Run(settings config.Daemon) {
 		log.Fatal(e)
 	}
 	a.initCatalogs()
-	if e = a.bootstrapAdmin(os.Getenv("STARTSHIP_ADMIN_USER"), os.Getenv("STARTSHIP_ADMIN_PASSWORD")); e != nil {
-		log.Fatal(e)
-	}
 	if e = a.applySetupPolicies(settings.ConfigPath); e != nil {
 		log.Printf("Platform policies from startship setup were not applied: %v", e)
 	}

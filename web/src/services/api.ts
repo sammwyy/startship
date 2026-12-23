@@ -90,9 +90,13 @@ async function requestResponse(
             : JSON.stringify(body),
     });
   let response = await send();
-  const protectedRequest = !["login", "setup", "logout", "refresh"].includes(
-    path,
-  );
+  const protectedRequest = ![
+    "login",
+    "setup",
+    "setup/verify",
+    "logout",
+    "refresh",
+  ].includes(path);
   const mayRenew =
     protectedRequest &&
     revision === sessionRevision &&

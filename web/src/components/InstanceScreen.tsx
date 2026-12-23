@@ -2,9 +2,15 @@ import type { ReactNode } from "react";
 import { ThemeButton } from "./ui";
 import "./InstanceScreen.css";
 
-export function InstanceScreen({ children }: { children: ReactNode }) {
+export function InstanceScreen({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div className="instance-screen focus-neutral">
+    <div className={`instance-screen focus-neutral ${className}`}>
       <header className="instance-header">
         <span role="img" aria-label="Startship">
           <img

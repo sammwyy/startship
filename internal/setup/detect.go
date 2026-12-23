@@ -51,17 +51,17 @@ const (
 )
 
 type Interface struct {
-	Name      string
-	Addresses []string
-	Kind      InterfaceKind
+	Name      string        `json:"name"`
+	Addresses []string      `json:"addresses"`
+	Kind      InterfaceKind `json:"kind"`
 }
 
 // Network is what detection found on the host.
 type Network struct {
-	Interfaces         []Interface
-	TailscaleCLI       bool
-	CloudflaredCLI     bool
-	CloudflaredRunning bool
+	Interfaces         []Interface `json:"interfaces"`
+	TailscaleCLI       bool        `json:"tailscale_cli"`
+	CloudflaredCLI     bool        `json:"cloudflared_cli"`
+	CloudflaredRunning bool        `json:"cloudflared_running"`
 }
 
 var (

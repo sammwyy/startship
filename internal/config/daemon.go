@@ -43,6 +43,7 @@ type Daemon struct {
 	NetworkFirewall          bool     `toml:"network_firewall"`
 	RouterDisabled           bool     `toml:"router_disabled"`
 	ConfigPath               string   `toml:"-"`
+	DashboardListenExplicit  bool     `toml:"-"`
 	RouterDisabledOverridden bool     `toml:"-"`
 }
 
@@ -151,6 +152,7 @@ func Load(args []string, out io.Writer) (Daemon, error) {
 			return false
 		}
 	}
+	d.DashboardListenExplicit = savedListener("dashboard_listen") || os.Getenv(environment["dashboard_listen"]) != ""
 	for key, p := range d.strings() {
 		if savedListener(key) {
 			continue
@@ -184,6 +186,9 @@ func Load(args []string, out io.Writer) (Daemon, error) {
 	}
 	f.Visit(func(v *flag.Flag) {
 		key := strings.ReplaceAll(v.Name, "-", "_")
+		if key == "dashboard_listen" {
+			d.DashboardListenExplicit = true
+		}
 		if key == "router_disabled" {
 			d.RouterDisabledOverridden = true
 		}

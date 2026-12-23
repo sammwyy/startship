@@ -199,7 +199,7 @@ func TestDaemonPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.DataDir != "/flag-data" || len(d.DashboardListen) != 3 || d.DashboardListen[2] != "lo:9003" || d.ACMEEmail != "" {
+	if d.DataDir != "/flag-data" || !d.DashboardListenExplicit || len(d.DashboardListen) != 3 || d.DashboardListen[2] != "lo:9003" || d.ACMEEmail != "" {
 		t.Fatal(d)
 	}
 	other := configFile(t, "http_listen = [':9080']\n")
