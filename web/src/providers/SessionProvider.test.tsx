@@ -24,6 +24,9 @@ function Probe() {
   return (
     <>
       <span>{session.user?.username}</span>
+      {session.setupRequired && <span>Setup required</span>}
+      {session.tokenRequired && <span>Code required</span>}
+      {session.onboardingActive && <span>Onboarding active</span>}
       {!session.user && !session.loading && <span>Signed out</span>}
       {session.can("users.manage") && <span>Admin controls</span>}
       {session.user?.must_change_password && <span>Rotation required</span>}
@@ -41,6 +44,15 @@ function Probe() {
         Save account
       </button>
       <button onClick={() => void session.logout()}>Sign out</button>
+      <button
+        onClick={() => {
+          session.startOnboarding();
+          void session.refreshSession();
+        }}
+      >
+        Connect setup session
+      </button>
+      <button onClick={session.completeOnboarding}>Finish onboarding</button>
       <button onClick={() => void session.login("admin", "password123")}>
         Sign in
       </button>
@@ -67,6 +79,39 @@ beforeEach(() => {
   });
 });
 describe("account session updates", () => {
+  it("exposes setup token requirements and keeps onboarding active after loading the new account", async () => {
+    vi.mocked(request).mockImplementation(async (path) => {
+      if (path === "setup")
+        return { required: true, completed: false, token_required: true };
+      if (path === "me")
+        return { id: "admin", username: "new-admin", platform_admin: true };
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Code required")).toBeVisible();
+    expect(screen.getByText("Setup required")).toBeVisible();
+    expect(request).not.toHaveBeenCalledWith("me");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Connect setup session" }),
+    );
+    expect(await screen.findByText("new-admin")).toBeVisible();
+    expect(screen.queryByText("Setup required")).not.toBeInTheDocument();
+    expect(screen.queryByText("Code required")).not.toBeInTheDocument();
+    expect(screen.getByText("Onboarding active")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Finish onboarding" }),
+    );
+    expect(screen.queryByText("Onboarding active")).not.toBeInTheDocument();
+  });
   it("updates active session observers on logout and login, without retaining private cached resources", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, gcTime: 0 } },

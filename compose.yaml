@@ -14,8 +14,8 @@ services:
       # and open ports 80/443. The dashboard is then served at https://<domain>.
       # STARTSHIP_ACME_EMAIL: you@example.com
       # STARTSHIP_DASHBOARD_DOMAIN: startship.example.com
-      # First run prints admin credentials: docker compose logs startship
-      # Sign in and change the temporary password to complete setup.
+      # First-run setup code (from a local terminal):
+      # docker compose exec startship curl -fsS --unix-socket /data/startship.sock http://localhost/api/setup/token
       # Or seed credentials without a forced change (only on an empty database):
       # STARTSHIP_ADMIN_USER: admin
       # STARTSHIP_ADMIN_PASSWORD: change-this-password

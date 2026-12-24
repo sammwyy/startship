@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/tls"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,8 @@ type Server struct {
 	oom                  oomGuard
 	loginLimits          loginLimiter
 	totpLimits           loginLimiter
+	setupMu              sync.Mutex
+	setupToken           string
 	buildBotMu           sync.Mutex
 	buildBotSlots        chan struct{}
 	buildBotQueue        int
@@ -267,36 +270,53 @@ func (a *Server) insertUser(user, pass string, pending, personal bool) (string, 
 		return "", e
 	}
 	defer tx.Rollback()
-	id := randomID()
-	var existing int
-	if e = tx.QueryRow("SELECT count(*) FROM users").Scan(&existing); e != nil {
+	id, ws, e := a.insertUserTx(tx, accountProfile{Username: user}, string(hash), pending, personal, "")
+	if e != nil {
 		return "", e
-	}
-	if _, e = tx.Exec("INSERT INTO users(id,username,password,must_change_password) VALUES(?,?,?,?)", id, user, string(hash), pending); e != nil {
-		return "", e
-	}
-	if existing == 0 {
-		if _, e = a.grant(tx, id, platformAdminRole, scopePlatform, "", "setup"); e != nil {
-			return "", e
-		}
-	}
-	var changes []Record
-	if personal {
-		ws := Record{ID: randomID(), Kind: "workspaces", Owner: id, Name: user + "'s Workspace", Created: time.Now().UTC()}
-		b, _ := json.Marshal(ws)
-		if _, e = tx.Exec("INSERT INTO records VALUES(?,?,?,?,?)", ws.ID, ws.Kind, id, "", string(b)); e != nil {
-			return "", e
-		}
-		if _, e = a.grant(tx, id, "administrator", scopeWorkspace, ws.ID, "setup"); e != nil {
-			return "", e
-		}
-		changes = append(changes, ws)
 	}
 	if e := tx.Commit(); e != nil {
 		return "", e
 	}
-	a.store.Notify(changes...)
+	if personal {
+		a.store.Notify(ws)
+	}
 	return id, nil
+}
+
+func (a *Server) insertUserTx(tx *sql.Tx, profile accountProfile, hash string, pending, personal bool, workspaceName string) (string, Record, error) {
+	id := randomID()
+	var existing int
+	if err := tx.QueryRow("SELECT count(*) FROM users").Scan(&existing); err != nil {
+		return "", Record{}, err
+	}
+	if _, err := tx.Exec("INSERT INTO users(id,username,display_name,email,password,must_change_password) VALUES(?,?,?,?,?,?)",
+		id, profile.Username, profile.DisplayName, profile.Email, hash, pending); err != nil {
+		return "", Record{}, err
+	}
+	if existing == 0 {
+		if _, err := a.grant(tx, id, platformAdminRole, scopePlatform, "", "setup"); err != nil {
+			return "", Record{}, err
+		}
+	}
+	if !personal {
+		return id, Record{}, nil
+	}
+	if workspaceName == "" {
+		name := profile.DisplayName
+		if name == "" {
+			name = profile.Username
+		}
+		workspaceName = name + "'s Workspace"
+	}
+	ws := Record{ID: randomID(), Kind: "workspaces", Owner: id, Name: workspaceName, Created: time.Now().UTC()}
+	b, _ := json.Marshal(ws)
+	if _, err := tx.Exec("INSERT INTO records VALUES(?,?,?,?,?)", ws.ID, ws.Kind, id, "", string(b)); err != nil {
+		return "", Record{}, err
+	}
+	if _, err := a.grant(tx, id, "administrator", scopeWorkspace, ws.ID, "setup"); err != nil {
+		return "", Record{}, err
+	}
+	return id, ws, nil
 }
 
 // resetPassword sets a temporary password that must be replaced at the next sign-in.
@@ -368,7 +388,7 @@ func (a *Server) api() http.Handler {
 			a.servePublicStatus(w, r, p[2])
 			return
 		}
-		if localRequest(r) && len(p) > 1 && (p[1] == "login" || p[1] == "refresh" || p[1] == "logout" || p[1] == "setup" && r.Method != "GET" || p[1] == "me" && r.Method != "GET") {
+		if localRequest(r) && len(p) > 1 && (p[1] == "login" || p[1] == "refresh" || p[1] == "logout" || p[1] == "me" && r.Method != "GET") {
 			fail(w, 400, "this operation requires an HTTP login session, not the local admin socket")
 			return
 		}
@@ -393,39 +413,7 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		if p[1] == "setup" {
-			if r.Method == "GET" {
-				var n int
-				a.store.DB.QueryRow("SELECT count(*) FROM users").Scan(&n)
-				reply(w, 200, map[string]bool{"required": n == 0, "completed": a.setupComplete()})
-				return
-			}
-			if r.Method != "POST" {
-				fail(w, 405, "method not allowed")
-				return
-			}
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			var n int
-			a.store.DB.QueryRow("SELECT count(*) FROM users").Scan(&n)
-			if n != 0 {
-				fail(w, 409, "already configured")
-				return
-			}
-			var v struct{ Username, Password string }
-			if decode(w, r, &v) != nil {
-				fail(w, 400, "invalid JSON")
-				return
-			}
-			id, e := a.createUser(v.Username, v.Password)
-			if e != nil {
-				fail(w, 400, e.Error())
-				return
-			}
-			if e := a.markSetupComplete(); e != nil {
-				fail(w, 500, "setup failed")
-				return
-			}
-			reply(w, 201, map[string]string{"id": id})
+			a.setupAPI(w, r, p[2:])
 			return
 		}
 		if len(p) == 2 && r.Method == "POST" {
@@ -550,6 +538,10 @@ func (a *Server) api() http.Handler {
 			return
 		}
 		x := a.accessFor(s)
+		if len(p) == 3 && p[1] == "system" && p[2] == "network-detect" {
+			a.networkDetectAPI(w, r, x)
+			return
+		}
 		if a.buildBotAPI(w, r, p, x) {
 			return
 		}

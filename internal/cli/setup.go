@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,9 @@ import (
 )
 
 const setupUsage = `usage: startship setup|init [options]
+       startship setup token [--regenerate]
+  Show or regenerate the dashboard setup code through the local Unix socket.
+
   Interactive onboarding: panel access, Git source and domain policies.
   Prompts on a terminal; answers every unanswered question with its
   recommended value under --non-interactive.
@@ -181,6 +185,9 @@ func (c *cli) setupProbes() setup.Probes {
 }
 
 func (c *cli) runSetup(args []string) error {
+	if len(args) > 0 && args[0] == "token" {
+		return c.runSetupToken(args[1:])
+	}
 	o, err := parseSetupArgs(args)
 	if err != nil {
 		return err
@@ -252,6 +259,53 @@ func (c *cli) runSetup(args []string) error {
 			fmt.Fprintln(c.out, "For automatic HTTPS, configure the Node ACME account in a workspace’s Certificates and allow HTTP-01 on port 80.")
 		}
 	}
+	return nil
+}
+
+func (c *cli) runSetupToken(args []string) error {
+	method, endpoint := "GET", "setup/token"
+	if len(args) == 1 && (args[0] == "--regenerate" || args[0] == "regenerate") {
+		method, endpoint = "POST", "setup/token/regenerate"
+	} else if len(args) != 0 {
+		return errors.New("usage: startship setup token [--regenerate]")
+	}
+	local := *c
+	local.Token, local.Refresh = "", ""
+	local.socketPermissionDenied = false
+	if socket := os.Getenv("STARTSHIP_SOCKET"); socket != "" {
+		if !filepath.IsAbs(socket) {
+			return errors.New("STARTSHIP_SOCKET must be an absolute path")
+		}
+		local.Server = (&url.URL{Scheme: "unix", Path: socket}).String()
+	} else if !strings.HasPrefix(local.Server, "unix:///") {
+		local.Server = "unix:///run/startship/startship.sock"
+	}
+	res, err := local.request(method, endpoint, nil)
+	if err != nil {
+		return fmt.Errorf("local setup code: %w", err)
+	}
+	payload, _ := res.(map[string]any)
+	token, _ := payload["token"].(string)
+	if token == "" {
+		return errors.New("the daemon did not return a setup code")
+	}
+	heading, reset := "", ""
+	if c.stdoutTerminal() && os.Getenv("NO_COLOR") == "" {
+		heading, reset = "\033[1;36m", "\033[0m"
+	}
+	fmt.Fprintf(c.out, "%sStartship dashboard setup%s\n\n", heading, reset)
+	if port, _ := payload["port"].(string); port != "" {
+		fmt.Fprintf(c.out, "  Dashboard port: %s\n", port)
+	}
+	if urls, _ := payload["urls"].([]any); len(urls) > 0 {
+		fmt.Fprintln(c.out, "  Open a dashboard URL:")
+		for _, value := range urls {
+			if origin, ok := value.(string); ok {
+				fmt.Fprintf(c.out, "    %s\n", origin)
+			}
+		}
+	}
+	fmt.Fprintf(c.out, "\n  Paste this setup code into the dashboard: %s%s%s\n", heading, token, reset)
 	return nil
 }
 

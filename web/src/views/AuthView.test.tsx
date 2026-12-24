@@ -8,6 +8,8 @@ import { AuthView } from "./AuthView";
 const state = vi.hoisted(() => ({
   force: false,
   setup: false,
+  tokenRequired: false,
+  onboardingActive: false,
   login: vi.fn(),
   logout: vi.fn(),
   updateAccount: vi.fn(),
@@ -30,6 +32,8 @@ const view = () => (
 beforeEach(() => {
   state.force = false;
   state.setup = false;
+  state.tokenRequired = false;
+  state.onboardingActive = false;
   state.totp = null;
 });
 describe("authentication forms", () => {
@@ -62,7 +66,7 @@ describe("authentication forms", () => {
     await user.type(screen.getByLabelText("Username"), "admin");
     await user.type(screen.getByLabelText("Password"), "admin-password");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(state.login).toHaveBeenCalledWith("admin", "admin-password", false);
+    expect(state.login).toHaveBeenCalledWith("admin", "admin-password");
   });
   it("uses the same instance screen to set up the first administrator", () => {
     state.setup = true;
@@ -74,6 +78,18 @@ describe("authentication forms", () => {
       "autocomplete",
       "new-password",
     );
+  });
+  it("shows the setup-code gate when required and retains active onboarding", () => {
+    state.setup = true;
+    state.tokenRequired = true;
+    const { rerender } = render(view());
+    expect(screen.getByLabelText("Setup code")).toBeVisible();
+    state.setup = false;
+    state.tokenRequired = false;
+    state.onboardingActive = true;
+    rerender(view());
+    expect(screen.getByLabelText("Setup code")).toBeVisible();
+    expect(screen.queryByText("Sign in to Startship")).not.toBeInTheDocument();
   });
   it("replaces password sign-in with the authenticator challenge", async () => {
     state.totp = "verify";

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,66 @@ func fakeProbes(ifaces ...daemonconfig.NetworkInterface) *setup.Probes {
 		Interfaces: func() ([]daemonconfig.NetworkInterface, error) { return ifaces, nil },
 		LookPath:   func(string) (string, error) { return "", os.ErrNotExist },
 		Processes:  func() ([]string, error) { return nil, nil },
+	}
+}
+
+func TestSetupTokenUsesUnixSocket(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STARTSHIP_SOCKET", path)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Error("setup sent saved remote credentials to the socket")
+		}
+		var token string
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/setup/token":
+			token = "AAAA-BBBB-CCCC-DDDD"
+		case "POST /api/setup/token/regenerate":
+			token = "EEEE-FFFF-GGGG-HHHH"
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"token": token, "port": "9011", "urls": []string{"http://localhost:9011", "http://192.168.0.2:9011"},
+		})
+	})}
+	go srv.Serve(l)
+	t.Cleanup(func() { srv.Close() })
+	for _, tc := range []struct {
+		arg, token string
+	}{{"", "AAAA-BBBB-CCCC-DDDD"}, {"--regenerate", "EEEE-FFFF-GGGG-HHHH"}, {"regenerate", "EEEE-FFFF-GGGG-HHHH"}} {
+		var out bytes.Buffer
+		c := &cli{config: config{Server: "https://remote.invalid", Token: "sst_remote"}, out: &out, client: http.DefaultClient}
+		args := []string{"setup", "token"}
+		if tc.arg != "" {
+			args = append(args, tc.arg)
+		}
+		if err := c.run(args); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{tc.token, "Dashboard port: 9011", "http://localhost:9011", "http://192.168.0.2:9011"} {
+			if !strings.Contains(out.String(), want) {
+				t.Fatal(out.String())
+			}
+		}
+		if strings.Contains(out.String(), "\033") {
+			t.Fatal("non-terminal output contains ANSI escapes")
+		}
+	}
+	var out bytes.Buffer
+	c := &cli{out: &out, client: http.DefaultClient}
+	if err := c.run([]string{"setup", "token", "--wrong"}); err == nil || out.Len() != 0 {
+		t.Fatal("invalid setup token arguments were accepted")
+	}
+	t.Setenv("STARTSHIP_SOCKET", filepath.Join(t.TempDir(), "missing.sock"))
+	if err := c.run([]string{"setup", "token"}); err == nil || !strings.Contains(err.Error(), "local setup code") || out.Len() != 0 {
+		t.Fatal("unavailable setup socket was not reported", err)
 	}
 }
 

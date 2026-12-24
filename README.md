@@ -37,9 +37,9 @@ Use the systemd installer on a Linux amd64 or arm64 server with Git, curl, and a
 curl -fsSL https://raw.githubusercontent.com/sammwyy/startship/main/install.sh -o install.sh && sudo sh install.sh
 ```
 
-On a first install from a terminal, the installer starts the `startship setup` wizard unless you specify a dashboard listener or domain or pass `--no-setup`. It detects Tailscale, Cloudflare Tunnel, WireGuard and public interfaces, recommends how to expose the dashboard, and sets Git source and domain policies. Use `--setup-mode solo|team` for unattended first-run setup, or `sudo startship setup` to change the answers later.
+On a first install from a terminal, the installer shows the dashboard URLs and a setup code. The code lives in the daemon's memory only and is never written to its logs. Retrieve it locally with `sudo startship setup token`, or replace it with `sudo startship setup token --regenerate`.
 
-1. Find the temporary administrator credentials with `sudo journalctl -u startshipd`. Open `http://localhost:9000` on the host or through a private tunnel, sign in, and change the temporary password. Keep the dashboard listener private.
+1. Open a dashboard URL on a trusted network, paste the setup code, and create your administrator account. Configure the dashboard's exposure during setup to keep it reachable only by trusted clients.
 2. In a workspace, open **Projects → New project**. Enter a **Git** URL and branch or upload a **ZIP file**. If you've [connected GitHub](https://docs.startship.sh/start/first-deployment/#connect-a-github-account) using a dashboard URL reachable by GitHub over HTTPS, you can also pick a repository from your GitHub App installation. Review the stages under **Pipeline**.
 3. Open **Deployments → Deploy** to start a release and follow its build output. Once it's ready, connect a hostname and path under **Domains** to serve it through the application router, not the dashboard listener.
 

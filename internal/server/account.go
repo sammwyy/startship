@@ -149,37 +149,48 @@ func (a *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	now := time.Now().Unix()
-	expires := now + int64(sessionTTL/time.Second)
-	sid, refresh := randomID(), randomID()
-	ip := peerIP(r)
-	var state totpState
-	err = tx.QueryRow(`INSERT INTO sessions(id,user_id,expires,refresh_digest,logged_at,last_activity_at,ip,user_agent)
-		SELECT ?,id,?,?,?,?,?,? FROM users WHERE id=? AND password=?
-		RETURNING (SELECT CASE WHEN totp_secret_id IS NOT NULL THEN 'verify' WHEN `+totpRequiredSQL+` THEN 'enroll' ELSE '' END FROM users WHERE id=sessions.user_id)`,
-		sid, expires, digestToken(refresh), now, now, ip, trimMetadata(r.UserAgent(), 512), uid, hash).Scan(&state)
+	session, err := createLoginSession(tx, r, uid, hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, http.StatusUnauthorized, invalidLogin)
 		return
-	}
-	if err != nil {
-		fail(w, 500, "session failed")
-		return
-	}
-	token, tokenExpiry, err := issueAccess(tx, sid, now, expires)
-	if err == nil {
-		_, err = tx.Exec("DELETE FROM sessions WHERE expires<=?", now)
 	}
 	if err != nil || tx.Commit() != nil {
 		fail(w, 500, "session failed")
 		return
 	}
-	ctx := context.WithValue(r.Context(), sessionKey{}, sessionIdentity{userID: uid, sessionID: sid})
-	a.audit(ctx, uid, "session.login", "Signed in", scopeAccount, uid, map[string]string{"totp": string(state)})
+	a.finishLogin(w, r, uid, session)
+	reply(w, 200, map[string]string{"id": uid, "totp": string(session.state)})
+}
+
+type newLoginSession struct {
+	id, access, refresh   string
+	accessExpiry, expires int64
+	state                 totpState
+}
+
+func createLoginSession(tx *sql.Tx, r *http.Request, uid, hash string) (newLoginSession, error) {
+	now := time.Now().Unix()
+	s := newLoginSession{id: randomID(), refresh: randomID(), expires: now + int64(sessionTTL/time.Second)}
+	err := tx.QueryRow(`INSERT INTO sessions(id,user_id,expires,refresh_digest,logged_at,last_activity_at,ip,user_agent)
+		SELECT ?,id,?,?,?,?,?,? FROM users WHERE id=? AND password=?
+		RETURNING (SELECT CASE WHEN totp_secret_id IS NOT NULL THEN 'verify' WHEN `+totpRequiredSQL+` THEN 'enroll' ELSE '' END FROM users WHERE id=sessions.user_id)`,
+		s.id, s.expires, digestToken(s.refresh), now, now, peerIP(r), trimMetadata(r.UserAgent(), 512), uid, hash).Scan(&s.state)
+	if err != nil {
+		return newLoginSession{}, err
+	}
+	s.access, s.accessExpiry, err = issueAccess(tx, s.id, now, s.expires)
+	if err == nil {
+		_, err = tx.Exec("DELETE FROM sessions WHERE expires<=?", now)
+	}
+	return s, err
+}
+
+func (a *Server) finishLogin(w http.ResponseWriter, r *http.Request, uid string, s newLoginSession) {
+	ctx := context.WithValue(r.Context(), sessionKey{}, sessionIdentity{userID: uid, sessionID: s.id})
+	a.audit(ctx, uid, "session.login", "Signed in", scopeAccount, uid, map[string]string{"totp": string(s.state)})
 	a.publishAccount(uid)
-	a.setAuthCookie(w, r, accessCookie, token, tokenExpiry)
-	a.setAuthCookie(w, r, refreshCookie, refresh, expires)
-	reply(w, 200, map[string]string{"id": uid, "totp": string(state)})
+	a.setAuthCookie(w, r, accessCookie, s.access, s.accessExpiry)
+	a.setAuthCookie(w, r, refreshCookie, s.refresh, s.expires)
 }
 
 func (a *Server) refreshSession(w http.ResponseWriter, r *http.Request) {
@@ -353,8 +364,7 @@ func (a *Server) updateAccount(w http.ResponseWriter, r *http.Request, s session
 	}
 	if v.Email != nil {
 		*v.Email = strings.TrimSpace(*v.Email)
-		addr, err := mail.ParseAddress(*v.Email)
-		if *v.Email != "" && (len(*v.Email) > 254 || err != nil || addr.Address != *v.Email) {
+		if !validAccountEmail(*v.Email) {
 			fail(w, 400, "invalid email address")
 			return
 		}
@@ -465,4 +475,9 @@ func (a *Server) updateAccount(w http.ResponseWriter, r *http.Request, s session
 		log.Print("Setup complete: administrator password changed")
 	}
 	reply(w, 200, profile)
+}
+
+func validAccountEmail(email string) bool {
+	addr, err := mail.ParseAddress(email)
+	return email == "" || len(email) <= 254 && err == nil && addr.Address == email
 }

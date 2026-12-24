@@ -18,16 +18,27 @@ export interface AccountChanges {
   new_password?: string;
 }
 
+interface SetupStatus {
+  required: boolean;
+  completed?: boolean;
+  token_required?: boolean;
+}
+
 interface Session {
   user: User | null;
   loading: boolean;
   setupRequired: boolean;
+  tokenRequired: boolean;
+  onboardingActive: boolean;
   error: Error | null;
   temporaryPassword: string;
   totp: TOTPChallenge | null;
   completeTOTP: () => Promise<void>;
-  login: (username: string, password: string, setup?: boolean) => Promise<void>;
+  login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  startOnboarding: () => void;
+  refreshSession: () => Promise<void>;
+  completeOnboarding: () => void;
   updateAccount: (changes: AccountChanges) => Promise<void>;
   can: (permission: string, scope?: Scoped) => boolean;
 }
@@ -37,7 +48,11 @@ export const useSession = () => useContext(Context)!;
 async function cacheSession(client: QueryClient, account: User | null) {
   beginSessionChange();
   await client.cancelQueries();
-  client.setQueryData(["setup"], { required: false });
+  client.setQueryData<SetupStatus>(["setup"], (current) => ({
+    ...current,
+    required: false,
+    token_required: false,
+  }));
   client.setQueryData(["me"], account);
   client.removeQueries({
     predicate: (query) => !["setup", "me"].includes(String(query.queryKey[0])),
@@ -48,10 +63,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [totp, setTOTP] = useState<TOTPChallenge | null>(null);
+  const [onboardingActive, setOnboardingActive] = useState(false);
   const recentPassword = useRef("");
   const setup = useQuery({
     queryKey: ["setup"],
-    queryFn: () => request<{ required: boolean }>("setup"),
+    queryFn: () => request<SetupStatus>("setup"),
     staleTime: Infinity,
   });
   const me = useQuery({
@@ -66,6 +82,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       void cacheSession(client, null);
       setTemporaryPassword("");
       setTOTP(null);
+      setOnboardingActive(false);
       recentPassword.current = "";
     };
     const challenge = (event: Event) =>
@@ -78,8 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [client]);
   const user = me.data ?? null;
-  async function login(username: string, password: string, firstRun = false) {
-    if (firstRun) await request("setup", { username, password });
+  async function login(username: string, password: string) {
     const result = await request<{ totp?: TOTPChallenge }>("login", {
       username,
       password,
@@ -93,6 +109,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const account = await request<User>("me");
     setTemporaryPassword(account.must_change_password ? password : "");
     await cacheSession(client, account);
+  }
+  async function refreshSession() {
+    beginSessionChange();
+    const account = await request<User>("me");
+    await cacheSession(client, account);
+    client.setQueryData<SetupStatus>(["setup"], {
+      required: false,
+      completed: true,
+      token_required: false,
+    });
   }
   async function completeTOTP() {
     beginSessionChange();
@@ -111,6 +137,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setTemporaryPassword("");
     recentPassword.current = "";
     setTOTP(null);
+    setOnboardingActive(false);
   }
   async function updateAccount(changes: AccountChanges) {
     const rotatesCredentials =
@@ -149,11 +176,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         completeTOTP,
         login,
         logout,
+        onboardingActive,
+        startOnboarding: () => setOnboardingActive(true),
+        refreshSession,
+        completeOnboarding: () => setOnboardingActive(false),
         updateAccount,
         loading:
           setup.isPending ||
           (!!setup.data && !setup.data.required && me.isPending),
         setupRequired: setup.data?.required ?? false,
+        tokenRequired: setup.data?.token_required ?? false,
         error: setup.error,
         can: (permission, scope) =>
           !!(scope ? scope.permissions : user?.permissions)?.includes(

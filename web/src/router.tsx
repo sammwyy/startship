@@ -17,6 +17,7 @@ import { ErrorMessage, Loading } from "./components/ui";
 
 function SessionGate() {
   const session = useSession();
+  if (session.onboardingActive) return <AuthView />;
   if (session.loading) return <BootScreen />;
   if (session.error) return <ErrorMessage error={session.error} />;
   if (
