@@ -19,11 +19,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"syscall"
-	"text/tabwriter"
 	"time"
+
+	"golang.org/x/term"
 )
 
 type config struct {
@@ -39,6 +39,7 @@ type cli struct {
 	out                    io.Writer
 	client                 *http.Client
 	raw                    bool
+	noColor                bool
 	socketPermissionDenied bool
 	updates                *update.Client
 	binDir                 string
@@ -288,51 +289,23 @@ func (c *cli) print(v any) error {
 		return e.Encode(v)
 	}
 	if rows, ok := v.([]any); ok {
-		w := tabwriter.NewWriter(c.out, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "ID\tNAME\tSTATUS\tHOST")
-		for _, row := range rows {
-			m, ok := row.(map[string]any)
-			if !ok {
-				continue
-			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", field(m, "id"), field(m, "name"), field(m, "status"), field(m, "host"))
-		}
-		return w.Flush()
+		return c.printRecords(rows, "id", "name", "status", "host")
 	}
 	if m, ok := v.(map[string]any); ok {
-		keys := make([]string, 0, len(m))
-		for k := range m {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			fmt.Fprintf(c.out, "%s: %v\n", k, m[k])
-		}
-		return nil
+		return c.printObject(m)
 	}
 	return json.NewEncoder(c.out).Encode(v)
 }
 func field(m map[string]any, k string) string { s, _ := m[k].(string); return s }
 
-const usage = `startship [--json] COMMAND
-  config [--config PATH] path|show|get KEY|set KEY VALUE...|unset KEY
-                                 edit daemon TOML, not saved login settings
-  setup|init [--non-interactive] [--mode solo|team] [--exposure loopback|tunnel|vpn|proxy|domain]
-                                 onboarding wizard: panel access, Git and domain policies (setup --help)
-  users list|create USER|rename USER NAME|reset-password USER|delete USER
-  roles list|get ROLE|create NAME|edit ROLE|delete ROLE
-    --clone-of ROLE (create only) --name NAME (edit) --color HEX --icon ICON
-    --perm p,...                  repeatable; replaces permissions; '' clears
-  permissions                    permission catalog and role icons
-  grant USER ROLE [--workspace W | --project P]
-  revoke USER ROLE [--workspace W | --project P]
-  assignments list [--user U] [--workspace W | --project P]
-  members WORKSPACE | workspaces members WORKSPACE
-  overrides list workspace|project TARGET
-  overrides set workspace|project TARGET --role R|--user U [--allow p,...] [--deny p,...]
-                                 empty allow/deny clears the override
-  effective [USER] [--workspace W | --project P]
-  audit [--workspace W]
+const usage = `Usage: startship [--json] [--no-color] COMMAND
+
+Global options
+  --json                         Print API responses as JSON (place before logs).
+  --no-color                     Disable terminal colors.
+  help                           Show this command reference.
+
+Auth & Account
   login [SERVER]                 prompt for username and password
   logout | whoami | passwd       session and account management
   totp [status | enroll [--yes] | verify | disable]  manage your HTTP session's authenticator
@@ -343,6 +316,8 @@ const usage = `startship [--json] COMMAND
   account token create NAME [--workspaces W1,W2 | --all] [--admin]
                     [--expires DAYS] [--no-api] [--no-mcp]
   account token revoke TOKEN_ID
+
+Workspaces & Projects
   activity workspace|project TARGET [--follow]
   workspaces list|get ID|create NAME|rename ID NAME|delete ID
   transfer plan KIND ID | transfer copy|move KIND ID DESTINATION [--only | --include KIND:ID ...] [--detach-routes]
@@ -379,10 +354,6 @@ const usage = `startship [--json] COMMAND
   integrations github disconnect WORKSPACE INTEGRATION [--yes]
   projects create NAME WORKSPACE --zip FILE
   projects env get ID | projects env set ID KEY=VALUE...
-  deploy PROJECT [--environment NAME|ID] [--wait] [--no-cache]
-  redeploy PROJECT [RELEASE] [--wait]
-  deployments list [PROJECT] | deployments get RELEASE
-  deployments slowdown RELEASE   inspect the stage timing comparison
   environments PROJECT
   env-groups list WORKSPACE
   env-groups create WORKSPACE NAME
@@ -393,21 +364,20 @@ const usage = `startship [--json] COMMAND
   env-groups import WORKSPACE GROUP FILE|-
   env-groups link|unlink WORKSPACE GROUP PROJECT ENVIRONMENT
   env diff PROJECT SOURCE TARGET [--sync-missing]
-  canary status|start|configure|set-weight|promote|abort PROJECT [--environment ENV]
-  routing list PROJECT [--environment ENV]
-  routing add-redirect PROJECT --path PATH --target TARGET [--match exact|prefix|wildcard] [--status 302] [--preserve-query]
-  routing add-rewrite PROJECT --path PATH --target TARGET [--match exact|prefix|wildcard]
-  routing add-header PROJECT --path PATH --name NAME [--action set|append|remove] [--value VALUE]
-  routing remove PROJECT --index INDEX
-  routing test PROJECT --path PATH [--method GET]
-                                 All routing commands accept --environment ENV and --json.
-    --weight 0..100 --sticky[=false] --header-override[=false] --source RELEASE
-    --max-5xx PERCENT --min-requests COUNT | --no-guardrail
   environment create PROJECT JSON | environment update PROJECT ENVIRONMENT JSON
   environment archive PROJECT ENVIRONMENT | environment inputs PROJECT ENVIRONMENT [JSON]
   environment access PROJECT ENVIRONMENT [JSON]
   environment secrets|set-secret|revoke-secret PROJECT ENVIRONMENT [NAME]
   environment bindings|bind|unbind PROJECT ENVIRONMENT [JSON|BINDING_ID]
+
+Deployments & Logs
+  deploy PROJECT [--environment NAME|ID] [--wait] [--no-cache]
+  redeploy PROJECT [RELEASE] [--wait]
+  deployments list [PROJECT] | deployments get RELEASE
+  deployments slowdown RELEASE   inspect the stage timing comparison
+  canary status|start|configure|set-weight|promote|abort PROJECT [--environment ENV]
+    --weight 0..100 --sticky[=false] --header-override[=false] --source RELEASE
+    --max-5xx PERCENT --min-requests COUNT | --no-guardrail
   maintenance status PROJECT [--environment NAME|ID]
   maintenance on PROJECT [--environment NAME|ID] [--headline TEXT] [--message TEXT]
                  [--retry-after SECONDS] [--eta TEXT] [--bypass-cidr CIDR,...] [--bypass-token TOKEN]
@@ -421,8 +391,6 @@ const usage = `startship [--json] COMMAND
   requests show|curl|replay PROJECT REQUEST_ID [--environment NAME|ID]
   requests capture PROJECT on|off [--bodies|--no-bodies] [--environment NAME|ID]
   requests clear PROJECT [--environment NAME|ID]
-  protection status PROJECT [--environment NAME|ID | --previews]
-  protection set PROJECT JSON|- [--environment NAME|ID | --previews]
   rollback PROJECT ENVIRONMENT RELEASE --confirm-compatibility [--wait]
   promote PROJECT --from ENVIRONMENT --to ENVIRONMENT --release RELEASE --confirm [--rebuild-if-incompatible] [--wait]
   config sync PROJECT --from ENVIRONMENT --to ENVIRONMENT [--apply SOURCE_VERSION TARGET_VERSION]
@@ -439,11 +407,23 @@ const usage = `startship [--json] COMMAND
                                  JSON level/severity/lvl or plain-text prefixes;
                                  --json after logs keeps only JSON lines (JSONL)
   containers list [PROJECT] | containers get ID
-  routes list [PROJECT] | routes add PROJECT CONTAINER HOST [PATH] | routes rm ID
-  routes update ID JSON          edit an existing route
-  routes eligible PROJECT [--environment ID]
-  routes list|add PROJECT ... [--environment ID]
-  routes get|update|rm PROJECT ID ... --environment ID
+  traffic PROJECT | detect JSON
+  uptime PROJECT [enable|disable] project health history and incidents
+  cron list PROJECT              list scheduled jobs for a project
+  cron create PROJECT --name NAME --schedule EXPR --command CMD [--container ID] [--timezone TZ] [--timeout SEC] [--disable]
+  cron update PROJECT JOB [--name NAME] [--schedule EXPR] [--command CMD] [--container ID] [--timezone TZ] [--timeout SEC] [--enable|--disable]
+  cron enable|disable|delete|run PROJECT JOB
+  cron runs PROJECT JOB [--limit N]
+  cron logs PROJECT RUN_ID       inspect stdout/stderr logs for a scheduled job run
+  build-bot list WORKSPACE
+  build-bot create WORKSPACE CONFIG.json
+  build-bot update WORKSPACE PROJECT CONFIG.json
+  build-bot show|delete|runs|artifacts WORKSPACE PROJECT
+  build-bot trigger WORKSPACE PROJECT [--branch REF | --tag TAG] [--version VERSION]
+  build-bot logs WORKSPACE PROJECT RUN
+  build-bot download WORKSPACE PROJECT VERSION ARTIFACT OUTPUT
+
+Apps & Services
   catalog [refresh [WORKSPACE]]   service engines, versions and ports
   apps recipes [list|show RECIPE|refresh [WORKSPACE]]
   apps ls WORKSPACE | apps show WORKSPACE APP
@@ -483,6 +463,20 @@ const usage = `startship [--json] COMMAND
   backups restore WORKSPACE ID --service ID   restores into a new volume; the old one is kept until confirmed
   backups restores WORKSPACE | backups restore-confirm|restore-rollback WORKSPACE RESTORE
   backups inspect FILE|DIR | backups unpack FILE|DIR TARGET_DIR   offline, no server needed
+
+Networking & Domains
+  routing list PROJECT [--environment ENV]
+  routing add-redirect PROJECT --path PATH --target TARGET [--match exact|prefix|wildcard] [--status 302] [--preserve-query]
+  routing add-rewrite PROJECT --path PATH --target TARGET [--match exact|prefix|wildcard]
+  routing add-header PROJECT --path PATH --name NAME [--action set|append|remove] [--value VALUE]
+  routing remove PROJECT --index INDEX
+  routing test PROJECT --path PATH [--method GET]
+                                 All routing commands accept --environment ENV and --json.
+  routes list [PROJECT] | routes add PROJECT CONTAINER HOST [PATH] | routes rm ID
+  routes update ID JSON          edit an existing route
+  routes eligible PROJECT [--environment ID]
+  routes list|add PROJECT ... [--environment ID]
+  routes get|update|rm PROJECT ID ... --environment ID
   domains list WORKSPACE
   domains add WORKSPACE DOMAIN [--subdomains]
   domains policy WORKSPACE DOMAIN apex|descendants all|selected|restricted|off [--detach]
@@ -513,25 +507,6 @@ const usage = `startship [--json] COMMAND
                                  --json --follow prints new events as NDJSON
                                  durations: 30s/15m/1h/7d; sizes: 10MB/512KB
   workspaces domains ...         alias for domains; quote wildcard names
-  traffic PROJECT | detect JSON | version
-  uptime PROJECT [enable|disable] project health history and incidents
-  cron list PROJECT              list scheduled jobs for a project
-  cron create PROJECT --name NAME --schedule EXPR --command CMD [--container ID] [--timezone TZ] [--timeout SEC] [--disable]
-  cron update PROJECT JOB [--name NAME] [--schedule EXPR] [--command CMD] [--container ID] [--timezone TZ] [--timeout SEC] [--enable|--disable]
-  cron enable|disable|delete|run PROJECT JOB
-  cron runs PROJECT JOB [--limit N]
-  cron logs PROJECT RUN_ID       inspect stdout/stderr logs for a scheduled job run
-  build-bot list WORKSPACE
-  build-bot create WORKSPACE CONFIG.json
-  build-bot update WORKSPACE PROJECT CONFIG.json
-  build-bot show|delete|runs|artifacts WORKSPACE PROJECT
-  build-bot trigger WORKSPACE PROJECT [--branch REF | --tag TAG] [--version VERSION]
-  build-bot logs WORKSPACE PROJECT RUN
-  build-bot download WORKSPACE PROJECT VERSION ARTIFACT OUTPUT
-  notifications list|log WORKSPACE
-  notifications add WORKSPACE --name NAME --kind discord|slack|webhook --url URL [--events EVENT,...] [--enable]
-  notifications update WORKSPACE CHANNEL_ID [--name NAME] [--kind KIND] [--url URL] [--events EVENT,...] [--enable|--disable]
-  notifications remove|test WORKSPACE CHANNEL_ID
   interfaces                     list host network interfaces available for listening
   dashboard [show]               show active dashboard listeners, HTTPS domain, and trusted proxies
   dashboard set [--listen ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--port PORT]
@@ -539,6 +514,37 @@ const usage = `startship [--json] COMMAND
   router [show]                  show active router settings and startup overrides
   router set [--http ADDR[,ADDR]] [--https ADDR[,ADDR]] [--interface IFACE[,IFACE]|any] [--http-port PORT] [--https-port PORT]
   router disable | router enable  apply and save changes without a restart (Platform Admin)
+  status-page show WORKSPACE
+  status-page set WORKSPACE [--slug SLUG] [--title TITLE] [--projects ID,NAME,...] [--enable|--disable]
+
+Access & Security
+  users list|create USER|rename USER NAME|reset-password USER|delete USER
+  roles list|get ROLE|create NAME|edit ROLE|delete ROLE
+    --clone-of ROLE (create only) --name NAME (edit) --color HEX --icon ICON
+    --perm p,...                  repeatable; replaces permissions; '' clears
+  permissions                    permission catalog and role icons
+  grant USER ROLE [--workspace W | --project P]
+  revoke USER ROLE [--workspace W | --project P]
+  assignments list [--user U] [--workspace W | --project P]
+  members WORKSPACE | workspaces members WORKSPACE
+  overrides list workspace|project TARGET
+  overrides set workspace|project TARGET --role R|--user U [--allow p,...] [--deny p,...]
+                                 empty allow/deny clears the override
+  effective [USER] [--workspace W | --project P]
+  audit [--workspace W]
+  protection status PROJECT [--environment NAME|ID | --previews]
+  protection set PROJECT JSON|- [--environment NAME|ID | --previews]
+
+System & Config
+  config [--config PATH] path|show|get KEY|set KEY VALUE...|unset KEY
+                                 edit daemon TOML, not saved login settings
+  setup|init [--non-interactive] [--mode solo|team] [--exposure loopback|tunnel|vpn|proxy|domain]
+                                 onboarding wizard: panel access, Git and domain policies (setup --help)
+  version
+  notifications list|log WORKSPACE
+  notifications add WORKSPACE --name NAME --kind discord|slack|webhook --url URL [--events EVENT,...] [--enable]
+  notifications update WORKSPACE CHANNEL_ID [--name NAME] [--kind KIND] [--url URL] [--events EVENT,...] [--enable|--disable]
+  notifications remove|test WORKSPACE CHANNEL_ID
   system telemetry               stream host and Docker telemetry (Platform Admin)
   system policies [show]         show platform Git source and domain security policies (Platform Admin)
   system policies totp-impact    preview two-factor enforcement impact (Platform Admin)
@@ -554,13 +560,13 @@ const usage = `startship [--json] COMMAND
   migrate detect [--platform P]  detect Openship, Dokploy, and Coolify installations (Platform Admin)
   migrate import PLATFORM (--all | --project ID[:NAME]...) (--workspace WS | --create-workspace NAME) [options]
   migrate jobs [JOB_ID]          list or inspect competitor migration jobs (Platform Admin)
-  status-page show WORKSPACE
-  status-page set WORKSPACE [--slug SLUG] [--title TITLE] [--projects ID,NAME,...] [--enable|--disable]
   update check                   CLI, daemon and latest release versions
   update [VERSION]               install the latest (or VERSION) CLI and daemon
                                  beside this binary and restart startshipd (root)
   update daemon [VERSION]        ask the connected daemon to update itself
                                  (Platform Admin; needs the installer's updater)
+
+Notes
 Names or IDs accepted for workspaces/projects/containers. JSON objects may be
 passed as '-' to read stdin. STARTSHIP_SERVER and STARTSHIP_TOKEN override config.
 Without a saved server, the local admin socket needs no login (root/startship group).
@@ -568,8 +574,56 @@ STARTSHIP_SOCKET overrides /run/startship/startship.sock; unix:///path is also a
 If unavailable, uses ` + daemonconfig.DefaultDashboardURL + `. Use login URL for remote servers.
 `
 
+func (c *cli) printUsage() error {
+	if !c.useColor() {
+		_, err := io.WriteString(c.out, usage)
+		return err
+	}
+	var out strings.Builder
+	section := true
+	for line := range strings.SplitSeq(strings.TrimSuffix(usage, "\n"), "\n") {
+		switch {
+		case strings.HasPrefix(line, "Usage: "):
+			line = tint("Usage:", bold, true) + " " + strings.TrimPrefix(line, "Usage: ")
+		case strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   "):
+			command, args, hasArgs := strings.Cut(line[2:], " ")
+			line = "  " + tint(command, cyan, true)
+			if hasArgs {
+				line += " " + args
+			}
+		case section && line != "":
+			line = tint(line, bold, true)
+		}
+		section = line == ""
+		out.WriteString(line)
+		out.WriteByte('\n')
+	}
+	_, err := io.WriteString(c.out, out.String())
+	return err
+}
+
+func (c *cli) takeLeadingOutputFlags(args []string) []string {
+	for len(args) > 0 {
+		switch args[0] {
+		case "--json":
+			c.raw = true
+		case "--no-color":
+			c.noColor = true
+		default:
+			return args
+		}
+		args = args[1:]
+	}
+	return args
+}
+
+func isLocalConfig(args []string) bool {
+	return len(args) > 0 && args[0] == "config" && (len(args) < 2 || args[1] != "sync")
+}
+
 func (c *cli) run(args []string) error {
-	if len(args) > 0 && args[0] == "config" && (len(args) < 2 || args[1] != "sync") {
+	args = c.takeLeadingOutputFlags(args)
+	if isLocalConfig(args) {
 		return c.runConfig(args[1:])
 	}
 	if len(args) > 0 && args[0] == "exec" {
@@ -587,6 +641,8 @@ func (c *cli) run(args []string) error {
 			} else {
 				c.raw = true
 			}
+		case "--no-color":
+			c.noColor = true
 		case "--wait":
 			wait = true
 		case "--no-cache":
@@ -596,8 +652,7 @@ func (c *cli) run(args []string) error {
 		}
 	}
 	if len(a) == 0 || a[0] == "help" || a[0] == "--help" {
-		fmt.Fprint(c.out, usage)
-		return nil
+		return c.printUsage()
 	}
 	cmd := a[0]
 	a = a[1:]
@@ -808,9 +863,8 @@ func (c *cli) run(args []string) error {
 			if c.raw {
 				return c.print(v)
 			}
-			w := tabwriter.NewWriter(c.out, 0, 4, 2, ' ', 0)
-			fmt.Fprintln(w, "ID\tBRANCH\tSTATUS\tADDRESS\tCOMMIT")
 			rows, _ := v.([]any)
+			cells := make([][]string, 0, len(rows))
 			for _, row := range rows {
 				m, _ := row.(map[string]any)
 				addresses, _ := m["addresses"].([]any)
@@ -822,9 +876,9 @@ func (c *cli) run(args []string) error {
 				if m["sleeping"] == true {
 					status = "sleeping"
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", field(m, "id"), field(m, "branch"), status, strings.Join(parts, ","), field(m, "commit"))
+				cells = append(cells, []string{field(m, "id"), field(m, "branch"), c.styleStatus(status), strings.Join(parts, ","), field(m, "commit")})
 			}
-			return w.Flush()
+			return c.printTable([]string{"ID", "BRANCH", "STATUS", "ADDRESS", "COMMIT"}, cells)
 		}
 	case "version":
 		fmt.Fprintln(c.out, version.Version)
@@ -1204,8 +1258,7 @@ func (c *cli) run(args []string) error {
 }
 
 func (c *cli) printDetectedPipelines(rows []any) error {
-	w := tabwriter.NewWriter(c.out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ROOT\tTEMPLATE\tRUNTIME")
+	cells := make([][]string, 0, len(rows))
 	for _, row := range rows {
 		m, _ := row.(map[string]any)
 		p, _ := m["pipeline"].(map[string]any)
@@ -1217,16 +1270,22 @@ func (c *cli) printDetectedPipelines(rows []any) error {
 				runtime += " (" + artifact + ")"
 			}
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\n", field(m, "root_dir"), field(m, "template"), runtime)
+		cells = append(cells, []string{field(m, "root_dir"), field(m, "template"), runtime})
 	}
-	return w.Flush()
+	return c.printTable([]string{"ROOT", "TEMPLATE", "RUNTIME"}, cells)
+}
+
+func (c *cli) printError(stderr *os.File, err error) {
+	color := c.colorAllowed() && term.IsTerminal(int(stderr.Fd()))
+	fmt.Fprintln(stderr, tint("error:", red, color), err)
 }
 
 func Run() {
 	c := &cli{in: bufio.NewReader(os.Stdin), out: os.Stdout, client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	if len(os.Args) > 1 && os.Args[1] == "config" && (len(os.Args) < 3 || os.Args[2] != "sync") {
-		if err := c.runConfig(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "startship:", err)
+	args := c.takeLeadingOutputFlags(os.Args[1:])
+	if isLocalConfig(args) {
+		if err := c.runConfig(args[1:]); err != nil {
+			c.printError(os.Stderr, err)
 			os.Exit(1)
 		}
 		return
@@ -1243,7 +1302,7 @@ func Run() {
 		c.pathErr, err = err, nil
 	}
 	if err != nil && !os.IsNotExist(err) {
-		fmt.Fprintln(os.Stderr, err)
+		c.printError(os.Stderr, err)
 		os.Exit(1)
 	}
 	if s := os.Getenv("STARTSHIP_SERVER"); s != "" && s != c.Server {
@@ -1252,12 +1311,12 @@ func Run() {
 	if s := os.Getenv("STARTSHIP_TOKEN"); s != "" {
 		c.Token, c.Refresh = s, ""
 	}
-	if err = c.run(os.Args[1:]); err != nil {
+	if err = c.run(args); err != nil {
 		var status terminalExit
 		if errors.As(err, &status) && status > 0 && status < 256 {
 			os.Exit(int(status))
 		}
-		fmt.Fprintln(os.Stderr, "startship:", err)
+		c.printError(os.Stderr, err)
 		os.Exit(1)
 	}
 }
