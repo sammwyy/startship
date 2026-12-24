@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -24,6 +25,16 @@ type transferRef struct {
 type transferResource struct {
 	transferRef
 	Name string `json:"name"`
+}
+
+type transferPlanResource struct {
+	transferResource
+	VolumeID string `json:"volume_id,omitempty"`
+}
+
+type transferOption struct {
+	service transferNode
+	volume  transferNode
 }
 
 type transferInput struct {
@@ -121,6 +132,36 @@ func (a *Server) transferGraph(root transferNode) []transferNode {
 	return result
 }
 
+func (a *Server) transferOptions(root transferNode, graph []transferNode) []transferOption {
+	if root.Kind != "apps" && root.Kind != "projects" {
+		return nil
+	}
+	linked := map[string]bool{}
+	for _, n := range graph {
+		if n.Kind == "services" {
+			linked[n.ID] = true
+		}
+	}
+	var options []transferOption
+	for _, s := range listResources[Service](a, "services", root.workspace()) {
+		if linked[s.ID] {
+			continue
+		}
+		option := transferOption{service: transferNode{
+			transferResource: transferResource{transferRef{"services", s.ID}, s.Name},
+			service:          s,
+		}}
+		if s.VolumeID != "" {
+			v, err := a.transferNode(transferRef{"volumes", s.VolumeID})
+			if err == nil && v.workspace() == root.workspace() {
+				option.volume = v
+			}
+		}
+		options = append(options, option)
+	}
+	return options
+}
+
 type transferBinding struct{ project, service, alias string }
 
 func (a *Server) transferBindings(ws string) []transferBinding {
@@ -183,6 +224,8 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 	defer a.transferMu.Unlock()
 	a.resourcesMu.Lock()
 	defer a.resourcesMu.Unlock()
+	networkingMu.Lock()
+	defer networkingMu.Unlock()
 	root, err := a.transferNode(in.Resource)
 	if err != nil || root.workspace() == "" || !x.memberOf(root.workspace()) || root.Kind == "projects" && !x.visible(root.project) {
 		fail(w, 404, "source resource not found")
@@ -193,14 +236,22 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 		return true
 	}
 	graph := a.transferGraph(root)
+	options := a.transferOptions(root, graph)
 	hash := sha256.New()
 	for _, n := range graph {
 		fmt.Fprintf(hash, "%s/%s/%s/%s/%s;", n.Kind, n.ID, n.service.VolumeID, n.volume.ProjectID, n.volume.ServiceID)
 	}
+	for _, option := range options {
+		fmt.Fprintf(hash, "option/%s/%s/%s;", option.service.ID, option.service.service.VolumeID, option.volume.ID)
+	}
+	networks := a.networks(root.workspace())
+	for _, network := range networks {
+		fmt.Fprintf(hash, "network/%s/%s/%v;", network.ID, network.Name, network.Members)
+	}
 	planID := fmt.Sprintf("%x", hash.Sum(nil))
 	if p[2] == "plan" {
 		type dependency struct {
-			transferResource
+			transferPlanResource
 			Allowed bool `json:"allowed"`
 		}
 		linked := []dependency{}
@@ -210,9 +261,37 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 			if n.Kind == "projects" && !x.visible(n.project) {
 				resource = transferResource{transferRef: transferRef{Kind: n.Kind}}
 			}
-			linked = append(linked, dependency{resource, allowed})
+			linked = append(linked, dependency{transferPlanResource{resource, n.service.VolumeID}, allowed})
 		}
-		reply(w, 200, map[string]any{"source_workspace_id": root.workspace(), "root": root.transferResource, "linked": linked, "plan_id": planID})
+		type availableService struct {
+			dependency
+			Volume         *dependency `json:"volume,omitempty"`
+			SharedNetworks []string    `json:"shared_networks,omitempty"`
+		}
+		available := []availableService{}
+		rootEndpoint := Endpoint{strings.TrimSuffix(root.Kind, "s"), root.ID}
+		for _, option := range options {
+			s, v := option.service, option.volume
+			item := availableService{dependency: dependency{
+				transferPlanResource{s.transferResource, s.service.VolumeID}, s.sourceAllowed(x) && s.service.NodeID == "",
+			}}
+			if v.ID != "" {
+				item.Volume = &dependency{transferPlanResource{transferResource: v.transferResource}, v.sourceAllowed(x) && v.volume.NodeID == ""}
+			}
+			for _, network := range networks {
+				if slices.Contains(network.Members, rootEndpoint) && slices.Contains(network.Members, Endpoint{"service", s.ID}) {
+					item.SharedNetworks = append(item.SharedNetworks, network.Name)
+				}
+			}
+			available = append(available, item)
+		}
+		reply(w, 200, struct {
+			SourceWorkspace string               `json:"source_workspace_id"`
+			Root            transferPlanResource `json:"root"`
+			Linked          []dependency         `json:"linked"`
+			PlanID          string               `json:"plan_id"`
+			Available       []availableService   `json:"available,omitempty"`
+		}{root.workspace(), transferPlanResource{root.transferResource, root.service.VolumeID}, linked, planID, available})
 		return true
 	}
 	if in.PlanID != "" && in.PlanID != planID {
@@ -230,9 +309,19 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 	}
 	move := p[2] == "move"
 	explicit := map[transferRef]bool{root.transferRef: true}
+	optionalServices := map[string]bool{}
 	if in.Include != nil {
 		for _, ref := range *in.Include {
 			explicit[ref] = true
+		}
+		for _, option := range options {
+			if explicit[option.service.transferRef] {
+				optionalServices[option.service.ID] = true
+				graph = append(graph, option.service)
+				if option.volume.ID != "" && !slices.ContainsFunc(graph, func(n transferNode) bool { return n.transferRef == option.volume.transferRef }) {
+					graph = append(graph, option.volume)
+				}
+			}
 		}
 	}
 	selected := []transferNode{}
@@ -319,7 +408,7 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 			}
 		}
 	}
-	result, notes, err := a.transferResources(r.Context(), x, uid, root.workspace(), dst, graph, selected, move, in.DetachRoutes)
+	result, notes, err := a.transferResources(r.Context(), x, uid, root.workspace(), dst, graph, selected, networks, optionalServices, move, in.DetachRoutes)
 	if err != nil {
 		var conflict transferConflict
 		if errors.As(err, &conflict) {
@@ -352,7 +441,120 @@ type transferVolume struct {
 	to   string
 }
 
-func (a *Server) transferResources(ctx context.Context, x *access, uid, source string, dst Record, graph, selected []transferNode, move, detachRoutes bool) ([]transferResource, []string, error) {
+type transferNetworkSplit struct {
+	from, to Network
+	members  []Endpoint
+}
+
+func (a *Server) transferNetworks(x *access, uid, source, destination string, networks []Network, ids map[transferRef]string, optionalServices map[string]bool, move bool) ([]transferWrite, []transferNetworkSplit, error) {
+	var writes []transferWrite
+	var splits []transferNetworkSplit
+	var names map[string]bool
+	for _, network := range networks {
+		var remaining, original, selected []Endpoint
+		hasOptionalService := false
+		for _, member := range network.Members {
+			if id := ids[transferRef{member.Kind + "s", member.ID}]; id != "" {
+				original = append(original, member)
+				selected = append(selected, Endpoint{member.Kind, id})
+				hasOptionalService = hasOptionalService || member.Kind == "service" && optionalServices[member.ID]
+			} else {
+				remaining = append(remaining, member)
+			}
+		}
+		if len(selected) == 0 {
+			continue
+		}
+		preserve := hasOptionalService && len(selected) > 1
+		if preserve {
+			if !x.at(source, "")["networks.manage"] || !x.at(destination, "")["networks.manage"] {
+				return nil, nil, transferConflict("preserving a shared network requires permission to manage networks in both workspaces")
+			}
+			if names == nil {
+				names = map[string]bool{}
+				for _, existing := range a.networks(destination) {
+					names[existing.Name] = true
+				}
+			}
+			if names[network.Name] {
+				return nil, nil, transferConflict("a network named " + network.Name + " already exists in the destination")
+			}
+			names[network.Name] = true
+			target := network
+			target.WorkspaceID, target.Members = destination, selected
+			if !move || len(remaining) > 0 {
+				target.ID, target.Created, target.CreatedBy = randomID(), time.Now().UTC(), uid
+			}
+			writes = append(writes, transferWrite{"networks", Record{ID: target.ID, Kind: "networks", WorkspaceID: destination}, target})
+			if move && len(remaining) == 0 {
+				continue
+			}
+			if move {
+				splits = append(splits, transferNetworkSplit{network, target, original})
+			}
+		}
+		if move {
+			network.Members = append([]Endpoint{}, remaining...)
+			writes = append(writes, transferWrite{"networks", Record{ID: network.ID, Kind: "networks", WorkspaceID: source}, network})
+		}
+	}
+	return writes, splits, nil
+}
+
+func (a *Server) stageTransferNetworkSplit(split transferNetworkSplit, undo *[]func()) error {
+	from, to := workspaceNetwork(split.from.ID), workspaceNetwork(split.to.ID)
+	*undo = append(*undo, func() {
+		if _, err := a.serviceDocker("network", "inspect", to); err == nil {
+			if _, err := a.serviceDocker("network", "rm", to); err != nil {
+				log.Printf("transfer network rollback: %v", err)
+			}
+		}
+	})
+	for _, member := range split.members {
+		_, name, ok := a.endpointInfo(member)
+		if !ok {
+			return transferConflict("a shared network member changed; review the transfer again")
+		}
+		host := endpointHost(member.Kind, name)
+		oldJoin := netJoin{Network: from, Label: "startship.network=" + split.from.ID, Names: []string{host, host + ".local"}}
+		newJoin := oldJoin
+		newJoin.Network, newJoin.Label = to, "startship.network="+split.to.ID
+		for _, w := range a.workloads(member) {
+			out, err := a.serviceDocker("container", "inspect", "--format", "{{json .NetworkSettings.Networks}}", w.Container)
+			if err != nil {
+				if message := strings.ToLower(out); strings.Contains(message, "no such container") || strings.Contains(message, "no such object") {
+					continue
+				}
+				return err
+			}
+			var attached map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(out), &attached); err != nil {
+				return err
+			}
+			if err := a.joinWorkload(w, []netJoin{newJoin}); err != nil {
+				return err
+			}
+			*undo = append(*undo, func() {
+				if _, err := a.serviceDocker("network", "disconnect", "-f", to, w.Container); err != nil {
+					log.Printf("transfer network rollback: %v", err)
+				}
+			})
+			if _, ok := attached[from]; ok {
+				if _, err := a.serviceDocker("network", "disconnect", "-f", from, w.Container); err != nil {
+					return err
+				}
+				*undo = append(*undo, func() {
+					if err := a.joinWorkload(w, []netJoin{oldJoin}); err != nil {
+						log.Printf("transfer network rollback: %v", err)
+					}
+				})
+			}
+		}
+	}
+	return nil
+}
+
+func (a *Server) transferResources(ctx context.Context, x *access, uid, source string, dst Record, graph, selected []transferNode, networks []Network, optionalServices map[string]bool, move, detachRoutes bool) ([]transferResource, []string, error) {
 	ids := map[transferRef]string{}
 	for _, n := range selected {
 		id := n.ID
@@ -360,6 +562,13 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 			id = randomID()
 		}
 		ids[n.transferRef] = id
+	}
+	if !move {
+		for _, n := range selected {
+			if n.Kind == "services" && n.service.VolumeID != "" && ids[transferRef{"volumes", n.service.VolumeID}] == "" {
+				return nil, nil, transferConflict("include service " + n.Name + "'s data volume to copy its data")
+			}
+		}
 	}
 	now := time.Now().UTC()
 	records := []transferWrite{}
@@ -378,6 +587,11 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 			notes = append(notes, "Unselected project connections were detached.")
 		}
 	}
+	networkWrites, networkSplits, err := a.transferNetworks(x, uid, source, dst.ID, networks, ids, optionalServices, move)
+	if err != nil {
+		return nil, nil, err
+	}
+	records = append(records, networkWrites...)
 	sourceStatus, err := a.statusConfig(source)
 	if err != nil {
 		return nil, nil, err
@@ -435,12 +649,6 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 				}
 			}
 			s.VolumeID = ids[transferRef{"volumes", s.VolumeID}]
-			if !move && s.VolumeID == "" && n.service.VolumeID != "" {
-				s.VolumeID = randomID()
-				v := Volume{ID: s.VolumeID, WorkspaceID: dst.ID, ServiceID: id, Name: s.Name + "-data", Created: now, CreatedBy: uid}
-				volumes = append(volumes, transferVolume{to: volumeName(v.ID)})
-				records = append(records, transferWrite{"volumes", Record{ID: v.ID, Kind: "volumes", WorkspaceID: dst.ID}, v})
-			}
 			if err := a.validateService(s); err != nil {
 				return nil, nil, transferConflict("service " + s.Name + ": " + err.Error())
 			}
@@ -509,9 +717,13 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 		records = append(records, transferWrite{"connections", Record{ID: c.ID, Kind: "connections", WorkspaceID: dst.ID}, c})
 	}
 	created := []string{}
+	var undoNetwork []func()
 	committed := false
 	defer func() {
 		if !committed {
+			for i := len(undoNetwork) - 1; i >= 0; i-- {
+				undoNetwork[i]()
+			}
 			for _, name := range created {
 				a.serviceDocker("volume", "rm", name)
 			}
@@ -544,6 +756,11 @@ func (a *Server) transferResources(ctx context.Context, x *access, uid, source s
 			if err != nil {
 				return nil, nil, err
 			}
+		}
+	}
+	for _, split := range networkSplits {
+		if err := a.stageTransferNetworkSplit(split, &undoNetwork); err != nil {
+			return nil, nil, err
 		}
 	}
 	if err := a.writeTransfer(ctx, uid, records, removedRoutes, source, sourceStatus.Projects, removeStatus, move); err != nil {
@@ -612,13 +829,6 @@ func (a *Server) splitTransferLinks(x *access, graph []transferNode, ids map[tra
 		for _, b := range a.transferBindings(ws) {
 			if (ids[transferRef{"projects", b.project}] != "") != (ids[transferRef{"services", b.service}] != "") {
 				return nil, nil, transferConflict("move bound services together, or remove the service binding " + b.alias + " first")
-			}
-		}
-		for _, n := range a.networks(ws) {
-			members := slices.DeleteFunc(slices.Clone(n.Members), func(e Endpoint) bool { return ids[transferRef{e.Kind + "s", e.ID}] != "" })
-			if len(members) != len(n.Members) {
-				n.Members = members
-				writes = append(writes, transferWrite{"networks", Record{ID: n.ID, Kind: "networks", WorkspaceID: ws}, n})
 			}
 		}
 	}

@@ -30,12 +30,48 @@ it("preselects linked resources and sends only the ones kept for copy", async ()
       .mockResolvedValueOnce({
         plan_id: "plan-id",
         linked: [
-          { kind: "services", id: "db", name: "Database", allowed: true },
+          {
+            kind: "services",
+            id: "db",
+            name: "Database",
+            allowed: true,
+            volume_id: "vol",
+          },
           {
             kind: "volumes",
             id: "vol",
             name: "Database volume",
             allowed: true,
+          },
+        ],
+        available: [
+          {
+            kind: "services",
+            id: "postgres",
+            name: "PostgreSQL",
+            allowed: true,
+            volume_id: "pg-data",
+            volume: {
+              kind: "volumes",
+              id: "pg-data",
+              name: "PostgreSQL data",
+              allowed: true,
+            },
+            shared_networks: ["forgejo"],
+          },
+          { kind: "services", id: "redis", name: "Redis", allowed: true },
+          {
+            kind: "services",
+            id: "private",
+            name: "Restricted storage",
+            allowed: true,
+            volume_id: "private-data",
+            volume: {
+              kind: "volumes",
+              id: "private-data",
+              name: "Private data",
+              allowed: false,
+            },
           },
         ],
       })
@@ -66,11 +102,36 @@ it("preselects linked resources and sends only the ones kept for copy", async ()
     });
     expect(database).toBeChecked();
     expect(volume).toBeChecked();
+    const dataVolumeMessage =
+      "Include the data volume for Database to copy this service.";
+    expect(screen.queryByText(dataVolumeMessage)).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "Destination workspace" }),
     );
     fireEvent.click(screen.getByText("Destination"));
+    const submit = screen.getByRole("button", { name: "Copy resources" });
+    const postgres = screen.getByRole("checkbox", {
+      name: /PostgreSQL Shared network: forgejo Includes PostgreSQL data/,
+    });
+    expect(postgres).not.toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Redis Service" }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Restricted storage Transfer unavailable",
+      }),
+    ).toBeDisabled();
+    fireEvent.click(postgres);
     fireEvent.click(volume);
+    expect(screen.getByText(dataVolumeMessage)).toBeInTheDocument();
+    expect(submit).toBeDisabled();
+    fireEvent.click(database);
+    expect(screen.queryByText(dataVolumeMessage)).not.toBeInTheDocument();
+    fireEvent.click(database);
+    expect(screen.getByText(dataVolumeMessage)).toBeInTheDocument();
+    fireEvent.click(volume);
+    expect(submit).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Copy resources" }));
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(
@@ -79,7 +140,12 @@ it("preselects linked resources and sends only the ones kept for copy", async ()
           resource: { kind: "projects", id: "p" },
           destination_workspace_id: "to",
           plan_id: "plan-id",
-          include: [{ kind: "services", id: "db" }],
+          include: [
+            { kind: "services", id: "db" },
+            { kind: "volumes", id: "vol" },
+            { kind: "services", id: "postgres" },
+            { kind: "volumes", id: "pg-data" },
+          ],
         },
         "POST",
       ),
@@ -95,9 +161,13 @@ it("hides a previously authorized plan while reopening and after permission is d
     this.open = true;
   };
   try {
+    const availableHeading = "Other workspace services";
     vi.mocked(request)
       .mockResolvedValueOnce({
         plan_id: "old-plan",
+        available: [
+          { kind: "services", id: "redis", name: "Redis", allowed: true },
+        ],
         linked: [
           { kind: "services", id: "db", name: "Database", allowed: true },
         ],
@@ -121,6 +191,7 @@ it("hides a previously authorized plan while reopening and after permission is d
       fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
     const expectNoPlan = () => {
       expect(screen.queryByText("Linked resources")).not.toBeInTheDocument();
+      expect(screen.queryByText(availableHeading)).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Copy resources" }),
       ).not.toBeInTheDocument();
@@ -129,6 +200,7 @@ it("hides a previously authorized plan while reopening and after permission is d
     expect(
       await screen.findByRole("checkbox", { name: "Database Service" }),
     ).toBeChecked();
+    expect(screen.getByText(availableHeading)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
     open();
     expectNoPlan();

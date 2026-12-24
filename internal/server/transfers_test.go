@@ -237,6 +237,159 @@ func TestWorkspaceTransferPartialMoveAndVolumeFailure(t *testing.T) {
 	}
 }
 
+func TestWorkspaceTransferPlanOffersUnlinkedServices(t *testing.T) {
+	f := newRBACFixture(t)
+	ws := f.workspace.ID
+	app := recipeApp{ID: "forgejo", WorkspaceID: ws, Name: "Forgejo"}
+	db := Service{ID: "db", WorkspaceID: ws, Name: "postgresql", VolumeID: "db-data"}
+	if err := f.a.saveRecipeApp(app); err != nil {
+		t.Fatal(err)
+	}
+	plan := func(kind, id string, session *http.Cookie, wantAvailable, wantAllowed bool) {
+		t.Helper()
+		body := fmt.Sprintf(`{"resource":{"kind":%q,"id":%q}}`, kind, id)
+		result := decodeBody[struct {
+			Linked    []transferPlanResource
+			Available []struct {
+				transferPlanResource
+				Allowed bool
+				Volume  struct {
+					transferPlanResource
+					Allowed bool
+				}
+				SharedNetworks []string `json:"shared_networks"`
+			}
+		}](t, accountRequest(t, f.h, "POST", "transfers/plan", body, session, 200).Body.Bytes())
+		if wantAvailable {
+			if len(result.Linked) != 0 || len(result.Available) != 1 {
+				t.Fatalf("expected an unlinked database option: %+v", result)
+			}
+			item := result.Available[0]
+			if item.ID != db.ID || item.Name != db.Name || item.Allowed != wantAllowed ||
+				item.Volume.ID != db.VolumeID || item.Volume.Allowed != wantAllowed ||
+				(kind == "apps") != slices.Equal(item.SharedNetworks, []string{"shared"}) {
+				t.Fatalf("unexpected option: %+v", item)
+			}
+		} else if result.Available != nil {
+			t.Fatalf("expected available options to be omitted: %+v", result)
+		}
+		if kind == "apps" && len(result.Linked) > 0 &&
+			(result.Linked[0].ID != db.ID || result.Linked[0].VolumeID != db.VolumeID) {
+			t.Fatalf("linked service lacks its volume ID: %+v", result.Linked)
+		}
+	}
+	plan("apps", app.ID, f.root, false, false)
+	if err := f.a.saveService(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.saveVolume(Volume{ID: db.VolumeID, WorkspaceID: ws, ServiceID: db.ID, Name: "postgres-data"}); err != nil {
+		t.Fatal(err)
+	}
+	from, to := Endpoint{"app", app.ID}, Endpoint{"service", db.ID}
+	if err := f.a.saveNetwork(Network{ID: "shared", WorkspaceID: ws, Name: "shared", Members: []Endpoint{from, to}}); err != nil {
+		t.Fatal(err)
+	}
+	plan("apps", app.ID, f.root, true, true)
+	plan("projects", f.project.ID, f.root, true, true)
+	f.assign(t, f.root, f.bobID, "administrator", scopeWorkspace, ws, 201)
+	accountRequest(t, f.h, "PUT", "overrides",
+		fmt.Sprintf(`{"subject_type":"user","subject_id":%q,"scope":"workspace","scope_id":%q,"deny":["services.manage"]}`, f.bobID, ws), f.root, 200)
+	plan("apps", app.ID, f.bob, true, false)
+	if err := f.a.saveConnection(Connection{ID: "db-link", WorkspaceID: ws, From: from, To: to, Alias: "db"}); err != nil {
+		t.Fatal(err)
+	}
+	plan("apps", app.ID, f.root, false, false)
+}
+
+func TestWorkspaceTransferCopyWithoutServiceVolumeIsRejected(t *testing.T) {
+	f := newRBACFixture(t)
+	dst := f.a.store.List("workspaces", f.bobID)[0]
+	service := Service{ID: "db", WorkspaceID: f.workspace.ID, Name: "postgresql", VolumeID: "db-data"}
+	if err := f.a.saveService(service); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.saveVolume(Volume{ID: service.VolumeID, WorkspaceID: service.WorkspaceID, ServiceID: service.ID}); err != nil {
+		t.Fatal(err)
+	}
+	var created []string
+	f.a.dockerService = func(args ...string) (string, error) {
+		if len(args) == 3 && args[0] == "volume" && args[1] == "create" {
+			created = append(created, args[2])
+		}
+		return "", nil
+	}
+	f.a.dockerStream = func(io.Writer, ...string) error { return fmt.Errorf("unexpected copy of source volume") }
+	body := fmt.Sprintf(`{"resource":{"kind":"services","id":%q},"include":[],"destination_workspace_id":%q}`, service.ID, dst.ID)
+	result := accountRequest(t, f.h, "POST", "transfers/copy", body, f.root, 409)
+	if !strings.Contains(result.Body.String(), "include service postgresql's data volume") ||
+		len(created) != 0 || len(listResources[Service](f.a, "services", dst.ID)) != 0 {
+		t.Fatalf("expected no copy side effects, got %s, commands: %v", result.Body, created)
+	}
+}
+
+func TestWorkspaceTransferExplicitUnlinkedService(t *testing.T) {
+	f := newRBACFixture(t)
+	dst := f.a.store.List("workspaces", f.bobID)[0].ID
+	ws := f.workspace.ID
+	app := recipeApp{ID: "forgejo", WorkspaceID: ws, Name: "Forgejo"}
+	db := Service{ID: "db", WorkspaceID: ws, Name: "postgresql", VolumeID: "db-data"}
+	unrelated := Service{ID: "cache", WorkspaceID: ws, Name: "redis"}
+	foreign := Service{ID: "foreign", WorkspaceID: dst, Name: "foreign"}
+	for _, s := range []Service{db, unrelated, foreign} {
+		if err := f.a.saveService(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.a.saveRecipeApp(app); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.saveVolume(Volume{ID: db.VolumeID, WorkspaceID: ws, ServiceID: db.ID}); err != nil {
+		t.Fatal(err)
+	}
+	var copies [][]string
+	f.a.dockerService = func(...string) (string, error) { return "", nil }
+	f.a.dockerStream = func(_ io.Writer, args ...string) error {
+		copies = append(copies, args)
+		return nil
+	}
+	run := func(op string, status int, include ...transferRef) []transferResource {
+		t.Helper()
+		body, _ := json.Marshal(transferInput{Resource: transferRef{"apps", app.ID}, Destination: dst, Include: &include})
+		resp := accountRequest(t, f.h, "POST", "transfers/"+op, string(body), f.root, status)
+		if status != 200 {
+			return nil
+		}
+		return decodeBody[struct{ Resources []transferResource }](t, resp.Body.Bytes()).Resources
+	}
+	serviceRef, volumeRef := transferRef{"services", db.ID}, transferRef{"volumes", db.VolumeID}
+	run("copy", 409, transferRef{"services", foreign.ID})
+	run("copy", 409, volumeRef)
+	run("copy", 409, serviceRef)
+	run("move", 409, serviceRef)
+	copied := run("copy", 200, serviceRef, volumeRef)
+	if len(copied) != 3 || len(copies) != 1 || !slices.Contains(copies[0], volumeName(db.VolumeID)+":/source:ro") {
+		t.Fatalf("unexpected copied resources: %+v; Docker commands: %v", copied, copies)
+	}
+	copyService, err := getResource[Service](f.a, "services", copied[1].ID)
+	if err != nil || copyService.VolumeID != copied[2].ID || copyService.WorkspaceID != dst {
+		t.Fatalf("copied database missing data volume: %+v (%v)", copyService, err)
+	}
+	dst = f.a.store.List("workspaces", f.rootID)[0].ID
+	link := Connection{ID: "other-link", WorkspaceID: ws, From: Endpoint{"service", unrelated.ID}, To: Endpoint{"service", db.ID}, Alias: "db"}
+	if err := f.a.saveConnection(link); err != nil {
+		t.Fatal(err)
+	}
+	run("move", 409, serviceRef, volumeRef)
+	f.a.deleteResource("connections", link.ID, ws)
+	moved := run("move", 200, serviceRef, volumeRef)
+	if len(moved) != 3 || moved[1].ID != db.ID || moved[2].ID != db.VolumeID {
+		t.Fatalf("unexpected moved resources: %+v", moved)
+	}
+	if service, err := getResource[Service](f.a, "services", unrelated.ID); err != nil || service.WorkspaceID != ws {
+		t.Fatalf("unselected service left the source: %+v (%v)", service, err)
+	}
+}
+
 func TestWorkspaceTransferMovesProjectSourceAndServiceBindings(t *testing.T) {
 	f := newRBACFixture(t)
 	f.a.dockerService = func(...string) (string, error) { return "", nil }

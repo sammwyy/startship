@@ -12,8 +12,18 @@ import "./resourceTransfer.css";
 type Kind = "projects" | "apps" | "services" | "volumes";
 type Ref = { kind: Kind; id: string };
 type Resource = Ref & { name: string };
-type Linked = Resource & { allowed: boolean };
-type Plan = { linked: Linked[]; plan_id: string };
+type PlannedResource = Resource & { volume_id?: string };
+type Linked = PlannedResource & { allowed: boolean };
+type AvailableService = Linked & {
+  volume?: Linked;
+  shared_networks?: string[];
+};
+type Plan = {
+  root?: PlannedResource;
+  linked: Linked[];
+  plan_id: string;
+  available?: AvailableService[];
+};
 type Result = { resources: Resource[]; notes: string[] };
 type Operation = "copy" | "move";
 const createPermission: Record<Kind, string> = {
@@ -77,6 +87,7 @@ function TransferDialog({
   const [operation, setOperation] = useState<Operation>("copy");
   const [destination, setDestination] = useState("");
   const [excluded, setExcluded] = useState<string[]>([]);
+  const [additional, setAdditional] = useState<string[]>([]);
   const { can } = useSession();
   const ui = useUI();
   const navigate = useNavigate();
@@ -104,6 +115,27 @@ function TransferDialog({
   const chosen = linked.filter(
     (item) => eligible(item) && !excluded.includes(key(item)),
   );
+  const canIncludeService = (item: AvailableService) =>
+    eligible(item) &&
+    (!item.volume_id || Boolean(item.volume && eligible(item.volume)));
+  const available = data?.available ?? [];
+  const extras = available
+    .filter((item) => additional.includes(item.id) && canIncludeService(item))
+    .flatMap((item) => (item.volume ? [item, item.volume] : [item]));
+  const included = [
+    ...new Map(
+      [...chosen, ...extras].map((item) => [key(item), item]),
+    ).values(),
+  ];
+  const selected = data?.root ? [data.root, ...included] : included;
+  const missingDataServices = selected.filter(
+    (item) =>
+      item.kind === "services" &&
+      item.volume_id &&
+      !included.some(
+        (volume) => volume.kind === "volumes" && volume.id === item.volume_id,
+      ),
+  );
   const action = operation === "copy" ? "Copy" : "Move";
   return (
     <ServiceModal
@@ -123,13 +155,14 @@ function TransferDialog({
         <AsyncForm
           className="service-form"
           onSubmit={async (form) => {
+            if (!target || missingDataServices.length > 0) return;
             const result = await request<Result>(
               `transfers/${operation}`,
               {
                 resource,
                 destination_workspace_id: destination,
                 plan_id: data.plan_id,
-                include: chosen.map(({ kind, id }) => ({ kind, id })),
+                include: included.map(({ kind, id }) => ({ kind, id })),
                 ...(operation === "move" && form.has("detach_routes")
                   ? { detach_routes: true }
                   : {}),
@@ -207,6 +240,57 @@ function TransferDialog({
               ))}
             </fieldset>
           )}
+          {available.length > 0 && (
+            <fieldset className="transfer-links">
+              <legend>Other workspace services</legend>
+              <p className="small muted">
+                Select only the services this workload uses. Any attached data
+                volume is included automatically.
+              </p>
+              {available.map((item) => (
+                <label className="transfer-link" key={item.id}>
+                  <input
+                    type="checkbox"
+                    checked={included.some(
+                      (selected) => key(selected) === key(item),
+                    )}
+                    disabled={!canIncludeService(item)}
+                    onChange={(event) =>
+                      setAdditional((current) =>
+                        event.target.checked
+                          ? [...current, item.id]
+                          : current.filter((id) => id !== item.id),
+                      )
+                    }
+                  />
+                  <span>
+                    {item.name}
+                    {!!item.shared_networks?.length && (
+                      <>
+                        <br />
+                        <span className="small muted">
+                          Shared network: {item.shared_networks.join(", ")}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  <span className="small muted">
+                    {!canIncludeService(item)
+                      ? "Transfer unavailable"
+                      : item.volume
+                        ? `Includes ${item.volume.name}`
+                        : "Service"}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {missingDataServices.map((service) => (
+            <div key={service.id} className="service-notice" role="status">
+              Include the data volume for {service.name} to {operation} this
+              service.
+            </div>
+          ))}
           {operation === "copy" && (
             <p className="small muted">
               Copies don’t bring over deployments, domains or published ports.
@@ -217,7 +301,11 @@ function TransferDialog({
             <button type="button" onClick={close}>
               Cancel
             </button>
-            <button type="submit" className="primary" disabled={!target}>
+            <button
+              type="submit"
+              className="primary"
+              disabled={!target || missingDataServices.length > 0}
+            >
               {action} resources
             </button>
           </div>
