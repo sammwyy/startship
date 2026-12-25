@@ -32,6 +32,14 @@ type transferPlanResource struct {
 	VolumeID string `json:"volume_id,omitempty"`
 }
 
+type transferVolumeCheck struct {
+	transferResource
+	VolumeKey         string             `json:"volume_key,omitempty"`
+	Status            string             `json:"status"`
+	Workloads         []transferResource `json:"workloads"`
+	UnlistedWorkloads int                `json:"unlisted_workloads"`
+}
+
 type transferOption struct {
 	service transferNode
 	volume  transferNode
@@ -207,7 +215,7 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 	if p[1] != "transfers" {
 		return false
 	}
-	if len(p) != 3 || !slices.Contains([]string{"plan", "copy", "move"}, p[2]) {
+	if len(p) != 3 || !slices.Contains([]string{"plan", "volume-check", "copy", "move"}, p[2]) {
 		fail(w, 404, "unknown transfer operation")
 		return true
 	}
@@ -298,14 +306,18 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 		fail(w, 409, "resource links changed; reopen the transfer to review them")
 		return true
 	}
-	dst, err := a.store.Get(in.Destination)
-	if err != nil || dst.Kind != "workspaces" || !x.visible(dst) {
-		fail(w, 404, "destination workspace not found")
-		return true
-	}
-	if dst.ID == root.workspace() {
-		fail(w, 400, "choose a different workspace")
-		return true
+	checkVolumes := p[2] == "volume-check"
+	var dst Record
+	if !checkVolumes {
+		dst, err = a.store.Get(in.Destination)
+		if err != nil || dst.Kind != "workspaces" || !x.visible(dst) {
+			fail(w, 404, "destination workspace not found")
+			return true
+		}
+		if dst.ID == root.workspace() {
+			fail(w, 400, "choose a different workspace")
+			return true
+		}
 	}
 	move := p[2] == "move"
 	explicit := map[transferRef]bool{root.transferRef: true}
@@ -338,7 +350,7 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 			fail(w, 403, "source workspace permissions do not allow transferring all selected "+n.Kind)
 			return true
 		}
-		if !n.destinationAllowed(x, dst.ID) {
+		if !checkVolumes && !n.destinationAllowed(x, dst.ID) {
 			fail(w, 403, "destination workspace permissions do not allow creating "+n.Kind)
 			return true
 		}
@@ -346,6 +358,13 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 	}
 	if len(explicit) != 0 {
 		fail(w, 409, "resource links changed; review the transfer again")
+		return true
+	}
+	if checkVolumes {
+		reply(w, 200, struct {
+			PlanID  string                `json:"plan_id"`
+			Volumes []transferVolumeCheck `json:"volumes"`
+		}{planID, a.checkTransferVolumes(x, root.workspace(), selected)})
 		return true
 	}
 	locks := []*sync.Mutex{}
@@ -424,6 +443,109 @@ func (a *Server) transfersAPI(w http.ResponseWriter, r *http.Request, p []string
 	}
 	reply(w, 200, map[string]any{"resources": result, "notes": notes})
 	return true
+}
+
+func (a *Server) checkTransferVolumes(x *access, ws string, selected []transferNode) []transferVolumeCheck {
+	volumes := []transferVolumeCheck{}
+	workloads := map[string]transferResource{}
+	var composeContainers map[string]Record
+	check := func(resource transferResource, key, dockerName, projectID string) {
+		v := transferVolumeCheck{transferResource: resource, VolumeKey: key, Workloads: []transferResource{}}
+		out, err := a.serviceDocker("ps", "-q", "--filter", "volume="+dockerName)
+		switch {
+		case err != nil:
+			v.Status = "unknown"
+		case strings.TrimSpace(out) == "":
+			v.Status = "idle"
+			if projectID != "" && a.projectTransferBusy(projectID) {
+				v.Status = "busy"
+				if p := a.visibleTransferProject(x, ws, projectID); p.ID != "" {
+					v.Workloads = append(v.Workloads, p)
+				} else {
+					v.UnlistedWorkloads++
+				}
+			}
+		default:
+			v.Status = "busy"
+			seen := map[transferRef]bool{}
+			containers := map[string]bool{}
+			for _, id := range strings.Fields(out) {
+				if containers[id] {
+					continue
+				}
+				containers[id] = true
+				workload, checked := workloads[id]
+				if !checked {
+					workload = a.transferContainerWorkload(x, ws, id, &composeContainers)
+					workloads[id] = workload
+				}
+				if workload.ID == "" {
+					v.UnlistedWorkloads++
+				} else if !seen[workload.transferRef] {
+					seen[workload.transferRef] = true
+					v.Workloads = append(v.Workloads, workload)
+				}
+			}
+		}
+		volumes = append(volumes, v)
+	}
+	for _, n := range selected {
+		switch n.Kind {
+		case "volumes":
+			check(n.transferResource, "", volumeName(n.ID), n.volume.ProjectID)
+		case "apps":
+			for _, key := range n.app.Recipe.Volumes {
+				resource := n.transferResource
+				resource.Name += " (" + key + ")"
+				check(resource, key, recipeVolume(n.ID, key), "")
+			}
+		}
+	}
+	return volumes
+}
+
+func (a *Server) visibleTransferProject(x *access, ws, id string) transferResource {
+	if p, err := a.store.Get(id); err == nil && p.Kind == "projects" && projectWorkspace(p) == ws && x.visible(p) {
+		return transferResource{transferRef{"projects", p.ID}, p.Name}
+	}
+	return transferResource{}
+}
+
+func (a *Server) transferContainerWorkload(x *access, ws, id string, composeContainers *map[string]Record) transferResource {
+	const format = `[{{json .Id}},{{json (index .Config.Labels "startship.managed")}},{{json (index .Config.Labels "startship.service")}},{{json (index .Config.Labels "startship.recipe-app")}},{{json (index .Config.Labels "startship.app")}},{{json (index .Config.Labels "com.docker.compose.project")}}]`
+	out, err := a.serviceDocker("container", "inspect", "--format", format, "--", id)
+	var fields []string
+	if err != nil || json.Unmarshal([]byte(out), &fields) != nil || len(fields) != 6 || !strings.HasPrefix(fields[0], id) {
+		return transferResource{}
+	}
+	fullID, managed, service, recipeAppID, app, composeProject := fields[0], fields[1], fields[2], fields[3], fields[4], fields[5]
+	switch {
+	case managed == "true" && service != "":
+		if s, err := getResource[Service](a, "services", service); err == nil && s.WorkspaceID == ws && s.NodeID == "" {
+			return transferResource{transferRef{"services", s.ID}, s.Name}
+		}
+	case managed == "true" && recipeAppID != "":
+		if app, err := getResource[recipeApp](a, "recipe_apps", recipeAppID); err == nil && app.WorkspaceID == ws {
+			return transferResource{transferRef{"apps", app.ID}, app.Name}
+		}
+	case managed == "true" && app != "":
+		if app, err := a.store.Get(app); err == nil && app.Kind == "apps" && x.visible(app) {
+			return a.visibleTransferProject(x, ws, app.ProjectID)
+		}
+	case strings.HasPrefix(composeProject, "startship-env-"):
+		if *composeContainers == nil {
+			*composeContainers = map[string]Record{}
+			for _, d := range a.store.List("deployments", "") {
+				if d.BuildType == "compose" && d.Container != "" {
+					(*composeContainers)[d.Container] = d
+				}
+			}
+		}
+		if d, ok := (*composeContainers)[fullID]; ok && x.visible(d) {
+			return a.visibleTransferProject(x, ws, d.ProjectID)
+		}
+	}
+	return transferResource{}
 }
 
 type transferConflict string

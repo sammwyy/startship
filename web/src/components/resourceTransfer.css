@@ -36,3 +36,57 @@
   width: auto;
   margin: 0;
 }
+
+.transfer-volume-check {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  margin-block: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.transfer-volume-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.transfer-volume-header h3,
+.transfer-volume-check p {
+  margin: 0;
+}
+
+.transfer-volume-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.transfer-volume-list li {
+  display: grid;
+  gap: 0.25rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.transfer-volume-list li + li {
+  margin-top: 0.5rem;
+}
+
+.transfer-volume-status {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.transfer-volume-status.busy {
+  color: var(--warning);
+}
