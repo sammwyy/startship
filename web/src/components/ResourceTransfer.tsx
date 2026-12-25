@@ -160,6 +160,12 @@ function TransferDialog({
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const hasBusyVolume =
+    operation === "copy" &&
+    !volumeCheck.isError &&
+    Boolean(
+      volumeCheck.data?.volumes.some((volume) => volume.status === "busy"),
+    );
   const selected = data?.root ? [data.root, ...included] : included;
   const missingDataServices = selected.filter(
     (item) =>
@@ -188,7 +194,8 @@ function TransferDialog({
         <AsyncForm
           className="service-form"
           onSubmit={async (form) => {
-            if (!target || missingDataServices.length > 0) return;
+            if (!target || missingDataServices.length > 0 || hasBusyVolume)
+              return;
             const result = await request<Result>(
               `transfers/${operation}`,
               {
@@ -398,6 +405,12 @@ function TransferDialog({
                     </ul>
                   )}
                 </div>
+                {hasBusyVolume && (
+                  <p className="small muted">
+                    When these volumes are no longer in use, click Recheck to
+                    enable copying.
+                  </p>
+                )}
               </section>
             )}
           {operation === "copy" && (
@@ -413,7 +426,9 @@ function TransferDialog({
             <button
               type="submit"
               className="primary"
-              disabled={!target || missingDataServices.length > 0}
+              disabled={
+                !target || missingDataServices.length > 0 || hasBusyVolume
+              }
             >
               {action} resources
             </button>

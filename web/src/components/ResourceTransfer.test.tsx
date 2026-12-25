@@ -324,6 +324,15 @@ describe("Copy volume check", () => {
     fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
   }
 
+  function selectDestination() {
+    const destination = screen.getByRole("button", {
+      name: "Destination workspace",
+    });
+    fireEvent.click(destination);
+    fireEvent.click(screen.getByRole("option", { name: "Destination" }));
+    return destination;
+  }
+
   it("rechecks busy volumes without losing destination or resource selections", async () => {
     const check = vi.fn().mockImplementation((body) =>
       Promise.resolve({
@@ -340,11 +349,7 @@ describe("Copy volume check", () => {
     const postgres = screen.getByRole("checkbox", {
       name: "PostgreSQL Includes Database data",
     });
-    const destination = screen.getByRole("button", {
-      name: "Destination workspace",
-    });
-    fireEvent.click(destination);
-    fireEvent.click(screen.getByRole("option", { name: "Destination" }));
+    const destination = selectDestination();
     fireEvent.click(linked);
     fireEvent.click(postgres);
     expect(await screen.findByText("In use")).toBeVisible();
@@ -356,7 +361,11 @@ describe("Copy volume check", () => {
     ).toBeVisible();
     const recheck = screen.getByRole("button", { name: "Recheck" });
     const submit = screen.getByRole("button", { name: "Copy resources" });
-    expect(submit).toBeEnabled();
+    expect(submit).toBeDisabled();
+    expect(recheck).toBeEnabled();
+    expect(screen.getByText(/click Recheck to enable copying/)).toBeVisible();
+    fireEvent.submit(submit.closest("form")!);
+    await waitFor(() => expect(recheck).toBeEnabled());
     let finishCheck: (result: {
       volumes: (typeof idleVolume)[];
     }) => void = () => {};
@@ -368,6 +377,7 @@ describe("Copy volume check", () => {
     );
     fireEvent.click(recheck);
     await waitFor(() => expect(recheck).toBeDisabled());
+    expect(submit).toBeDisabled();
     expect(check).toHaveBeenLastCalledWith(
       {
         resource: { kind: "projects", id: "p" },
@@ -404,10 +414,14 @@ describe("Copy volume check", () => {
     ).mockResolvedValue(plan);
     openTransfer();
     expect(await screen.findByText("Unknown")).toBeVisible();
+    selectDestination();
     expect(
       screen.getByText("Volume usage could not be verified."),
     ).toBeVisible();
     expect(screen.queryByText("Idle")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy resources" }),
+    ).toBeEnabled();
   });
 
   it("hides the preview when the selected resources have no volumes", async () => {
@@ -423,29 +437,41 @@ describe("Copy volume check", () => {
     });
   });
 
-  it("replaces an earlier Idle result with unknown status if recheck fails", async () => {
-    const check = vi
-      .fn()
-      .mockResolvedValueOnce({ volumes: [idleVolume] })
-      .mockRejectedValueOnce(new Error("Docker offline"));
-    mockTransferRequests(check).mockResolvedValue(plan);
-    openTransfer();
-    expect(await screen.findByText("Idle")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Recheck" }));
-    expect(
-      await screen.findByText(
-        "Volume status unknown — could not inspect selected volumes.",
-      ),
-    ).toBeVisible();
-    expect(screen.queryByText("Idle")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Recheck" })).toBeEnabled();
-  });
+  it.each([
+    ["Idle", idleVolume],
+    ["In use", busyVolume],
+  ])(
+    "replaces an earlier %s result with unknown status if recheck fails",
+    async (label, previous) => {
+      const check = vi
+        .fn()
+        .mockResolvedValueOnce({ volumes: [previous] })
+        .mockRejectedValueOnce(new Error("Docker offline"));
+      mockTransferRequests(check).mockResolvedValue(plan);
+      openTransfer();
+      expect(await screen.findByText(label)).toBeVisible();
+      selectDestination();
+      fireEvent.click(screen.getByRole("button", { name: "Recheck" }));
+      expect(
+        await screen.findByText(
+          "Volume status unknown — could not inspect selected volumes.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText("Idle")).not.toBeInTheDocument();
+      expect(screen.queryByText("In use")).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Copy resources" }),
+      ).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Recheck" })).toBeEnabled();
+    },
+  );
 
   it("neither shows the volume check nor checks new selections in Move mode", async () => {
     const check = vi.fn().mockResolvedValue({ volumes: [busyVolume] });
     mockTransferRequests(check).mockResolvedValue(plan);
     openTransfer();
     expect(await screen.findByText("In use")).toBeVisible();
+    selectDestination();
     expect(check).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Operation" }));
     fireEvent.click(
@@ -457,6 +483,9 @@ describe("Copy volume check", () => {
     expect(
       screen.getByRole("button", { name: "Move resources" }),
     ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Move resources" }),
+    ).toBeEnabled();
     expect(
       screen.queryByRole("region", { name: "Selected volumes" }),
     ).not.toBeInTheDocument();
