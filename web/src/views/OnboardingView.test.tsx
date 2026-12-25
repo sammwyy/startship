@@ -274,6 +274,59 @@ describe("first-run onboarding", () => {
     ).toBeVisible();
   });
 
+  it("previews the selected VPN address with a copyable SSH fallback before saving", async () => {
+    const user = start();
+    await create(user);
+    await click(user, "Skip for now");
+    const exposure = screen.getByLabelText("Dashboard exposure");
+    const title = "Reconnecting after you apply";
+    expect(screen.queryByRole("heading", { name: title })).toBeNull();
+    await user.selectOptions(exposure, "vpn");
+    const instructions = [
+      "From a device on the VPN, open http://100.64.1.2:9100",
+      "",
+      "SSH fallback: ssh -L 9100:127.0.0.1:9100 USER@THIS_SERVER",
+      "Then open http://localhost:9100",
+    ].join("\n");
+    expect(
+      await screen.findByText(/This tab uses the local address/),
+    ).toBeVisible();
+    await click(user, "Copy instructions");
+    expect(await navigator.clipboard.readText()).toBe(instructions);
+    expect(screen.getByText("Copied.")).toBeVisible();
+    expect(request).not.toHaveBeenCalledWith(
+      "system/dashboard",
+      expect.anything(),
+      "PUT",
+    );
+  });
+
+  it("selects the loopback instructions when copying is unavailable", async () => {
+    const user = start();
+    await create(user);
+    await click(user, "Skip for now");
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(
+      new Error("insecure context"),
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Dashboard exposure"),
+      "loopback",
+    );
+    await screen.findByText(/Only clients on this server/);
+    await click(user, "Copy instructions");
+    expect(window.getSelection()?.toString()).toBe(
+      "ssh -L 9100:127.0.0.1:9100 USER@THIS_SERVER\nThen open http://localhost:9100",
+    );
+    expect(screen.getByText(/The text is selected/)).toBeVisible();
+    await user.selectOptions(
+      screen.getByLabelText("Dashboard exposure"),
+      "proxy",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Copy instructions" }),
+    ).toBeNull();
+  });
+
   it("refreshes detection when unavailable and applies router and ACME settings for an HTTPS domain", async () => {
     state.tokenRequired = false;
     const user = start();

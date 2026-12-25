@@ -86,9 +86,21 @@
   padding-inline-start: 12px;
 }
 
-.onboarding-detection h2 {
+.onboarding-detection h2,
+.onboarding-reconnect h2 {
   margin: 0;
   font-size: 14px;
+}
+
+.onboarding-reconnect pre {
+  margin: 0 0 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 .onboarding-detection ul {

@@ -3,6 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { AsyncForm, ErrorMessage, Field } from "../components/ui";
 import { text } from "../lib/project";
 import { request } from "../services/api";
+import {
+  dashboardPort,
+  dashboardURL,
+  OnboardingReconnect,
+} from "./OnboardingReconnect";
 import type {
   ACMESettings,
   DashboardConfig,
@@ -69,6 +74,10 @@ export function OnboardingNetwork({
   const [url, setURL] = useState<string>();
   const publicURL = url ?? info?.suggested_public_url ?? "";
   const recommendation = info?.recommendation;
+  const [vpnName, setVPNName] = useState<string>();
+  const selectedVPN =
+    vpn.find(({ name }) => name === (vpnName ?? recommendation?.interface)) ??
+    vpn[0];
 
   return (
     <AsyncForm
@@ -82,10 +91,10 @@ export function OnboardingNetwork({
         };
         let reconnect: string | undefined;
         if (exposure !== "keep") {
-          const port =
-            current.dashboard_listen[0]?.split(":").at(-1) ||
-            info?.default_port ||
-            "9000";
+          const port = dashboardPort(
+            current.dashboard_listen,
+            info?.default_port,
+          );
           body.dashboard_listen = [`127.0.0.1:${port}`];
           body.dashboard_domain = "";
           body.trusted_proxies = [];
@@ -95,8 +104,7 @@ export function OnboardingNetwork({
             if (!iface?.addresses.length)
               throw new Error("Select a VPN interface.");
             body.dashboard_listen.unshift(`${iface.name}:${port}`);
-            const address = iface.addresses[0];
-            reconnect = `http://${address.includes(":") ? `[${address}]` : address}:${port}`;
+            reconnect = dashboardURL(iface.addresses[0], port);
           }
           if (exposure === "tunnel" || exposure === "proxy") {
             body.trusted_proxies = ["127.0.0.1/32", "::1/128"];
@@ -205,7 +213,8 @@ export function OnboardingNetwork({
           <span>VPN interface</span>
           <select
             name="vpn"
-            defaultValue={recommendation?.interface || vpn[0]?.name}
+            value={selectedVPN?.name ?? ""}
+            onChange={(e) => setVPNName(e.target.value)}
             required
           >
             {vpn.map((iface) => (
@@ -226,11 +235,12 @@ export function OnboardingNetwork({
           listener.
         </p>
       )}
-      {exposure === "loopback" && (
-        <p>
-          Only clients on this server can connect directly. Use SSH port
-          forwarding to connect remotely.
-        </p>
+      {(exposure === "vpn" || exposure === "loopback") && (
+        <OnboardingReconnect
+          exposure={exposure}
+          addresses={selectedVPN?.addresses ?? []}
+          defaultPort={info?.default_port}
+        />
       )}
       {exposure === "domain" && (
         <>
