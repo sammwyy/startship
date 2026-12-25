@@ -13,6 +13,265 @@ import (
 	"github.com/sammwyy/startship/internal/store"
 )
 
+func TestTransferVolumeCheckBusyThenFreed(t *testing.T) {
+	f := newRBACFixture(t)
+	ws := f.workspace.ID
+	service := Service{ID: "check-db", WorkspaceID: ws, Name: "postgresql", VolumeID: "check-data"}
+	volume := Volume{ID: service.VolumeID, WorkspaceID: ws, Name: "db-data", ServiceID: service.ID}
+	if err := f.a.saveService(service); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.saveVolume(volume); err != nil {
+		t.Fatal(err)
+	}
+	busy, copying := true, false
+	const shortID = "abcdef012345"
+	f.a.dockerService = func(args ...string) (string, error) {
+		switch {
+		case slices.Equal(args, []string{"ps", "-q", "--filter", "volume=" + volumeName(volume.ID)}):
+			if busy {
+				return shortID + "\n", nil
+			}
+			return "\n", nil
+		case len(args) == 6 && args[0] == "container" && args[1] == "inspect" && args[5] == shortID:
+			return fmt.Sprintf(`[%q,"true",%q,null,null,null]`, shortID+"abcdef", service.ID), nil
+		case copying && len(args) == 3 && args[0] == "volume" && (args[1] == "inspect" || args[1] == "create"):
+			return "", nil
+		default:
+			t.Fatalf("unexpected Docker command %v", args)
+			return "", nil
+		}
+	}
+	var copies int
+	f.a.dockerStream = func(_ io.Writer, args ...string) error {
+		if !copying || !slices.Contains(args, volumeName(volume.ID)+":/source:ro") {
+			t.Fatalf("unexpected copy command %v", args)
+		}
+		copies++
+		return nil
+	}
+	in := transferInput{Resource: transferRef{"services", service.ID}}
+	run := func(op string, status int) []byte {
+		t.Helper()
+		body, _ := json.Marshal(in)
+		return accountRequest(t, f.h, "POST", "transfers/"+op, string(body), f.root, status).Body.Bytes()
+	}
+	in.PlanID = decodeBody[struct {
+		PlanID string `json:"plan_id"`
+	}](t, run("plan", 200)).PlanID
+	check := func(status string, workloads []transferResource) {
+		t.Helper()
+		got := decodeBody[struct {
+			PlanID  string                `json:"plan_id"`
+			Volumes []transferVolumeCheck `json:"volumes"`
+		}](t, run("volume-check", 200))
+		if len(got.Volumes) != 1 || got.PlanID != in.PlanID {
+			t.Fatalf("unexpected volume check: %+v", got)
+		}
+		v := got.Volumes[0]
+		if v.Kind != "volumes" || v.ID != volume.ID || v.Name != volume.Name || v.Status != status ||
+			v.Workloads == nil || !slices.Equal(v.Workloads, workloads) || v.UnlistedWorkloads != 0 {
+			t.Fatalf("unexpected volume check: %+v", v)
+		}
+	}
+	check("busy", []transferResource{{transferRef{"services", service.ID}, service.Name}})
+	in.Destination = f.a.store.List("workspaces", f.bobID)[0].ID
+	if body := run("copy", 409); !strings.Contains(string(body), "stop workloads using the selected volumes") {
+		t.Fatalf("expected authoritative busy conflict, got %s", body)
+	}
+	busy = false
+	check("idle", nil)
+	copying = true
+	run("copy", 200)
+	if copies != 1 {
+		t.Fatalf("expected one copy after freeing volume; got %d", copies)
+	}
+}
+
+func TestTransferVolumeCheckVisibilityAndUnknown(t *testing.T) {
+	f := newRBACFixture(t)
+	ws := f.workspace.ID
+	role := decodeBody[Role](t, accountRequest(t, f.h, "POST", "roles",
+		`{"name":"Volume manager","permissions":["services.manage"]}`, f.root, 200).Body.Bytes())
+	f.assign(t, f.root, f.bobID, role.ID, scopeWorkspace, ws, 201)
+	volume := Volume{ID: "shared-data", WorkspaceID: ws, Name: "shared-data"}
+	if err := f.a.saveVolume(volume); err != nil {
+		t.Fatal(err)
+	}
+	hidden := Record{ID: "restricted-app", Kind: "apps", Parent: f.project.ID, ProjectID: f.project.ID, Name: "Private application"}
+	if err := f.a.store.Save(hidden); err != nil {
+		t.Fatal(err)
+	}
+	foreign := Service{ID: "other-workspace-db", Name: "Private foreign service", WorkspaceID: f.a.store.List("workspaces", f.rootID)[0].ID}
+	if err := f.a.saveService(foreign); err != nil {
+		t.Fatal(err)
+	}
+	const shortID, fullID = "012345abcdef", "012345abcdef9999"
+	if err := f.a.store.Save(Record{
+		ID: "compose-deployment", Kind: "deployments", Parent: hidden.ID, AppID: hidden.ID,
+		ProjectID: f.project.ID, BuildType: "compose", Container: fullID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"resource":{"kind":"volumes","id":%q}}`, volume.ID)
+	for _, tc := range []struct {
+		name, ps, inspect, status string
+		psError, inspectError     bool
+		unlisted                  int
+		canSeeProject             bool
+	}{
+		{name: "idle", status: "idle"},
+		{name: "visible project", ps: shortID, inspect: fmt.Sprintf(`[%q,"true",null,null,%q,null]`, fullID, hidden.ID), status: "busy", canSeeProject: true},
+		{name: "visible Compose project", ps: shortID, inspect: fmt.Sprintf(`[%q,null,null,null,null,"startship-env-test"]`, fullID), status: "busy", canSeeProject: true},
+		{name: "restricted project", ps: shortID, inspect: fmt.Sprintf(`[%q,"true",null,null,%q,null]`, fullID, hidden.ID), status: "busy", unlisted: 1},
+		{name: "other workspace", ps: shortID, inspect: fmt.Sprintf(`[%q,"true",%q,null,null,null]`, fullID, foreign.ID), status: "busy", unlisted: 1},
+		{name: "unmanaged", ps: shortID, inspect: fmt.Sprintf(`[%q,null,null,null,null,null]`, fullID), status: "busy", unlisted: 1},
+		{name: "inspect failed", ps: shortID, inspectError: true, status: "busy", unlisted: 1},
+		{name: "ps failed", ps: shortID, psError: true, status: "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.a.dockerService = func(args ...string) (string, error) {
+				switch {
+				case slices.Equal(args, []string{"ps", "-q", "--filter", "volume=" + volumeName(volume.ID)}):
+					if tc.psError {
+						return tc.ps, fmt.Errorf("private Docker error")
+					}
+					return tc.ps, nil
+				case len(args) == 6 && args[0] == "container" && args[1] == "inspect" && args[5] == shortID && !tc.psError:
+					if tc.inspectError {
+						return "", fmt.Errorf("private Docker error")
+					}
+					return tc.inspect, nil
+				default:
+					t.Fatalf("unexpected Docker command %v", args)
+					return "", nil
+				}
+			}
+			cookie := f.bob
+			var workloads []transferResource
+			if tc.canSeeProject {
+				cookie = f.root
+				workloads = []transferResource{{transferRef{"projects", f.project.ID}, f.project.Name}}
+			}
+			res := accountRequest(t, f.h, "POST", "transfers/volume-check", body, cookie, 200).Body
+			got := decodeBody[struct{ Volumes []transferVolumeCheck }](t, res.Bytes())
+			if len(got.Volumes) != 1 || got.Volumes[0].Status != tc.status || !slices.Equal(got.Volumes[0].Workloads, workloads) ||
+				got.Volumes[0].UnlistedWorkloads != tc.unlisted {
+				t.Fatalf("unexpected volume check: %s", res)
+			}
+			privateValues := []string{shortID, hidden.ID, hidden.Name, foreign.ID, foreign.Name, "private Docker error"}
+			if !tc.canSeeProject {
+				privateValues = append(privateValues, f.project.ID, f.project.Name)
+			}
+			for _, private := range privateValues {
+				if strings.Contains(res.String(), private) {
+					t.Fatalf("leaked %q in %s", private, res)
+				}
+			}
+		})
+	}
+}
+
+func TestTransferVolumeCheckMountedProjectActivity(t *testing.T) {
+	f := newRBACFixture(t)
+	v := Volume{ID: "project-data", WorkspaceID: f.workspace.ID, Name: "Project data", ProjectID: f.project.ID, MountPath: "/data"}
+	if err := f.a.saveVolume(v); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.store.Save(Record{ID: "queued", Kind: "releases", ProjectID: f.project.ID, Status: "queued"}); err != nil {
+		t.Fatal(err)
+	}
+	f.a.dockerService = func(args ...string) (string, error) {
+		if !slices.Equal(args, []string{"ps", "-q", "--filter", "volume=" + volumeName(v.ID)}) {
+			t.Fatalf("unexpected Docker command %v", args)
+		}
+		return "", nil
+	}
+	body := fmt.Sprintf(`{"resource":{"kind":"volumes","id":%q},"include":[]}`, v.ID)
+	res := accountRequest(t, f.h, "POST", "transfers/volume-check", body, f.root, 200).Body
+	got := decodeBody[struct{ Volumes []transferVolumeCheck }](t, res.Bytes())
+	want := []transferResource{{transferRef{"projects", f.project.ID}, f.project.Name}}
+	if len(got.Volumes) != 1 || got.Volumes[0].Status != "busy" ||
+		!slices.Equal(got.Volumes[0].Workloads, want) || got.Volumes[0].UnlistedWorkloads != 0 {
+		t.Fatalf("unexpected volume check: %s", res)
+	}
+}
+
+func TestTransferVolumeCheckSelection(t *testing.T) {
+	f := newRBACFixture(t)
+	ws := f.workspace.ID
+	app := recipeApp{ID: "check-forgejo", WorkspaceID: ws, Name: "Forgejo", Recipe: recipes.Recipe{Volumes: []string{"data"}}}
+	if err := f.a.saveRecipeApp(app); err != nil {
+		t.Fatal(err)
+	}
+	volume := Volume{ID: "check-db-data", WorkspaceID: ws, Name: "Database data"}
+	if err := f.a.saveVolume(volume); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []Service{
+		{ID: "check-db", WorkspaceID: ws, Name: "Database", VolumeID: volume.ID},
+		{ID: "check-agent", WorkspaceID: ws, Name: "Agent", NodeID: "agent"},
+	} {
+		if err := f.a.saveService(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var checked []string
+	f.a.dockerService = func(args ...string) (string, error) {
+		switch {
+		case len(args) == 4 && slices.Equal(args[:3], []string{"ps", "-q", "--filter"}):
+			checked = append(checked, strings.TrimPrefix(args[3], "volume="))
+			if args[3] == "volume="+recipeVolume(app.ID, "data") {
+				return "111111111111\n222222222222\n", nil
+			}
+			return "", nil
+		case len(args) == 6 && args[0] == "container" && args[1] == "inspect":
+			return fmt.Sprintf(`[%q,"true",null,%q,null,null]`, args[5]+"abc", app.ID), nil
+		default:
+			t.Fatalf("unexpected Docker command %v", args)
+			return "", nil
+		}
+	}
+	run := func(in transferInput, cookie *http.Cookie, status int) []byte {
+		t.Helper()
+		body, _ := json.Marshal(in)
+		return accountRequest(t, f.h, "POST", "transfers/volume-check", string(body), cookie, status).Body.Bytes()
+	}
+	in := transferInput{Resource: transferRef{"apps", app.ID}, Include: &[]transferRef{}}
+	f.assign(t, f.root, f.bobID, "member", scopeWorkspace, ws, 201)
+	run(in, f.bob, 403)
+	in.PlanID = "stale"
+	run(in, f.root, 409)
+	in.PlanID = ""
+	in.Include = &[]transferRef{{"services", "check-agent"}}
+	run(in, f.root, 409)
+	in.Include = &[]transferRef{{"volumes", volume.ID}}
+	run(in, f.root, 409)
+	if len(checked) != 0 {
+		t.Fatalf("invalid requests inspected %v", checked)
+	}
+	in.Include = &[]transferRef{{"services", "check-db"}}
+	got := decodeBody[struct{ Volumes []transferVolumeCheck }](t, run(in, f.root, 200))
+	if len(got.Volumes) != 1 || !slices.Equal(checked, []string{recipeVolume(app.ID, "data")}) {
+		t.Fatalf("unexpected selected volumes: %+v, %v", got, checked)
+	}
+	v := got.Volumes[0]
+	if v.Kind != "apps" || v.ID != app.ID || v.Name != "Forgejo (data)" || v.VolumeKey != "data" ||
+		v.Status != "busy" || !slices.Equal(v.Workloads, []transferResource{{transferRef{"apps", app.ID}, app.Name}}) || v.UnlistedWorkloads != 0 {
+		t.Fatalf("unexpected app volume: %+v", v)
+	}
+	checked = nil
+	in.Include = &[]transferRef{{"services", "check-db"}, {"volumes", volume.ID}}
+	got = decodeBody[struct{ Volumes []transferVolumeCheck }](t, run(in, f.root, 200))
+	if len(got.Volumes) != 2 || !slices.Equal(checked, []string{recipeVolume(app.ID, "data"), volumeName(volume.ID)}) {
+		t.Fatalf("unexpected selected volumes: %+v, %v", got, checked)
+	}
+	in = transferInput{Resource: transferRef{"projects", f.second.ID}, Include: &[]transferRef{}}
+	if got := decodeBody[struct{ Volumes []transferVolumeCheck }](t, run(in, f.root, 200)); got.Volumes == nil || len(got.Volumes) != 0 {
+		t.Fatalf("expected empty volumes list: %+v", got)
+	}
+}
+
 func TestWorkspaceTransferGraphCopyAndMove(t *testing.T) {
 	f := newRBACFixture(t)
 	dst := f.a.store.List("workspaces", f.bobID)[0]

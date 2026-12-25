@@ -25,7 +25,22 @@ type Plan = {
   available?: AvailableService[];
 };
 type Result = { resources: Resource[]; notes: string[] };
+type VolumeStatus = "idle" | "busy" | "unknown";
+type VolumeCheckResult = {
+  plan_id: string;
+  volumes: (Resource & {
+    volume_key?: string;
+    status: VolumeStatus;
+    workloads: Resource[];
+    unlisted_workloads: number;
+  })[];
+};
 type Operation = "copy" | "move";
+const volumeStatusLabels: Record<VolumeStatus, string> = {
+  idle: "Idle",
+  busy: "In use",
+  unknown: "Unknown",
+};
 const createPermission: Record<Kind, string> = {
   projects: "projects.create",
   apps: "apps.manage",
@@ -127,6 +142,24 @@ function TransferDialog({
       [...chosen, ...extras].map((item) => [key(item), item]),
     ).values(),
   ];
+  const includedKey = included.map(key).sort();
+  const volumeCheck = useQuery({
+    queryKey: ["transfer-volume-check", resource, data?.plan_id, includedKey],
+    queryFn: () =>
+      request<VolumeCheckResult>(
+        "transfers/volume-check",
+        {
+          resource,
+          plan_id: data?.plan_id,
+          include: included.map(({ kind, id }) => ({ kind, id })),
+        },
+        "POST",
+      ),
+    enabled: operation === "copy" && Boolean(data),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
   const selected = data?.root ? [data.root, ...included] : included;
   const missingDataServices = selected.filter(
     (item) =>
@@ -291,6 +324,82 @@ function TransferDialog({
               service.
             </div>
           ))}
+          {operation === "copy" &&
+            (volumeCheck.isPending ||
+              volumeCheck.isError ||
+              (volumeCheck.data?.volumes.length ?? 0) > 0) && (
+              <section
+                className="transfer-volume-check"
+                aria-label="Selected volumes"
+              >
+                <div className="transfer-volume-header">
+                  <h3>Selected volumes</h3>
+                  <button
+                    type="button"
+                    onClick={() => volumeCheck.refetch()}
+                    disabled={volumeCheck.isFetching}
+                  >
+                    Recheck
+                  </button>
+                </div>
+                <div aria-live="polite">
+                  {volumeCheck.isPending ? (
+                    <p className="small muted">Checking selected volumes…</p>
+                  ) : volumeCheck.isError ? (
+                    <p className="small muted">
+                      Volume status unknown — could not inspect selected
+                      volumes.
+                    </p>
+                  ) : (
+                    <ul className="transfer-volume-list">
+                      {volumeCheck.data?.volumes.map((volume) => (
+                        <li
+                          key={JSON.stringify([key(volume), volume.volume_key])}
+                        >
+                          <div className="transfer-volume-header">
+                            <strong>{volume.name}</strong>
+                            <span
+                              className={`transfer-volume-status ${volume.status}`}
+                            >
+                              {volumeStatusLabels[volume.status]}
+                            </span>
+                          </div>
+                          {volume.status === "busy" && (
+                            <>
+                              {volume.workloads.length > 0 && (
+                                <p className="small muted">
+                                  Stop before copying:{" "}
+                                  {volume.workloads
+                                    .map(
+                                      ({ kind, name }) =>
+                                        `${name} (${types[kind]})`,
+                                    )
+                                    .join(", ")}
+                                </p>
+                              )}
+                              {volume.unlisted_workloads > 0 && (
+                                <p className="small muted">
+                                  {volume.unlisted_workloads} other workload
+                                  {volume.unlisted_workloads === 1
+                                    ? ""
+                                    : "s"}{" "}
+                                  (restricted or unmanaged)
+                                </p>
+                              )}
+                            </>
+                          )}
+                          {volume.status === "unknown" && (
+                            <p className="small muted">
+                              Volume usage could not be verified.
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </section>
+            )}
           {operation === "copy" && (
             <p className="small muted">
               Copies don’t bring over deployments, domains or published ports.
