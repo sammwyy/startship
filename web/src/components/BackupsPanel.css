@@ -186,6 +186,10 @@
 .backup-schedules a:hover strong {
   color: var(--accent-ink);
 }
+.backups-layout .service-detail-main {
+  display: grid;
+  gap: 18px;
+}
 .backup-coverage-counts,
 .backup-coverage-list {
   list-style: none;
