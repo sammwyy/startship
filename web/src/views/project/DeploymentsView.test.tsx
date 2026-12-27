@@ -272,9 +272,7 @@ describe("deployment history", () => {
         <DeploymentsView />
       </MemoryRouter>,
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Roll back selected" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Roll back selected" }));
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(state.request).toHaveBeenCalledWith(
@@ -290,9 +288,7 @@ describe("deployment history", () => {
     expect(state.request).toHaveBeenCalledTimes(1);
 
     // Re-open, verify confirm is disabled until explicit checkbox is checked
-    fireEvent.click(
-      screen.getByRole("button", { name: "Roll back selected" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Roll back selected" }));
     const reopened = await screen.findByRole("dialog");
     const confirmBtn = await within(reopened).findByRole("button", {
       name: "Roll back Staging",
@@ -451,9 +447,7 @@ describe("deployment history", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Roll back selected" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Roll back selected" }));
     const dialog = await screen.findByRole("dialog");
 
     await waitFor(() =>
@@ -556,9 +550,7 @@ describe("deployment history", () => {
         <DeploymentsView />
       </MemoryRouter>,
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Roll back selected" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Roll back selected" }));
     const dialog = await screen.findByRole("dialog");
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("Environment is disabled.");

@@ -262,12 +262,7 @@ export function RollbackPreviewDialog({
         }
       });
     return () => controller.abort();
-  }, [
-    target.projectId,
-    target.environmentId,
-    target.deploymentId,
-    reloadKey,
-  ]);
+  }, [target.projectId, target.environmentId, target.deploymentId, reloadKey]);
 
   const blockers = [...(data?.blockers ?? [])];
   if (
@@ -345,8 +340,8 @@ export function RollbackPreviewDialog({
 
             {data.latest_failed && (
               <p className="rollback-note">
-                Latest deployment{" "}
-                <code>{shortRef(data.latest_failed)}</code> failed;{" "}
+                Latest deployment <code>{shortRef(data.latest_failed)}</code>{" "}
+                failed;{" "}
                 {data.live ? (
                   <>
                     <code>{shortRef(data.live)}</code> remains live.
@@ -521,7 +516,9 @@ export function RollbackPreviewDialog({
                     Boolean(data.changes.build_env_changed_count) && (
                       <li>
                         {data.changes.build_env_changed_count} build variable
-                        {data.changes.build_env_changed_count === 1 ? "" : "s"}{" "}
+                        {data.changes.build_env_changed_count === 1
+                          ? ""
+                          : "s"}{" "}
                         differ from the live release snapshot.
                       </li>
                     )}

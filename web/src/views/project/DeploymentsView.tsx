@@ -98,7 +98,9 @@ export function DeploymentsView() {
         target
           ? target
           : `projects/${project.id}/${redeploy ? "redeploy" : "deploy"}`,
-        redeploy ? { deployment_id: selected } : { no_cache: action === "clean" },
+        redeploy
+          ? { deployment_id: selected }
+          : { no_cache: action === "clean" },
       );
       selectRelease();
       await refresh();
@@ -245,7 +247,9 @@ export function DeploymentsView() {
           target={rollbackTarget}
           environmentBusy={
             environment?.id === rollbackTarget.environmentId
-              ? Boolean(busyRelease(releases[0]) || Boolean(canary.data?.rollout))
+              ? Boolean(
+                  busyRelease(releases[0]) || Boolean(canary.data?.rollout),
+                )
               : false
           }
           environmentBlocked={
