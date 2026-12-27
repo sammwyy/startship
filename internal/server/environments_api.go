@@ -172,6 +172,10 @@ func (a *Server) projectEnvironmentsAPI(w http.ResponseWriter, r *http.Request, 
 		a.environmentHookRunsAPI(w, r, x, project, path)
 		return
 	}
+	if len(path) == 4 && path[1] == "deployments" && path[3] == "rollback-preview" {
+		a.environmentRollbackPreviewAPI(w, r, x, project, path[0], path[2])
+		return
+	}
 	if r.Method != http.MethodGet {
 		a.mutateEnvironmentAPI(w, r, x, project, path)
 		return
