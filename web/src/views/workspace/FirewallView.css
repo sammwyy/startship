@@ -270,14 +270,8 @@
   color: var(--muted);
 }
 .fw-picker {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
   min-width: 100px;
-  text-align: left;
-  font-size: 12px;
-  width: 100%;
 }
 .fw-picker > span {
   min-width: 0;

@@ -493,7 +493,7 @@ export function RestoresPanel({
       },
     });
   return (
-    <section className="panel backup-history backup-restores">
+    <section className="panel backup-history">
       <div className="service-section-head backup-history-head">
         <h2>
           Restores<span className="count">{rows.length}</span>

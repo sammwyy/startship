@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AsyncForm, ErrorMessage, Field } from "../components/ui";
+import { AsyncForm, ErrorMessage, Field, SelectField } from "../components/ui";
 import { text } from "../lib/project";
 import { request } from "../services/api";
 import {
@@ -191,37 +191,31 @@ export function OnboardingNetwork({
           )}
         </div>
       )}
-      <label className="field field-lg">
-        <span>Dashboard exposure</span>
-        <select
-          value={exposure}
-          onChange={(e) => setExposure(e.target.value as Exposure)}
-        >
-          {Object.entries(exposures).map(([key, label]) => (
-            <option
-              key={key}
-              value={key}
-              disabled={key === "vpn" && !vpn.length}
-            >
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SelectField
+        label="Dashboard exposure"
+        className="field-lg"
+        value={exposure}
+        onChange={(e) => setExposure(e.target.value as Exposure)}
+      >
+        {Object.entries(exposures).map(([key, label]) => (
+          <option key={key} value={key} disabled={key === "vpn" && !vpn.length}>
+            {label}
+          </option>
+        ))}
+      </SelectField>
       {exposure === "vpn" && (
-        <label className="field field-lg">
-          <span>VPN interface</span>
-          <select
-            name="vpn"
-            value={selectedVPN?.name ?? ""}
-            onChange={(e) => setVPNName(e.target.value)}
-            required
-          >
-            {vpn.map((iface) => (
-              <option key={iface.name}>{iface.name}</option>
-            ))}
-          </select>
-        </label>
+        <SelectField
+          label="VPN interface"
+          className="field-lg"
+          name="vpn"
+          value={selectedVPN?.name ?? ""}
+          onChange={(e) => setVPNName(e.target.value)}
+          required
+        >
+          {vpn.map((iface) => (
+            <option key={iface.name}>{iface.name}</option>
+          ))}
+        </SelectField>
       )}
       {exposure === "tunnel" && (
         <p>

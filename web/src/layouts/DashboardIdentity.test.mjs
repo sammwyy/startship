@@ -5,6 +5,10 @@ import { accents } from "../lib/theme";
 const identityCSS = readFileSync("src/layouts/DashboardIdentity.css", "utf8");
 const baseCSS = readFileSync("style.css", "utf8");
 const dashboardCSS = readFileSync("src/styles.css", "utf8");
+const historyCSS = readFileSync(
+  "src/components/ObservabilityHistory.css",
+  "utf8",
+);
 const root = document.documentElement;
 let stylesheet;
 
@@ -39,7 +43,7 @@ const surfaces = [
 const cards = ["--identity-card", "--identity-inset"];
 
 it("spaces settings panels and checkbox options, and gives field triggers native field padding and radius", () => {
-  stylesheet.textContent = baseCSS + dashboardCSS + identityCSS;
+  stylesheet.textContent = baseCSS + dashboardCSS + identityCSS + historyCSS;
 
   const stack = document.createElement("div");
   stack.className = "sidebar-layout settings-stack";
@@ -48,12 +52,18 @@ it("spaces settings panels and checkbox options, and gives field triggers native
   const input = document.createElement("input");
   const trigger = document.createElement("button");
   trigger.className = "field-trigger";
-  stack.append(options, input, trigger);
+  const heading = document.createElement("header");
+  heading.className = "section-head";
+  const history = document.createElement("section");
+  history.className = "observability-history";
+  stack.append(heading, options, input, trigger, history);
   document.body.append(stack);
 
   try {
     expect(getComputedStyle(stack).display).toBe("grid");
     expect(getComputedStyle(stack).gap).toBe("16px");
+    expect(getComputedStyle(heading).marginBottom).toBe("0px");
+    expect(Number.parseFloat(getComputedStyle(history).marginBlock)).toBe(0);
     expect(getComputedStyle(options).display).toBe("grid");
     expect(getComputedStyle(options).gap).toBe("8px");
     expect(getComputedStyle(trigger).padding).toBe("10px 12px");

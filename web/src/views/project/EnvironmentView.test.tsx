@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -120,6 +126,9 @@ it("separates settings from variables and keeps an unsaved variables draft when 
     screen.getByRole("heading", { name: "Target settings" }),
   ).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Variables" })).toBeNull();
+  const options = screen.getByRole("group", { name: "Deployment options" });
+  expect(options).toHaveClass("check-options");
+  expect(within(options).getAllByRole("checkbox")).toHaveLength(2);
 
   settings.focus();
   await userEvent.keyboard("{ArrowRight}");

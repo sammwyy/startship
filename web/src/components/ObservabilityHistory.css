@@ -4,6 +4,9 @@
   padding: 16px;
   margin-block: 14px;
 }
+.settings-stack > .observability-history {
+  margin-block: 0;
+}
 .observability-heading,
 .observability-plot-head,
 .observability-period {

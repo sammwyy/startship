@@ -156,10 +156,19 @@
 .status-settings p {
   margin-bottom: 0;
 }
+.status-settings {
+  --form-label-margin: 0px;
+}
+.status-settings > .form-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
 
 .status-settings-fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
   gap: 12px;
 }
 
@@ -168,6 +177,7 @@
   max-height: 260px;
   overflow: auto;
   min-width: 0;
+  margin: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 7px 10px;
@@ -182,6 +192,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px;
+  margin: 0;
 }
 
 .status-option + .status-option {
@@ -189,6 +200,7 @@
 }
 
 .status-settings .status-option input {
+  flex: none;
   width: auto;
   margin: 0;
 }

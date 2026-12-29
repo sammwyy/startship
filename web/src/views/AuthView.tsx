@@ -29,7 +29,7 @@ export function AuthView() {
           <TOTPForm
             key={session.totp}
             mode={session.totp}
-            signIn
+            large
             onComplete={session.completeTOTP}
             onCancel={() => void session.logout()}
           />

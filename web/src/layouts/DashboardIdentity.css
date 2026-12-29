@@ -198,8 +198,8 @@
   font-size: 32px;
 }
 
-.sidebar-layout :is(button, .button) {
-  border-radius: 999px;
+.sidebar-layout {
+  --button-radius: 999px;
 }
 
 .sidebar-layout :is(button.primary, .button.primary) {

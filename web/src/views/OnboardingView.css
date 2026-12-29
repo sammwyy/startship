@@ -6,6 +6,10 @@
   width: min(100%, 520px);
 }
 
+.onboarding-body {
+  --form-label-margin: 0px;
+}
+
 .onboarding-heading {
   display: grid;
   gap: 10px;
@@ -42,8 +46,7 @@
   border-color: var(--accent);
 }
 
-.onboarding-choice input,
-.onboarding-check input {
+.onboarding-choice input {
   accent-color: var(--accent);
 }
 
@@ -72,12 +75,6 @@
 .onboarding-stack {
   display: grid;
   gap: 14px;
-}
-
-.onboarding-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .onboarding-detection,

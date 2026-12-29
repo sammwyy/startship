@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ServicePicker } from "../../components/ServiceUI";
 import { AsyncForm, ErrorMessage, Field, Loading } from "../../components/ui";
 import { text } from "../../lib/project";
 import { useLiveFeed } from "../../providers/LiveProvider";
@@ -9,8 +10,6 @@ import type {
   GitHubIntegrations,
   GitHubRepository,
 } from "../../services/types";
-import { Picker } from "./FirewallControls";
-import "./FirewallView.css";
 import "../../components/services.css";
 
 interface GitOpsConfig {
@@ -86,7 +85,7 @@ function GitOpsForm({
   });
   return (
     <AsyncForm
-      className="panel panel-pad workspace-settings"
+      className="panel panel-pad workspace-settings status-settings"
       onSubmit={async (form) => {
         const { enabled: _, ...previous } = config;
         const next = {
@@ -123,7 +122,7 @@ function GitOpsForm({
       </label>
       {(github || useGitHub) && (
         <div>
-          <Picker
+          <ServicePicker
             label="Repository source"
             value={source}
             options={[
@@ -136,7 +135,7 @@ function GitOpsForm({
       )}
       {useGitHub ? (
         <div className="status-settings-fields">
-          <Picker
+          <ServicePicker
             label="GitHub connection"
             value={integration}
             options={(integrations.data?.integrations || [])
@@ -148,7 +147,7 @@ function GitOpsForm({
             }}
             disabled={!github}
           />
-          <Picker
+          <ServicePicker
             label="GitHub repository"
             value={repository ? String(repository) : ""}
             options={(repos.data?.repositories || [])
@@ -194,7 +193,7 @@ function GitOpsForm({
           defaultValue={config.interval_seconds}
           required
         />
-        <Picker
+        <ServicePicker
           label="Reconciliation mode"
           value={mode}
           options={[

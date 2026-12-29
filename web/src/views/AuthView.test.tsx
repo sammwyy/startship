@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BootScreen } from "../components/InstanceScreen";
+import { BootScreen, InstanceErrorScreen } from "../components/InstanceScreen";
 import { AuthView } from "./AuthView";
 
 const state = vi.hoisted(() => ({
@@ -37,6 +37,12 @@ beforeEach(() => {
   state.totp = null;
 });
 describe("authentication forms", () => {
+  it("keeps a failed setup check inside the instance layout", () => {
+    render(<InstanceErrorScreen error={new Error("Could not check setup.")} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Could not check setup.");
+    expect(screen.getByRole("main")).toContainElement(alert);
+  });
   it("shows an accessible startup status without exposing sign-in fields", () => {
     render(<BootScreen />);
     expect(

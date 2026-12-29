@@ -79,7 +79,9 @@ export function UIProvider({ children }: { children: ReactNode }) {
                 <Icon name="close" />
               </button>
             </div>
-            <p className="small">{options.description}</p>
+            {options.description && (
+              <p className="small">{options.description}</p>
+            )}
             <AsyncForm
               key={options.title}
               onSubmit={async (form) => {

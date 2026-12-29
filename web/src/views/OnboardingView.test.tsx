@@ -254,10 +254,10 @@ describe("first-run onboarding", () => {
     expect(screen.getByLabelText("Public Webhook URL (optional)")).toHaveValue(
       "https://hooks.example.com",
     );
-    await user.selectOptions(
-      screen.getByLabelText("Dashboard exposure"),
-      "vpn",
-    );
+    const exposure = screen.getByLabelText("Dashboard exposure");
+    expect(exposure).toHaveClass("field-lg");
+    await user.selectOptions(exposure, "vpn");
+    expect(screen.getByLabelText("VPN interface")).toHaveClass("field-lg");
     await click(user, "Apply network settings");
     expect(request).toHaveBeenCalledWith(
       "system/dashboard",
@@ -294,6 +294,9 @@ describe("first-run onboarding", () => {
     await click(user, "Copy instructions");
     expect(await navigator.clipboard.readText()).toBe(instructions);
     expect(screen.getByText("Copied.")).toBeVisible();
+    expect(screen.getByText("Copied.").parentElement).toHaveClass(
+      "copy-action",
+    );
     expect(request).not.toHaveBeenCalledWith(
       "system/dashboard",
       expect.anything(),
