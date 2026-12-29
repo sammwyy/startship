@@ -15,9 +15,27 @@ const state = vi.hoisted(() => ({
   preview: false,
   canDeploy: true,
   staging: false,
+  releases: null as
+    | {
+        id: string;
+        preview_id?: string;
+        branch?: string;
+        commit?: string;
+        status: string;
+        created: string;
+        container_releases?: string[];
+      }[]
+    | null,
   canary: undefined as unknown,
   oom: undefined as unknown,
-  request: vi.fn(async () => ({})),
+  request: vi.fn(
+    async (
+      _path: string,
+      _body?: unknown,
+      _method?: string,
+      _signal?: AbortSignal,
+    ): Promise<unknown> => ({}),
+  ),
   refresh: vi.fn(),
   notify: vi.fn(),
   useLog: vi.fn(() => ({
@@ -58,7 +76,7 @@ vi.mock("../../layouts/ProjectLayout", () => ({
       sleeping: state.sleeping,
       active_deployment: "newest",
     },
-    releases: [
+    releases: state.releases ?? [
       {
         id: "newest",
         preview_id: state.preview ? "pv" : undefined,
@@ -71,7 +89,7 @@ vi.mock("../../layouts/ProjectLayout", () => ({
     ],
     refresh: state.refresh,
     environment: state.staging
-      ? { id: "stage", kind: "persistent", state: "enabled" }
+      ? { id: "stage", name: "Staging", kind: "persistent", state: "enabled" }
       : undefined,
   }),
 }));
@@ -84,16 +102,31 @@ vi.mock("../../providers/UIProvider", () => ({
     notify: state.notify,
   }),
 }));
+const originalShowModal = HTMLDialogElement.prototype.showModal;
+const originalClose = HTMLDialogElement.prototype.close;
+
 beforeEach(() => {
   vi.clearAllMocks();
   state.canDeploy = true;
   state.sleeping = false;
   state.preview = false;
   state.staging = false;
+  state.releases = null;
   state.canary = undefined;
   state.oom = undefined;
+  state.request.mockImplementation(async () => ({}));
+  HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute("open");
+  };
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  HTMLDialogElement.prototype.showModal = originalShowModal;
+  HTMLDialogElement.prototype.close = originalClose;
+});
 describe("deployment history", () => {
   it("shows stable traffic and setup together in the idle canary header", () => {
     state.staging = true;
@@ -181,48 +214,353 @@ describe("deployment history", () => {
       { deployment_id: "candidate" },
     );
   });
-  it("deploys and rolls back only the selected persistent environment", async () => {
+  it("deploys and rolls back only the selected persistent environment after preview confirmation", async () => {
     state.staging = true;
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    try {
-      render(
-        <MemoryRouter>
-          <DeploymentsView />
-        </MemoryRouter>,
-      );
-      fireEvent.click(
-        screen.getByRole("button", { name: "Roll back selected" }),
-      );
-      expect(state.request).not.toHaveBeenCalled();
-      confirm.mockReturnValue(true);
-      fireEvent.click(
-        screen.getByRole("button", { name: "Roll back selected" }),
-      );
-      await waitFor(() =>
-        expect(state.request).toHaveBeenCalledWith(
-          "projects/p1/environments/stage/deployments/newest/rollback",
-          { confirm_compatibility: true },
-        ),
-      );
-      const deploy = screen.getByRole("button", { name: "Deploy" });
-      await waitFor(() => expect(deploy).toBeEnabled());
-      fireEvent.click(deploy);
+    state.request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/rollback-preview")) {
+        return {
+          environment: {
+            id: "stage",
+            name: "Staging",
+            production: false,
+            state: "enabled",
+            strategy: "standard",
+          },
+          live: {
+            id: "newest",
+            state: "running",
+            created_at: 1700000000,
+            source_revision: "aaaaaaa1",
+            source_ref: "main",
+            strategy: "standard",
+            output_count: 1,
+            outputs: [{ logical_key: "app", kind: "app" }],
+            limits: {},
+          },
+          target: {
+            id: "newest",
+            state: "running",
+            created_at: 1700000000,
+            source_revision: "aaaaaaa1",
+            source_ref: "main",
+            strategy: "standard",
+            output_count: 1,
+            outputs: [{ logical_key: "app", kind: "app" }],
+            limits: {},
+          },
+          same_as_live: true,
+          can_rollback: true,
+          blockers: [],
+          changes: {
+            reuses_artifact: true,
+            limits_changed: false,
+            config_authorized: false,
+          },
+          stays_current: {
+            volumes: [],
+            compose_volumes_retained: false,
+            services: [],
+            route_count: 1,
+            hooks_authorized: false,
+          },
+        };
+      }
+      return {};
+    });
+    render(
+      <MemoryRouter>
+        <DeploymentsView />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Roll back selected" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
       expect(state.request).toHaveBeenCalledWith(
-        "projects/p1/environments/stage/deployments",
-        { no_cache: true },
-      );
-      const cached = screen.getByRole("button", {
-        name: "Re-deploy from cache",
-      });
-      await waitFor(() => expect(cached).toBeEnabled());
-      fireEvent.click(cached);
+        "projects/p1/environments/stage/deployments/newest/rollback-preview",
+        undefined,
+        "GET",
+        expect.any(AbortSignal),
+      ),
+    );
+    // Cancel triggers zero mutations
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(state.request).toHaveBeenCalledTimes(1);
+
+    // Re-open, verify confirm is disabled until explicit checkbox is checked
+    fireEvent.click(screen.getByRole("button", { name: "Roll back selected" }));
+    const reopened = await screen.findByRole("dialog");
+    const confirmBtn = await within(reopened).findByRole("button", {
+      name: "Roll back Staging",
+    });
+    await waitFor(() =>
+      expect(within(reopened).getByRole("checkbox")).toBeEnabled(),
+    );
+    expect(confirmBtn).toBeDisabled();
+    fireEvent.click(within(reopened).getByRole("checkbox"));
+    expect(confirmBtn).toBeEnabled();
+    fireEvent.click(confirmBtn);
+    await waitFor(() =>
       expect(state.request).toHaveBeenCalledWith(
-        "projects/p1/environments/stage/deployments",
-        { no_cache: false },
-      );
-    } finally {
-      confirm.mockRestore();
-    }
+        "projects/p1/environments/stage/deployments/newest/rollback",
+        { confirm_compatibility: true },
+      ),
+    );
+    const deploy = screen.getByRole("button", { name: "Deploy" });
+    await waitFor(() => expect(deploy).toBeEnabled());
+    fireEvent.click(deploy);
+    expect(state.request).toHaveBeenCalledWith(
+      "projects/p1/environments/stage/deployments",
+      { no_cache: true },
+    );
+    const cached = screen.getByRole("button", {
+      name: "Re-deploy from cache",
+    });
+    await waitFor(() => expect(cached).toBeEnabled());
+    fireEvent.click(cached);
+    expect(state.request).toHaveBeenCalledWith(
+      "projects/p1/environments/stage/deployments",
+      { no_cache: false },
+    );
+  });
+
+  it("shows live vs selected release, latest failed deployment, persistent data, and pins target across live updates", async () => {
+    state.staging = true;
+    state.releases = [
+      {
+        id: "rel-v3-failed",
+        commit: "3333333",
+        branch: "main",
+        status: "failed",
+        created: "2026-11-18",
+      },
+      {
+        id: "rel-v2-live",
+        commit: "2222222",
+        branch: "main",
+        status: "running",
+        created: "2026-11-17",
+      },
+      {
+        id: "rel-v1-target",
+        commit: "1111111",
+        branch: "main",
+        status: "stopped",
+        created: "2026-11-16",
+      },
+    ];
+    state.request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/rollback-preview")) {
+        return {
+          environment: {
+            id: "stage",
+            name: "Staging",
+            production: false,
+            state: "enabled",
+            strategy: "standard",
+          },
+          live: {
+            id: "rel-v2-live",
+            state: "running",
+            created_at: 1700002000,
+            source_revision: "2222222aaaa",
+            source_ref: "main",
+            strategy: "standard",
+            output_count: 1,
+            outputs: [{ logical_key: "app", kind: "app" }],
+            limits: { memory_mb: 1024, cpus: 1 },
+          },
+          target: {
+            id: "rel-v1-target",
+            state: "stopped",
+            created_at: 1700001000,
+            source_revision: "1111111bbbb",
+            source_ref: "main",
+            strategy: "standard",
+            output_count: 1,
+            outputs: [{ logical_key: "app", kind: "app" }],
+            limits: { memory_mb: 512, cpus: 0.5 },
+          },
+          latest_failed: {
+            id: "rel-v3-failed",
+            state: "failed",
+            created_at: 1700003000,
+            source_revision: "3333333cccc",
+            source_ref: "main",
+            strategy: "standard",
+            output_count: 0,
+            outputs: [],
+            limits: {},
+          },
+          same_as_live: false,
+          can_rollback: true,
+          blockers: [],
+          changes: {
+            reuses_artifact: true,
+            limits_changed: true,
+            config_authorized: true,
+            env_diff: {
+              added: ["OLD_FLAG"],
+              removed: ["NEW_FLAG"],
+              changed: ["APP_MODE"],
+            },
+            secret_diff: {
+              added: [],
+              removed: [],
+              changed: ["API_KEY"],
+            },
+          },
+          stays_current: {
+            volumes: [
+              {
+                id: "vol-1",
+                name: "uploads",
+                mount_path: "/data/uploads",
+                size_bytes: 2 * 1024 * 1024,
+              },
+            ],
+            compose_volumes_retained: false,
+            services: [
+              {
+                id: "svc-1",
+                name: "primary-db",
+                engine: "postgres",
+                alias: "DB",
+                scope: "workspace",
+              },
+            ],
+            route_count: 2,
+            hooks_authorized: true,
+            rollback_hooks: [{ name: "smoke-check", phase: "post_deploy" }],
+            skipped_hook_count: 1,
+          },
+        };
+      }
+      return {};
+    });
+
+    const { rerender } = render(
+      <MemoryRouter
+        initialEntries={["/project/p1/deployments?release=rel-v1-target"]}
+      >
+        <DeploymentsView />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Roll back selected" }));
+    const dialog = await screen.findByRole("dialog");
+
+    await waitFor(() =>
+      expect(within(dialog).getByText("rel-v2-live")).toBeInTheDocument(),
+    );
+    expect(within(dialog).getByText("rel-v1-target")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("2222222").length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText("1111111").length).toBeGreaterThan(0);
+    expect(dialog).toHaveTextContent(
+      "Latest deployment 3333333 failed; 2222222 remains live.",
+    );
+    expect(within(dialog).getByText("uploads")).toBeInTheDocument();
+    expect(within(dialog).getByText("/data/uploads")).toBeInTheDocument();
+    expect(within(dialog).getByText("primary-db")).toBeInTheDocument();
+    expect(within(dialog).getByText("+OLD_FLAG")).toBeInTheDocument();
+    expect(within(dialog).getByText("-NEW_FLAG")).toBeInTheDocument();
+    expect(within(dialog).getByText("~APP_MODE")).toBeInTheDocument();
+    expect(within(dialog).getByText("~API_KEY")).toBeInTheDocument();
+    expect(within(dialog).getByText("smoke-check")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("1 non-rollback hook skipped.");
+
+    // Simulate a live update arriving while the dialog is open: a new release is prepended
+    state.releases = [
+      {
+        id: "rel-v4-live-update",
+        commit: "4444444",
+        branch: "main",
+        status: "running",
+        created: "2026-11-19",
+      },
+      ...state.releases,
+    ];
+    rerender(
+      <MemoryRouter
+        initialEntries={["/project/p1/deployments?release=rel-v1-target"]}
+      >
+        <DeploymentsView />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(within(dialog).getByRole("checkbox"));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Roll back Staging" }),
+    );
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith(
+        "projects/p1/environments/stage/deployments/rel-v1-target/rollback",
+        { confirm_compatibility: true },
+      ),
+    );
+  });
+
+  it("blocks rollback confirmation when preview reports blockers or environment becomes busy", async () => {
+    state.staging = true;
+    state.request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/rollback-preview")) {
+        return {
+          environment: {
+            id: "stage",
+            name: "Staging",
+            production: false,
+            state: "disabled",
+            strategy: "standard",
+          },
+          live: null,
+          target: {
+            id: "newest",
+            state: "failed",
+            created_at: 1700001000,
+            source_revision: "aaaaaaa",
+            output_count: 0,
+            outputs: [],
+            limits: {},
+          },
+          same_as_live: false,
+          can_rollback: false,
+          blockers: [
+            "Environment is disabled.",
+            "Selected release has no reusable artifact available for rollback.",
+          ],
+          changes: {
+            reuses_artifact: true,
+            limits_changed: false,
+            config_authorized: false,
+          },
+          stays_current: {
+            volumes: [],
+            compose_volumes_retained: false,
+            services: [],
+            route_count: 0,
+            hooks_authorized: false,
+          },
+        };
+      }
+      return {};
+    });
+
+    render(
+      <MemoryRouter>
+        <DeploymentsView />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Roll back selected" }));
+    const dialog = await screen.findByRole("dialog");
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Environment is disabled.");
+    expect(alert).toHaveTextContent(
+      "Selected release has no reusable artifact available for rollback.",
+    );
+    expect(within(dialog).getByRole("checkbox")).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Roll back Staging" }),
+    ).toBeDisabled();
   });
   it("tags preview releases and hides redeploy even if the log marks it redeployable", () => {
     state.preview = true;

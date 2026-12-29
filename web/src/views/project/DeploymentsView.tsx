@@ -17,6 +17,10 @@ import { HookRuns, Promotion } from "./DeploymentLifecycle";
 import { DeploymentDiagnosis } from "./DeploymentDiagnosis";
 import { DeploymentSlowdown } from "./DeploymentSlowdown";
 import { CanaryRollout, type CanaryStatus } from "./CanaryRollout";
+import {
+  RollbackPreviewDialog,
+  type RollbackTarget,
+} from "./RollbackPreviewDialog";
 import { useLiveFeed } from "../../providers/LiveProvider";
 import { useOOMEvents } from "./ResourceLimits";
 
@@ -27,6 +31,9 @@ export function DeploymentsView() {
     ui = useUI();
   const [params, setParams] = useSearchParams();
   const [pending, setPending] = useState(false);
+  const [rollbackTarget, setRollbackTarget] = useState<RollbackTarget | null>(
+    null,
+  );
   const logControls = useRef<LogPanelControls>(null);
   const oom = useOOMEvents(project.id);
   const canary = useLiveFeed<CanaryStatus>(
@@ -60,28 +67,39 @@ export function DeploymentsView() {
     else next.delete("release");
     setParams(next, { replace: true });
   }
+  async function confirmRollback(pinned: RollbackTarget) {
+    setPending(true);
+    try {
+      await request(
+        `projects/${pinned.projectId}/environments/${pinned.environmentId}/deployments/${pinned.deploymentId}/rollback`,
+        { confirm_compatibility: true },
+      );
+      selectRelease();
+      await refresh();
+      ui.notify("Project deployment queued");
+    } finally {
+      setPending(false);
+    }
+  }
   async function deploy(action: "clean" | "cached" | "rollback") {
     const redeploy = action === "rollback";
-    if (
-      redeploy &&
-      target &&
-      !window.confirm(
-        "Roll back this environment? Application files and images are reused, but volume data is not restored. Confirm that the application is compatible with the current data.",
-      )
-    )
+    if (redeploy && target && environment) {
+      setRollbackTarget({
+        projectId: project.id,
+        environmentId: environment.id,
+        environmentName: environment.name || "environment",
+        deploymentId: selected,
+      });
       return;
+    }
     setPending(true);
     try {
       await request(
         target
-          ? redeploy
-            ? `${target}/${selected}/rollback`
-            : target
+          ? target
           : `projects/${project.id}/${redeploy ? "redeploy" : "deploy"}`,
         redeploy
-          ? target
-            ? { confirm_compatibility: true }
-            : { deployment_id: selected }
+          ? { deployment_id: selected }
           : { no_cache: action === "clean" },
       );
       selectRelease();
@@ -223,6 +241,25 @@ export function DeploymentsView() {
       </div>
       {target && selected && environment.kind === "persistent" && (
         <HookRuns key={selected} deployment={selected} />
+      )}
+      {rollbackTarget && (
+        <RollbackPreviewDialog
+          target={rollbackTarget}
+          environmentBusy={
+            environment?.id === rollbackTarget.environmentId
+              ? Boolean(
+                  busyRelease(releases[0]) || Boolean(canary.data?.rollout),
+                )
+              : false
+          }
+          environmentBlocked={
+            environment?.id === rollbackTarget.environmentId
+              ? Boolean(blocked)
+              : false
+          }
+          onConfirm={confirmRollback}
+          onClose={() => setRollbackTarget(null)}
+        />
       )}
     </>
   );
