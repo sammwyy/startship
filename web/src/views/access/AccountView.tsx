@@ -159,7 +159,7 @@ function Profile() {
   const { notify } = useUI();
   if (!user) return null;
   return (
-    <div className="account-stack">
+    <div className="settings-stack">
       <section className="panel account-panel">
         <PanelHeading
           title="Profile details"

@@ -920,6 +920,29 @@
   gap: 16px;
   min-width: 0;
 }
+.settings-stack > .form-actions {
+  margin-top: 0;
+}
+.settings-stack > .panel > .section-head > :is(p, div > p:last-child) {
+  margin-bottom: 0;
+}
+.check-options {
+  display: grid;
+  gap: 8px;
+}
+.check-options > .inline-check {
+  align-items: start;
+  min-height: 0;
+  padding-block: 4px;
+  font-size: 12px;
+}
+.check-options > .inline-check > input {
+  margin-top: 3px;
+}
+.check-options > .inline-check > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .settings-stack > .lifecycle-panel {
   margin-block: 0;
 }
@@ -981,10 +1004,6 @@
 }
 .scoped-activity-tabs a:focus-visible {
   outline-offset: -2px;
-}
-.node-settings {
-  display: grid;
-  gap: 20px;
 }
 .node-settings .nodes-intro {
   padding-block: 14px;
@@ -1086,21 +1105,12 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .listen-picker-trigger {
-  width: 100%;
-  justify-content: space-between;
-  text-align: left;
-  padding: 8px 12px;
   min-height: 44px;
+  white-space: normal;
 }
 .listen-picker-trigger > span {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.listen-picker-trigger:focus,
-.listen-picker-trigger[aria-expanded="true"] {
-  outline: none;
-  border-color: var(--accent-ink);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .listen-picker-trigger small,
 .listen-picker-menu small {

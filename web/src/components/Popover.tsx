@@ -11,6 +11,7 @@ export function Popover({
   menuClassName,
   disabled,
   fitTrigger = false,
+  fieldTrigger = false,
 }: {
   id: string;
   label: string;
@@ -21,6 +22,7 @@ export function Popover({
   menuClassName?: string;
   disabled?: boolean;
   fitTrigger?: boolean;
+  fieldTrigger?: boolean;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -119,7 +121,11 @@ export function Popover({
       <button
         ref={button}
         type="button"
-        className={className}
+        className={
+          fieldTrigger
+            ? ["field-trigger", className].filter(Boolean).join(" ")
+            : className
+        }
         aria-label={label}
         title={label}
         aria-expanded={open}

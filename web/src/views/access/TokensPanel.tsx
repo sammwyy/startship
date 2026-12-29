@@ -61,7 +61,7 @@ export function Tokens() {
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<Created>();
   return (
-    <div className="account-stack">
+    <div className="settings-stack">
       <section className="panel account-panel">
         <PanelHeading
           title="MCP server"

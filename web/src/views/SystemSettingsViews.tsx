@@ -33,7 +33,7 @@ export function SystemNetworkView() {
   const { data } = useQuery(queries.router());
   const configPath = data?.config_path;
   return (
-    <div className="node-settings">
+    <div className="settings-stack node-settings">
       <DashboardListenPanel />
       <RouterPanel />
       {configPath && (

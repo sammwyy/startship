@@ -145,10 +145,6 @@
 .connection-actions label {
   margin-block: 6px 0;
 }
-.account-stack {
-  display: grid;
-  gap: 16px;
-}
 .account-panel {
   min-width: 0;
   padding: 0;

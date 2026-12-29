@@ -1,6 +1,4 @@
 .host-telemetry {
-  display: grid;
-  gap: 12px;
   margin-bottom: 8px;
   font-variant-numeric: tabular-nums;
 }

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { accents } from "../lib/theme";
 
 const identityCSS = readFileSync("src/layouts/DashboardIdentity.css", "utf8");
+const baseCSS = readFileSync("style.css", "utf8");
+const dashboardCSS = readFileSync("src/styles.css", "utf8");
 const root = document.documentElement;
 let stylesheet;
 
@@ -35,6 +37,37 @@ const surfaces = [
   "--faint",
 ];
 const cards = ["--identity-card", "--identity-inset"];
+
+it("spaces settings panels and checkbox options, and gives field triggers native field padding and radius", () => {
+  stylesheet.textContent = baseCSS + dashboardCSS + identityCSS;
+
+  const stack = document.createElement("div");
+  stack.className = "sidebar-layout settings-stack";
+  const options = document.createElement("div");
+  options.className = "check-options";
+  const input = document.createElement("input");
+  const trigger = document.createElement("button");
+  trigger.className = "field-trigger";
+  stack.append(options, input, trigger);
+  document.body.append(stack);
+
+  try {
+    expect(getComputedStyle(stack).display).toBe("grid");
+    expect(getComputedStyle(stack).gap).toBe("16px");
+    expect(getComputedStyle(options).display).toBe("grid");
+    expect(getComputedStyle(options).gap).toBe("8px");
+    expect(getComputedStyle(trigger).padding).toBe("10px 12px");
+    expect(getComputedStyle(trigger).padding).toBe(
+      getComputedStyle(input).padding,
+    );
+    expect(getComputedStyle(trigger).borderRadius).toBe("12px");
+    expect(getComputedStyle(trigger).borderRadius).toBe(
+      getComputedStyle(input).borderRadius,
+    );
+  } finally {
+    stack.remove();
+  }
+});
 
 it.each(["dark", "light"])(
   "uses neutral %s surfaces in carbon and accent mixes by default",

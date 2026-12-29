@@ -2,20 +2,12 @@
   margin: 14px 0;
 }
 .certificate-picker-trigger {
-  width: 100%;
-  justify-content: space-between;
-  text-align: left;
   margin-top: 6px;
+  white-space: normal;
 }
 .certificate-picker-trigger > span {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.certificate-picker-trigger:focus,
-.certificate-picker-trigger[aria-expanded="true"] {
-  outline: none;
-  border-color: var(--accent-ink);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .certificate-picker-trigger small,
 .certificate-picker-menu small {

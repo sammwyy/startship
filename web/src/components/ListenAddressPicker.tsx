@@ -108,6 +108,7 @@ export function ListenAddressPicker({
           id={menuId}
           label={`${label} interface`}
           className="listen-picker-trigger"
+          fieldTrigger
           menuClassName="listen-picker-menu"
           menuRole="listbox"
           disabled={locked}

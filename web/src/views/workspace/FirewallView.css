@@ -519,10 +519,6 @@ fieldset.fw-form-grid {
   margin: 0;
   line-height: 1.6;
 }
-.fw-network {
-  display: grid;
-  gap: 20px;
-}
 .fw-network-status {
   display: flex;
   align-items: center;

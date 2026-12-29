@@ -154,7 +154,10 @@ export function HostTelemetryPanel() {
   }
 
   return (
-    <section className="host-telemetry" aria-labelledby="host-telemetry-title">
+    <section
+      className="settings-stack host-telemetry"
+      aria-labelledby="host-telemetry-title"
+    >
       <header className="section-head">
         <div>
           <h2 id="host-telemetry-title">Host telemetry</h2>

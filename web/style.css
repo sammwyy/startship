@@ -208,10 +208,11 @@ tr.selected td:first-child { box-shadow: inset 2px 0 var(--accent-ink); }
 .note { border: 1px solid var(--line); border-radius: 10px; background: var(--accent-soft); color: var(--muted); padding: 13px 16px; font-size: 10px; margin-top: 14px; overflow-wrap: anywhere; }
 .note summary { cursor: pointer; }
 .note p { color: inherit; margin: 10px 0 0; }
-input, select, textarea { width: 100%; min-width: 0; border: 1px solid var(--dashboard-field-line, var(--line-strong)); border-radius: var(--field-radius, 9px); background: var(--field-surface, var(--field)); padding: 10px 12px; color: var(--text); outline: none; font-size: 12px; }
+input, select, textarea, .field-trigger { width: 100%; min-width: 0; border: 1px solid var(--dashboard-field-line, var(--line-strong)); border-radius: var(--field-radius, 9px); background: var(--field-surface, var(--field)); padding: 10px 12px; color: var(--text); outline: none; font-size: 12px; }
+.field-trigger { justify-content: space-between; text-align: start; }
 .field-lg { --field-radius: var(--control-radius); --field-surface: var(--panel); min-height: 46px; font-size: 16px; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
-input:focus, select:focus, textarea:focus { border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
+input:focus, select:focus, textarea:focus, .field-trigger:focus-visible, .field-trigger[aria-expanded=true] { border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
 label { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-bottom: 16px; }
 label > input, label > select, label > textarea { margin-top: 8px; }
 input[type=checkbox] { width: auto; margin-right: 8px; }
@@ -271,7 +272,7 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
 .app-details > span { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .app-details .icon { width: 12px; height: 12px; }
 .inline-check { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; margin: 0; cursor: pointer; font-size: 10px; }
-.inline-check input { margin: 0; width: 14px; height: 14px; }
+.inline-check input { flex: none; margin: 0; width: 14px; height: 14px; }
 .app-details .inline-check { margin-left: auto; }
 .workbench-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); margin-bottom: 16px; min-width: 0; }
 .workbench .tabs { background: transparent; border: 0; border-radius: 0; margin-bottom: 0; padding: 0; gap: 20px; }

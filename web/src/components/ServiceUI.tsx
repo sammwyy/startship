@@ -80,6 +80,7 @@ export function ServicePicker({
         className={
           compact ? "compact-picker-trigger" : "service-picker-trigger"
         }
+        fieldTrigger={!compact}
         menuRole="listbox"
         trigger={
           <>
