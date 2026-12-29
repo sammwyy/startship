@@ -352,7 +352,7 @@ export function ServiceDetailView() {
       )}
       {tab === "backups" && s.volume_id && (
         <div className="service-detail-grid">
-          <div className="service-detail-main">
+          <div className="service-detail-main backup-panel-stack">
             <RestoresPanel workspaceId={id!} service={s} perms={backupPerms} />
             <BackupsPanel
               workspaceId={id!}

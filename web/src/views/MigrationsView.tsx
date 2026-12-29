@@ -200,7 +200,7 @@ export function MigrationsView() {
   };
 
   return (
-    <div className="migrations-stack">
+    <div className="settings-stack">
       <section className="panel panel-pad" aria-labelledby="detect-heading">
         <div className="section-head">
           <div>

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Icon } from "../components/Icon";
 import { InstanceScreen } from "../components/InstanceScreen";
 import { TOTPForm } from "../components/TOTPForm";
-import { AsyncForm, ErrorMessage, Field } from "../components/ui";
+import { AsyncForm, ErrorMessage, Field, FormLabel } from "../components/ui";
 import { text } from "../lib/project";
 import { useSession } from "../providers/SessionProvider";
 import { request } from "../services/api";
@@ -251,7 +251,7 @@ export function OnboardingView() {
               role="radiogroup"
               aria-label="Starting preset"
             >
-              <label className="onboarding-choice">
+              <FormLabel className="onboarding-choice">
                 <input
                   type="radio"
                   name="mode"
@@ -269,8 +269,8 @@ export function OnboardingView() {
                     verification.
                   </span>
                 </span>
-              </label>
-              <label className="onboarding-choice">
+              </FormLabel>
+              <FormLabel className="onboarding-choice">
                 <input
                   type="radio"
                   name="mode"
@@ -288,7 +288,7 @@ export function OnboardingView() {
                     workspace domains.
                   </span>
                 </span>
-              </label>
+              </FormLabel>
             </div>
             <p>
               These are just starting presets — you can change any policy or add
@@ -376,16 +376,17 @@ function OnboardingTOTP({ onNext }: { onNext: () => void }) {
       </p>
       {enrolling ? (
         <>
-          <label className="onboarding-check">
+          <label className="inline-check">
             <input
               type="checkbox"
               checked={enforce}
               onChange={(e) => setEnforce(e.target.checked)}
             />
-            Require 2FA for all users on this instance
+            <span>Require 2FA for all users on this instance</span>
           </label>
           <TOTPForm
             mode="enroll"
+            large
             onComplete={async () => {
               if (!enforce) return onNext();
               try {

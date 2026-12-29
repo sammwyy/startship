@@ -270,14 +270,8 @@
   color: var(--muted);
 }
 .fw-picker {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
   min-width: 100px;
-  text-align: left;
-  font-size: 12px;
-  width: 100%;
 }
 .fw-picker > span {
   min-width: 0;
@@ -518,10 +512,6 @@ fieldset.fw-form-grid {
   font-size: 11px;
   margin: 0;
   line-height: 1.6;
-}
-.fw-network {
-  display: grid;
-  gap: 20px;
 }
 .fw-network-status {
   display: flex;

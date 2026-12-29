@@ -163,7 +163,7 @@ export function WorkspaceBackupsView() {
       />
       <ErrorMessage error={services.error || services.liveError} />
       <div className="service-detail-grid backups-layout">
-        <div className="service-detail-main">
+        <div className="service-detail-main backup-panel-stack">
           <RestoresPanel workspaceId={id} perms={perms} />
           <BackupCoveragePanel workspaceId={id} coverage={coverage} />
           <BackupsPanel

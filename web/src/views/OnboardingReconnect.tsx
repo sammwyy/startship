@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ErrorMessage } from "../components/ui";
+import { CopyButton, ErrorMessage } from "../components/ui";
 import { queries } from "../services/queries";
 
 export function dashboardPort(listen: string[], fallback?: string) {
@@ -27,25 +27,19 @@ function tabImpact(port: string, vpnAddresses: string[]) {
 
 function Instructions({ value }: { value: string }) {
   const block = useRef<HTMLPreElement>(null);
-  const [status, setStatus] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setStatus("Copied.");
-    } catch {
-      window.getSelection()?.selectAllChildren(block.current!);
-      setStatus(
-        "Couldn’t copy automatically. The text is selected; copy it manually.",
-      );
-    }
-  }
   return (
     <>
       <pre ref={block}>{value}</pre>
-      <button type="button" onClick={copy}>
+      <CopyButton
+        value={value}
+        onCopyError={() => {
+          if (block.current)
+            window.getSelection()?.selectAllChildren(block.current);
+          return "Couldn’t copy automatically. The text is selected; copy it manually.";
+        }}
+      >
         Copy instructions
-      </button>
-      <p role="status">{status}</p>
+      </CopyButton>
     </>
   );
 }

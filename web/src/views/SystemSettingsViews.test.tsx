@@ -200,6 +200,7 @@ describe("node dashboard listen settings", () => {
     const trigger = await panel.findByRole("button", {
       name: "Dashboard listen addresses interface",
     });
+    expect(trigger).toHaveClass("field-trigger");
     expect(trigger).toHaveTextContent("Any interface");
     const save = panel.getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();

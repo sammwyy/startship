@@ -153,6 +153,7 @@ export function Picker({
       disabled={disabled}
       menuRole="listbox"
       className="fw-picker"
+      fieldTrigger
       menuClassName="fw-options"
       trigger={
         <>

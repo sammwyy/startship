@@ -427,14 +427,7 @@ a.attachment-chip:hover {
   margin-bottom: 6px;
 }
 .service-picker-trigger {
-  width: 100%;
-  border-radius: 7px;
   min-height: 41px;
-  justify-content: space-between;
-  font-size: 11px;
-  padding: 10px 12px;
-  background: var(--field);
-  border-color: var(--line-strong);
 }
 .service-picker-trigger > span {
   overflow: hidden;

@@ -812,29 +812,28 @@ function AppDetail({
           description="Containers, network and routes are removed. Volumes are kept unless you purge them."
           onClose={close}
         >
-          <div className="service-config-body">
-            <AsyncForm
-              className="recipe-editor"
-              onSubmit={async (form) => {
-                await remove(
-                  path + (form.get("purge") === "on" ? "?purge=true" : ""),
-                );
-                await refresh();
-                navigate(base);
-              }}
-            >
+          <AsyncForm
+            onSubmit={async (form) => {
+              await remove(
+                path + (form.get("purge") === "on" ? "?purge=true" : ""),
+              );
+              await refresh();
+              navigate(base);
+            }}
+          >
+            <div className="service-config-body">
               <label className="recipe-check">
                 <input type="checkbox" name="purge" /> Permanently purge the app
                 volumes
               </label>
-              <div className="recipe-actions">
-                <button type="button" onClick={close}>
-                  Cancel
-                </button>
-                <button className="danger">Delete app</button>
-              </div>
-            </AsyncForm>
-          </div>
+            </div>
+            <div className="service-modal-foot">
+              <button type="button" onClick={close}>
+                Cancel
+              </button>
+              <button className="danger">Delete app</button>
+            </div>
+          </AsyncForm>
         </ServiceModal>
       )}
     </>

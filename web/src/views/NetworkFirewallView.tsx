@@ -113,7 +113,7 @@ export function NetworkFirewallView() {
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: [networkPath] });
   return (
-    <div className="firewall-page fw-network">
+    <div className="firewall-page settings-stack">
       {!allowed ? (
         <Empty title="Host firewall access required">
           This page requires the platform network.firewall permission.

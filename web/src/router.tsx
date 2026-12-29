@@ -12,14 +12,14 @@ import { ProjectLayout } from "./layouts/ProjectLayout";
 import { SystemLayout } from "./layouts/SystemLayout";
 import { AuthView } from "./views/AuthView";
 import { LiveProvider } from "./providers/LiveProvider";
-import { BootScreen } from "./components/InstanceScreen";
+import { BootScreen, InstanceErrorScreen } from "./components/InstanceScreen";
 import { ErrorMessage, Loading } from "./components/ui";
 
 function SessionGate() {
   const session = useSession();
   if (session.onboardingActive) return <AuthView />;
   if (session.loading) return <BootScreen />;
-  if (session.error) return <ErrorMessage error={session.error} />;
+  if (session.error) return <InstanceErrorScreen error={session.error} />;
   if (
     !session.user ||
     session.totp ||

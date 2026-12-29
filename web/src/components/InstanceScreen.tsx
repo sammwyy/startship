@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ThemeButton } from "./ui";
+import { ErrorMessage, ThemeButton } from "./ui";
 import "./InstanceScreen.css";
 
 export function InstanceScreen({
@@ -51,6 +51,17 @@ export function BootScreen() {
         <h1>Loading Startship</h1>
         <p>Checking access to this instance.</p>
         <div className="instance-progress" aria-hidden="true" />
+      </div>
+    </InstanceScreen>
+  );
+}
+
+export function InstanceErrorScreen({ error }: { error: unknown }) {
+  return (
+    <InstanceScreen>
+      <div className="instance-body">
+        <h1>Could not load Startship</h1>
+        <ErrorMessage error={error} />
       </div>
     </InstanceScreen>
   );

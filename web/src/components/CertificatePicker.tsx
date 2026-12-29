@@ -151,6 +151,7 @@ export function CertificatePicker({
         id={id}
         label="Certificate"
         className="certificate-picker-trigger"
+        fieldTrigger
         menuClassName="certificate-picker-menu"
         menuRole="listbox"
         disabled={!available}

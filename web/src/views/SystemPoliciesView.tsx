@@ -125,12 +125,12 @@ export function SystemPoliciesView() {
   };
 
   return (
-    <div className="stack">
+    <div className="settings-stack">
       {status.isPending && <Loading />}
       <ErrorMessage error={status.error} />
       {current && (
         <form
-          className="stack"
+          className="settings-stack"
           onSubmit={(event) => {
             event.preventDefault();
             if (admin && changed && !save.isPending) {
@@ -180,7 +180,11 @@ export function SystemPoliciesView() {
                 </p>
               </div>
             </div>
-            <div className="stack">
+            <div
+              className="check-options"
+              role="group"
+              aria-labelledby="git-source-policy-title"
+            >
               <label className="inline-check">
                 <input
                   type="checkbox"
@@ -233,7 +237,11 @@ export function SystemPoliciesView() {
                 </p>
               </div>
             </div>
-            <div className="stack">
+            <div
+              className="check-options"
+              role="group"
+              aria-labelledby="domain-policy-title"
+            >
               <label className="inline-check">
                 <input
                   type="checkbox"

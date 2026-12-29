@@ -186,7 +186,7 @@
 .backup-schedules a:hover strong {
   color: var(--accent-ink);
 }
-.backups-layout .service-detail-main {
+.backup-panel-stack {
   display: grid;
   gap: 18px;
 }
@@ -336,9 +336,6 @@
 }
 .backup-row.awaiting {
   background: var(--warning-bg);
-}
-.backup-restores {
-  margin-bottom: 18px;
 }
 .backup-actions > button:not(.icon-button) {
   min-height: 30px;

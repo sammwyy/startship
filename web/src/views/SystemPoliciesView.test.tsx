@@ -95,6 +95,33 @@ describe("SystemPoliciesView", () => {
     );
   });
 
+  it("uses a settings stack for policy panels and groups their options", async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <SystemPoliciesView />
+      </QueryClientProvider>,
+    );
+
+    const security = await screen.findByRole("region", {
+      name: "Sign-in security",
+    });
+    const git = screen.getByRole("region", { name: "Git source policy" });
+    const domains = screen.getByRole("region", { name: "Domain policy" });
+    const stack = security.closest("form");
+    expect(stack).toHaveClass("settings-stack");
+    expect(git.parentElement).toBe(stack);
+    expect(domains.parentElement).toBe(stack);
+    for (const [section, name, count] of [
+      [git, "Git source policy", 2],
+      [domains, "Domain policy", 3],
+    ] as const) {
+      const options = within(section).getByRole("group", { name });
+      expect(options).toHaveClass("check-options");
+      expect(within(options).getAllByRole("checkbox")).toHaveLength(count);
+    }
+  });
+
   it("shows live changes while editing and saves only the local changes", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },

@@ -65,7 +65,7 @@
 body { margin: 0; background: var(--outer); color: var(--text); font: 13px/1.6 Inter, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font: inherit; }
-button, .button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 7px 12px; border: 1px solid var(--line-strong); border-radius: var(--control-radius); background: transparent; color: var(--text); font-size: 12px; font-weight: 500; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
+button, .button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 7px 12px; border: 1px solid var(--line-strong); border-radius: var(--button-radius, var(--control-radius)); background: transparent; color: var(--text); font-size: 12px; font-weight: 500; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
 button:hover, .button:hover { background: var(--raised); border-color: var(--muted); }
 button.primary, .button.primary { background: var(--button-primary, var(--accent)); border-color: var(--button-primary-border, var(--accent)); color: var(--button-primary-text, var(--accent-text)); }
 button.primary:hover, .button.primary:hover { background: var(--button-primary-hover, var(--accent-hover)); border-color: var(--button-primary-hover-border, var(--accent-hover)); }
@@ -208,11 +208,14 @@ tr.selected td:first-child { box-shadow: inset 2px 0 var(--accent-ink); }
 .note { border: 1px solid var(--line); border-radius: 10px; background: var(--accent-soft); color: var(--muted); padding: 13px 16px; font-size: 10px; margin-top: 14px; overflow-wrap: anywhere; }
 .note summary { cursor: pointer; }
 .note p { color: inherit; margin: 10px 0 0; }
-input, select, textarea { width: 100%; min-width: 0; border: 1px solid var(--dashboard-field-line, var(--line-strong)); border-radius: var(--field-radius, 9px); background: var(--field-surface, var(--field)); padding: 10px 12px; color: var(--text); outline: none; font-size: 12px; }
+input, select, textarea, .field-trigger { width: 100%; min-width: 0; border: 1px solid var(--dashboard-field-line, var(--line-strong)); border-radius: var(--field-radius, 9px); background: var(--field-surface, var(--field)); padding: 10px 12px; color: var(--text); outline: none; font-size: 12px; }
+.field-trigger { justify-content: space-between; text-align: start; }
 .field-lg { --field-radius: var(--control-radius); --field-surface: var(--panel); min-height: 46px; font-size: 16px; }
+select.field-lg { min-height: 48px; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
-input:focus, select:focus, textarea:focus { border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
+input:focus, select:focus, textarea:focus, .field-trigger:focus-visible, .field-trigger[aria-expanded=true] { border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
 label { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-bottom: 16px; }
+label:where(.form-label) { margin-bottom: var(--form-label-margin, 16px); }
 label > input, label > select, label > textarea { margin-top: 8px; }
 input[type=checkbox] { width: auto; margin-right: 8px; }
 textarea { min-height: 110px; resize: vertical; font-family: ui-monospace, monospace; }
@@ -230,7 +233,7 @@ dialog::backdrop { background: #080a07b8; backdrop-filter: blur(7px); }
 dialog h2 { font-size: 19px; font-weight: 400; }
 dialog > p { margin: 8px 0 0; }
 dialog form { display: flex; flex-direction: column; min-height: 0; overflow: hidden; margin-top: 22px; }
-dialog .modal-body { overflow-y: auto; min-height: 0; padding: 4px; }
+dialog .modal-body { overflow-y: auto; min-height: 0; padding-block: 4px; }
 dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid var(--line); margin-top: 18px; }
 #toast { position: fixed; right: 28px; bottom: 28px; max-width: calc(100vw - 40px); border: 1px solid var(--line-strong); color: var(--text); background: var(--raised); border-radius: 12px; padding: 13px 20px; display: none; z-index: 1000; box-shadow: var(--shadow); font-size: 12px; overflow-wrap: anywhere; }
 .error-page { max-width: 600px; margin: 10vh auto; padding: 36px; background: var(--bg); border-radius: 20px; }
@@ -271,7 +274,7 @@ dialog .form-actions { flex-shrink: 0; padding-top: 18px; border-top: 1px solid 
 .app-details > span { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .app-details .icon { width: 12px; height: 12px; }
 .inline-check { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; margin: 0; cursor: pointer; font-size: 10px; }
-.inline-check input { margin: 0; width: 14px; height: 14px; }
+.inline-check input { flex: none; margin: 0; width: 14px; height: 14px; }
 .app-details .inline-check { margin-left: auto; }
 .workbench-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); margin-bottom: 16px; min-width: 0; }
 .workbench .tabs { background: transparent; border: 0; border-radius: 0; margin-bottom: 0; padding: 0; gap: 20px; }

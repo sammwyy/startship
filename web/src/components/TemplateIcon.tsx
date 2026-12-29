@@ -72,7 +72,7 @@ export function TemplateIcon({ slug }: { slug: string }) {
     Math.max(...brand.hex.match(/../g)!.map((v) => parseInt(v, 16))) < 110;
   return (
     <span
-      className={`template-icon${dark || slug === "box" ? " template-icon-neutral" : ""}`}
+      className={`template-icon${dark || slug === "box" ? " template-icon-neutral" : slug === "auto" ? " template-icon-auto" : ""}`}
       style={
         brand ? ({ "--brand": `#${brand.hex}` } as CSSProperties) : undefined
       }

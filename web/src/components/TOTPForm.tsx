@@ -13,10 +13,10 @@ interface Enrollment {
   qr_png: string;
 }
 
-function CodeField({ signIn }: { signIn: boolean }) {
+function CodeField({ large }: { large: boolean }) {
   return (
     <Field
-      className={signIn ? "totp-code field-lg" : "totp-code"}
+      className={large ? "totp-code field-lg" : "totp-code"}
       label="Authenticator code"
       name="code"
       autoComplete="one-time-code"
@@ -30,12 +30,12 @@ function CodeField({ signIn }: { signIn: boolean }) {
 
 export function TOTPForm({
   mode,
-  signIn = false,
+  large = false,
   onComplete,
   onCancel,
 }: {
   mode: "enroll" | "verify" | "disable";
-  signIn?: boolean;
+  large?: boolean;
   onComplete: () => Promise<unknown>;
   onCancel: () => void;
 }) {
@@ -82,7 +82,7 @@ export function TOTPForm({
       )}
       {(start || mode === "disable") && (
         <Field
-          className={signIn ? "field-lg" : undefined}
+          className={large ? "field-lg" : undefined}
           label="Current password"
           name="password"
           type="password"
@@ -90,10 +90,10 @@ export function TOTPForm({
           required
         />
       )}
-      {!start && <CodeField signIn={signIn} />}
+      {!start && <CodeField large={large} />}
       <button
         type="submit"
-        className={signIn ? "primary button-brand button-lg" : "primary"}
+        className={large ? "primary button-brand button-lg" : "primary"}
       >
         {start
           ? "Continue"

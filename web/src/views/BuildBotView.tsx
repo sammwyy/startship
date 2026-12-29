@@ -109,7 +109,7 @@ function BuildBotList({
     workspace_id: workspaceId,
   });
   return (
-    <div className="build-bot-page">
+    <div className="settings-stack">
       <Heading
         kicker="Workflows"
         title="Build Bot"
@@ -173,7 +173,7 @@ function NewBuildBot({
   const navigate = useNavigate();
   const ui = useUI();
   return (
-    <div className="build-bot-page">
+    <div className="settings-stack">
       <Heading
         kicker="Build Bot"
         title="New build project"
@@ -276,7 +276,7 @@ function BuildBotDetail({
     });
   }
   return (
-    <div className="build-bot-page">
+    <div className="settings-stack">
       <Heading
         kicker="Build Bot"
         title={detail?.project.name || "Build project"}

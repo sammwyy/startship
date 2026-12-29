@@ -63,20 +63,6 @@
   margin: 0;
   max-width: 460px;
 }
-.workspace-settings-section > .status-settings .form-fields {
-  display: grid;
-  gap: 20px;
-}
-.workspace-settings-section
-  > .status-settings
-  .form-fields
-  > :is(label, fieldset, .status-settings-fields) {
-  margin: 0;
-}
-.workspace-settings-section .status-settings-fields label {
-  min-width: 0;
-  margin-bottom: 0;
-}
 .workspace-settings-section .status-option > span {
   flex: 1;
   min-width: 0;
@@ -112,7 +98,12 @@
     padding: 20px;
   }
   .workspace-settings-content
-    :is(input:not([type="checkbox"]), select, textarea) {
+    :is(
+      input:not([type="checkbox"], [type="radio"]),
+      select,
+      textarea,
+      .field-trigger
+    ) {
     font-size: 16px;
   }
   .workspace-settings-content .row {

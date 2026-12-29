@@ -198,8 +198,8 @@
   font-size: 32px;
 }
 
-.sidebar-layout :is(button, .button) {
-  border-radius: 999px;
+.sidebar-layout {
+  --button-radius: 999px;
 }
 
 .sidebar-layout :is(button.primary, .button.primary) {
@@ -212,7 +212,8 @@
   border-radius: 50%;
 }
 
-.sidebar-layout :is(input, select, textarea) {
+.sidebar-layout :is(input, select, textarea),
+.sidebar-layout .field-trigger {
   border-radius: 12px;
 }
 

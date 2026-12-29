@@ -57,23 +57,29 @@ export function EnvironmentTargetForm({
           required
         />
       )}
-      <label className="inline-check">
-        <input
-          name="auto"
-          type="checkbox"
-          disabled={ref === "tag"}
-          defaultChecked={environment?.auto_deploy}
-        />{" "}
-        Deploy on matching pushes
-      </label>
-      <label className="inline-check">
-        <input
-          name="enabled"
-          type="checkbox"
-          defaultChecked={environment?.state !== "disabled"}
-        />{" "}
-        Accept new deployments
-      </label>
+      <div
+        className="check-options check-options-wrap"
+        role="group"
+        aria-label="Deployment options"
+      >
+        <label className="inline-check">
+          <input
+            name="auto"
+            type="checkbox"
+            disabled={ref === "tag"}
+            defaultChecked={environment?.auto_deploy}
+          />
+          <span>Deploy on matching pushes</span>
+        </label>
+        <label className="inline-check">
+          <input
+            name="enabled"
+            type="checkbox"
+            defaultChecked={environment?.state !== "disabled"}
+          />
+          <span>Accept new deployments</span>
+        </label>
+      </div>
       <div className="deployment-actions">
         {onArchive && (
           <button type="button" onClick={onArchive}>

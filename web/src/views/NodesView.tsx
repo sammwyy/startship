@@ -74,7 +74,7 @@ export function NodesView() {
   }
 
   return (
-    <div className="node-settings">
+    <div className="settings-stack node-settings">
       <section
         className="panel panel-pad nodes-intro"
         aria-labelledby="node-inventory-title"

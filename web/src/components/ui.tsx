@@ -1,21 +1,82 @@
 import { useState } from "react";
-import type { FormEvent, InputHTMLAttributes, ReactNode } from "react";
+import type {
+  FormEvent,
+  InputHTMLAttributes,
+  LabelHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+} from "react";
 import { Icon } from "./Icon";
 import { setThemePreference, useAppliedTheme } from "../lib/theme";
 
 export { Loading } from "./Skeleton";
+
+export function FormLabel({
+  className,
+  ...props
+}: LabelHTMLAttributes<HTMLLabelElement>) {
+  return (
+    <label
+      className={className ? `form-label ${className}` : "form-label"}
+      {...props}
+    />
+  );
+}
 
 export function Field({
   label,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   return (
-    <label>
+    <FormLabel>
       {label}
       <input {...props} />
-    </label>
+    </FormLabel>
   );
 }
+export function SelectField({
+  label,
+  children,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
+  return (
+    <FormLabel>
+      {label}
+      <select {...props}>{children}</select>
+    </FormLabel>
+  );
+}
+
+export function CopyButton({
+  value,
+  children,
+  onCopyError,
+}: {
+  value: string;
+  children: ReactNode;
+  onCopyError?: () => string;
+}) {
+  const [status, setStatus] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setStatus("Copied.");
+    } catch {
+      setStatus(onCopyError?.() ?? "Couldn’t copy automatically.");
+    }
+  }
+  return (
+    <div className="copy-action">
+      <button type="button" onClick={copy}>
+        {children}
+      </button>
+      <p className="copy-feedback" role="status">
+        {status}
+      </p>
+    </div>
+  );
+}
+
 export function Badge({ status }: { status?: string }) {
   return (
     <span className={`badge ${status || "idle"}`}>
