@@ -98,7 +98,12 @@
     padding: 20px;
   }
   .workspace-settings-content
-    :is(input:not([type="checkbox"]), select, textarea) {
+    :is(
+      input:not([type="checkbox"], [type="radio"]),
+      select,
+      textarea,
+      .field-trigger
+    ) {
     font-size: 16px;
   }
   .workspace-settings-content .row {
