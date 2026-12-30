@@ -30,12 +30,6 @@
   ) {
   color: var(--accent-ink);
 }
-.pipeline-page {
-  padding-bottom: 20px;
-}
-.pipeline-strategy {
-  margin-bottom: 22px;
-}
 .pipeline-strategy .section-head {
   margin-bottom: 20px;
 }
@@ -101,9 +95,11 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
-.settings-navigation.pipeline-tabs {
-  padding-top: 18px;
-  margin: 0 18px;
+.panel-tab-header {
+  padding: 12px 18px 0;
+}
+.panel-tab-header > .settings-navigation {
+  margin: 0;
 }
 .pipeline-tab-modified {
   border: 1px solid var(--line);
@@ -361,9 +357,6 @@
 .pipeline-in-use .icon {
   width: 14px;
 }
-.pipeline-page .configuration-actions {
-  margin-top: 20px;
-}
 .pipeline-modal {
   width: min(900px, calc(100vw - 40px));
   padding: 26px;
@@ -567,6 +560,20 @@
   padding: 0;
   margin: 0;
   min-width: 0;
+}
+.form-fields-inline-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+.form-fields-inline-actions > :first-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 600px) {
+  .form-fields-inline-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .copy-action {
   display: flex;

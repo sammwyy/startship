@@ -250,6 +250,31 @@ describe("project pipeline", () => {
       expect.anything(),
     );
   });
+  it("uses shared spacing for the strategy forms, stage panel, and save action", async () => {
+    state.strategy = { kind: "standard", version: 1, config: {} };
+    show();
+    const deployment = screen
+      .getByRole("heading", { name: "Deployment strategy" })
+      .closest(".panel");
+    const strategy = (
+      await screen.findByRole("heading", { name: "Strategy" })
+    ).closest<HTMLElement>(".panel");
+    const stages = screen.getByRole("tablist", { name: "Pipeline stages" });
+    const editor = deployment?.nextElementSibling;
+    expect(deployment?.parentElement).toHaveClass("settings-stack");
+    expect(editor).toContainElement(strategy);
+    expect(strategy?.parentElement).toHaveClass("settings-stack");
+    expect(strategy?.nextElementSibling).toBe(stages.closest(".panel"));
+    expect(stages.parentElement).toHaveClass("panel-tab-header");
+    const save = screen.getByRole("button", { name: "Save strategy" });
+    const fields = save.closest("fieldset");
+    expect(fields).toHaveClass("form-fields-inline-actions");
+    expect(fields).toContainElement(
+      within(deployment as HTMLElement).getByRole("button", {
+        name: "Strategy",
+      }),
+    );
+  });
   it("shows the Compose validation file, service, and key", async () => {
     const diagnostic =
       'Compose file "compose.invalid.yaml": service web: "ports" is not supported by Startship';
