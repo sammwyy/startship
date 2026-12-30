@@ -12,10 +12,11 @@ import { useUI } from "../../providers/UIProvider";
 import { request } from "../../services/api";
 import { queries } from "../../services/queries";
 import type {
+  Project,
   ProjectGitHubPushStatus,
   ProjectSourceInfo,
 } from "../../services/types";
-import { sourceRequest, text } from "../../lib/project";
+import { sourceRequest } from "../../lib/project";
 import { SourceFields } from "../../components/SourceFields";
 import { ProjectHeading } from "../../components/ProjectHeading";
 import { AsyncForm, ErrorMessage, Field } from "../../components/ui";
@@ -262,6 +263,193 @@ function LatestGitHubPush({
   );
 }
 
+type PushPreviewDecision = { summary: string; detail: string };
+
+type PushPreviewResult = {
+  filter: PushPreviewDecision & { allowed: boolean };
+  production: PushPreviewDecision & { eligible: boolean };
+  other_targets: { kind: "environment" | "preview"; name: string }[];
+};
+
+type PushPreviewResponse = {
+  saved: PushPreviewResult;
+  draft: PushPreviewResult;
+  comparison: { summary: string };
+};
+
+type PushPreviewDraft = {
+  auto_deploy?: boolean;
+  webhook_filters?: Project["webhook_filters"];
+};
+
+function PushPreviewCard({
+  title,
+  result,
+}: {
+  title: string;
+  result: PushPreviewResult;
+}) {
+  const rows = [
+    {
+      name: "Filters",
+      decision: result.filter,
+      yes: result.filter.allowed,
+      status: "Matched",
+    },
+    {
+      name: "Production",
+      decision: result.production,
+      yes: result.production.eligible,
+      status: "Would deploy",
+    },
+  ];
+  return (
+    <article className="source-preview-card" aria-label={title}>
+      <h5>{title}</h5>
+      {rows.map(({ name, decision, yes, status }) => (
+        <div className="source-preview-decision" key={name}>
+          <div className="source-push-header">
+            <strong>{name}</strong>
+            <span
+              className={`source-push-badge source-push-badge-${yes ? "ok" : "neutral"}`}
+            >
+              {yes ? status : "Skipped"}
+            </span>
+          </div>
+          <p className="small muted source-push-detail">
+            {name === "Production" &&
+            !yes &&
+            decision.detail === result.filter.detail
+              ? "This push did not match the filters above."
+              : decision.detail || decision.summary}
+          </p>
+        </div>
+      ))}
+      {result.other_targets.length > 0 && (
+        <ul className="small source-preview-targets">
+          {result.other_targets.map(({ kind, name }) => (
+            <li key={`${kind}:${name}`}>
+              {kind === "preview" ? "Preview" : "Environment"}: {name} would
+              deploy
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+const previewLines = (value: string) =>
+  value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+function GitHubPushPreview({
+  project,
+  draft,
+}: {
+  project: Project;
+  draft: PushPreviewDraft;
+}) {
+  const [branch, setBranch] = useState(project.branch || "main");
+  const [paths, setPaths] = useState("");
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+  const [check, setCheck] = useState<{
+    key: string;
+    response?: PushPreviewResponse;
+    error?: unknown;
+  }>();
+  const input = {
+    branch,
+    changed_paths: previewLines(paths),
+    commit_message: message,
+    draft,
+  };
+  const key = JSON.stringify(input);
+  const current = check?.key === key ? check : undefined;
+
+  async function preview() {
+    setPending(true);
+    setCheck(undefined);
+    try {
+      const response = await request<PushPreviewResponse>(
+        `projects/${project.id}/source/push-preview`,
+        input,
+        "POST",
+      );
+      setCheck({ key, response });
+    } catch (error) {
+      setCheck({ key, error });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <details className="source-push-preview">
+      <summary>Test push rules</summary>
+      <p className="small muted">
+        Try a hypothetical GitHub push against saved and unsaved rules. This
+        won’t save settings, contact GitHub, or deploy anything.
+      </p>
+      <div className="form-fields">
+        <div className="source-preview-grid">
+          <label>
+            Push branch
+            <input value={branch} onChange={(e) => setBranch(e.target.value)} />
+          </label>
+          <label>
+            Commit message
+            <input
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+            />
+          </label>
+        </div>
+        <label>
+          Changed paths (one per line)
+          <textarea
+            rows={2}
+            value={paths}
+            onChange={(e) => setPaths(e.target.value)}
+          />
+        </label>
+        <button type="button" onClick={preview} disabled={pending}>
+          {pending ? "Checking push…" : "Preview push"}
+        </button>
+      </div>
+      <ErrorMessage error={current?.error} />
+      <div aria-live="polite">
+        {current?.response ? (
+          <>
+            <p className="source-preview-delta">
+              {current.response.comparison.summary}
+            </p>
+            <div className="source-preview-grid">
+              <PushPreviewCard
+                title="Saved rules"
+                result={current.response.saved}
+              />
+              <PushPreviewCard
+                title="Unsaved draft"
+                result={current.response.draft}
+              />
+            </div>
+            <p className="small muted">
+              “Would deploy” means eligible under these rules, not a guarantee
+              that a deployment will succeed.
+            </p>
+          </>
+        ) : check?.response ? (
+          <p className="small muted">Inputs changed. Run the preview again.</p>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 function GitHubWebhookSettings() {
   const { project, refresh } = useProject();
   const { can } = useSession();
@@ -274,103 +462,123 @@ function GitHubWebhookSettings() {
     exclude_paths: filters?.exclude_paths ?? [],
     skip_markers: filters?.skip_markers ?? ["[skip ci]", "[ci skip]"],
   };
+  const [autoDeploy, setAutoDeploy] = useState(!!project.auto_deploy);
+  const [branches, setBranches] = useState(currentFilters.branches.join("\n"));
+  const [include, setInclude] = useState(
+    currentFilters.include_paths.join("\n"),
+  );
+  const [exclude, setExclude] = useState(
+    currentFilters.exclude_paths.join("\n"),
+  );
+  const [markers, setMarkers] = useState(
+    currentFilters.skip_markers.join("\n"),
+  );
+  const updatedFilters = {
+    branches: previewLines(branches),
+    include_paths: previewLines(include),
+    exclude_paths: previewLines(exclude),
+    skip_markers: previewLines(markers),
+  };
+  const changedFilters =
+    JSON.stringify(updatedFilters) !== JSON.stringify(currentFilters)
+      ? { webhook_filters: updatedFilters }
+      : {};
 
   return (
-    <AsyncForm
-      key={project.id}
-      disabled={!can("project.settings", project)}
-      onSubmit={async (form) => {
-        const lines = (name: string) =>
-          text(form, name)
-            .split("\n")
-            .map((line) => line.trim())
-            .filter(Boolean);
-        const updatedFilters = {
-          branches: lines("webhook_branches"),
-          include_paths: lines("webhook_include"),
-          exclude_paths: lines("webhook_exclude"),
-          skip_markers: lines("webhook_markers"),
-        };
-        await request(
-          `projects/${project.id}`,
-          {
-            ...(canEditAutoDeploy
-              ? { auto_deploy: form.has("auto_deploy") }
-              : {}),
-            ...(JSON.stringify(updatedFilters) !==
-            JSON.stringify(currentFilters)
-              ? { webhook_filters: updatedFilters }
-              : {}),
-          },
-          "PATCH",
-        );
-        await refresh();
-        ui.notify("Automatic deployment settings saved");
-      }}
-    >
-      <label className="inline-check">
-        <input
-          type="checkbox"
-          name="auto_deploy"
-          defaultChecked={project.auto_deploy}
-          disabled={!canEditAutoDeploy}
-        />
-        Auto-deploy on push
-      </label>
-      <div className="webhook-filters">
-        <div>
-          <h4>Webhook deploy filters</h4>
-          <p className="small muted">
-            One pattern per line. Use <code>*</code> within a path segment and
-            <code> ** </code> for any depth. At least one changed file must
-            match an include pattern (if set) without matching an exclude
-            pattern. Production still deploys only the shared branch.
-          </p>
+    <>
+      <AsyncForm
+        disabled={!can("project.settings", project)}
+        onSubmit={async () => {
+          await request(
+            `projects/${project.id}`,
+            {
+              ...(canEditAutoDeploy ? { auto_deploy: autoDeploy } : {}),
+              ...changedFilters,
+            },
+            "PATCH",
+          );
+          await refresh();
+          ui.notify("Automatic deployment settings saved");
+        }}
+      >
+        <label className="inline-check">
+          <input
+            type="checkbox"
+            name="auto_deploy"
+            checked={autoDeploy}
+            onChange={(e) => setAutoDeploy(e.target.checked)}
+            disabled={!canEditAutoDeploy}
+          />
+          Auto-deploy on push
+        </label>
+        <div className="webhook-filters">
+          <div>
+            <h4>Webhook deploy filters</h4>
+            <p className="small muted">
+              One pattern per line. Use <code>*</code> within a path segment and
+              <code> ** </code> for any depth. At least one changed file must
+              match an include pattern (if set) without matching an exclude
+              pattern. Production still deploys only the shared branch.
+            </p>
+          </div>
+          <div className="split">
+            <label>
+              Branches
+              <textarea
+                name="webhook_branches"
+                rows={2}
+                placeholder="main&#10;feature/**"
+                value={branches}
+                onChange={(e) => setBranches(e.target.value)}
+              />
+            </label>
+            <label>
+              Skip markers
+              <textarea
+                name="webhook_markers"
+                rows={2}
+                value={markers}
+                onChange={(e) => setMarkers(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="split">
+            <label>
+              Include paths
+              <textarea
+                name="webhook_include"
+                rows={2}
+                placeholder="src/**"
+                value={include}
+                onChange={(e) => setInclude(e.target.value)}
+              />
+            </label>
+            <label>
+              Exclude paths
+              <textarea
+                name="webhook_exclude"
+                rows={2}
+                placeholder="docs/**"
+                value={exclude}
+                onChange={(e) => setExclude(e.target.value)}
+              />
+            </label>
+          </div>
         </div>
-        <div className="split">
-          <label>
-            Branches
-            <textarea
-              name="webhook_branches"
-              rows={2}
-              placeholder="main&#10;feature/**"
-              defaultValue={currentFilters.branches.join("\n")}
-            />
-          </label>
-          <label>
-            Skip markers
-            <textarea
-              name="webhook_markers"
-              rows={2}
-              defaultValue={currentFilters.skip_markers.join("\n")}
-            />
-          </label>
-        </div>
-        <div className="split">
-          <label>
-            Include paths
-            <textarea
-              name="webhook_include"
-              rows={2}
-              placeholder="src/**"
-              defaultValue={currentFilters.include_paths.join("\n")}
-            />
-          </label>
-          <label>
-            Exclude paths
-            <textarea
-              name="webhook_exclude"
-              rows={2}
-              placeholder="docs/**"
-              defaultValue={currentFilters.exclude_paths.join("\n")}
-            />
-          </label>
-        </div>
-      </div>
-      <button type="submit" className="primary">
-        Save automatic deployments
-      </button>
-    </AsyncForm>
+        <button type="submit" className="primary">
+          Save automatic deployments
+        </button>
+      </AsyncForm>
+      <GitHubPushPreview
+        project={project}
+        draft={{
+          ...(canEditAutoDeploy && autoDeploy !== !!project.auto_deploy
+            ? { auto_deploy: autoDeploy }
+            : {}),
+          ...changedFilters,
+        }}
+      />
+    </>
   );
 }
 
@@ -387,7 +595,13 @@ function GitHubWebhook() {
           ? "The GitHub App delivers signed events automatically. A manually configured webhook is not needed for this source."
           : "A signed GitHub push queues a project deployment when automatic deployment is enabled and its webhook filters match."}
       </p>
-      <GitHubWebhookSettings />
+      <GitHubWebhookSettings
+        key={JSON.stringify([
+          project.branch,
+          project.auto_deploy,
+          project.webhook_filters,
+        ])}
+      />
       <LatestGitHubPush projectId={project.id} sourceInfo={sourceInfo} />
       {!project.github && (
         <>

@@ -948,7 +948,7 @@ func githubSHA(v string) bool {
 }
 
 func (a *Server) projectSourceAPI(w http.ResponseWriter, r *http.Request, p []string, uid string, x *access) bool {
-	if len(p) < 4 || p[1] != "projects" || p[3] != "source" || len(p) > 5 || len(p) == 5 && p[4] != "repositories" && p[4] != "external-config" {
+	if len(p) < 4 || p[1] != "projects" || p[3] != "source" || len(p) > 5 || len(p) == 5 && p[4] != "repositories" && p[4] != "external-config" && p[4] != "push-preview" {
 		return false
 	}
 	project := x.project(p[2])
@@ -959,6 +959,10 @@ func (a *Server) projectSourceAPI(w http.ResponseWriter, r *http.Request, p []st
 	ws := projectWorkspace(project)
 	if len(p) == 5 && p[4] == "external-config" {
 		a.externalConfigAPI(w, r, x, project)
+		return true
+	}
+	if len(p) == 5 && p[4] == "push-preview" {
+		a.projectPushPreview(w, r, project)
 		return true
 	}
 	if len(p) == 5 {
