@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -389,8 +390,11 @@ func (a *Server) projectPushStatus(x *access, project Record, unavailable string
 	return status
 }
 
-func (a *Server) projectSourceView(x *access, project Record) map[string]any {
+func (a *Server) projectSourceView(r *http.Request, x *access, project Record) map[string]any {
 	v := map[string]any{"kind": "", "branch": project.Branch, "can_manage": x.can(project, "project.source")}
+	if r != nil {
+		v["webhook_url"] = projectWebhookURL(a.githubPublicBase(r), a.publicWebhookURL(), project.ID)
+	}
 	unavailable := ""
 	switch {
 	case project.GitHub != nil:

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -9,21 +15,33 @@ import { SourceView } from "./SourceView";
 
 const state = vi.hoisted(() => ({
   project: {} as Project,
+  editable: true,
+  canManageEnvironments: true,
+  refresh: vi.fn(),
+  notify: vi.fn(),
 }));
 vi.mock("../../layouts/ProjectLayout", () => ({
-  useProject: () => ({ project: state.project }),
+  useProject: () => ({ project: state.project, refresh: state.refresh }),
 }));
 vi.mock("../../providers/SessionProvider", () => ({
-  useSession: () => ({ can: () => true }),
+  useSession: () => ({
+    can: (permission: string) =>
+      permission === "project.settings"
+        ? state.editable
+        : permission !== "environments.manage" || state.canManageEnvironments,
+  }),
 }));
 vi.mock("../../providers/UIProvider", () => ({
-  useUI: () => ({}),
+  useUI: () => ({ notify: state.notify }),
 }));
 vi.mock("../../components/ProjectHeading", () => ({
   ProjectHeading: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
 
 beforeEach(() => {
+  state.editable = true;
+  state.canManageEnvironments = true;
+  state.refresh.mockClear();
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -78,6 +96,130 @@ it("shows the payload URL and revealable secret for a manual source", () => {
   );
 });
 
+it("uses the server's public webhook URL for a manual source", async () => {
+  state.project = project;
+  const webhook_url =
+    "https://hooks.example.com/_public/webhooks/github/project-1";
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (path) =>
+    path === "/api/projects/project-1/source"
+      ? Response.json({ kind: "git", webhook_url })
+      : Response.json({ integrations: [] }),
+  );
+  renderSource();
+  await waitFor(() =>
+    expect(screen.getByLabelText("Payload URL")).toHaveValue(webhook_url),
+  );
+});
+
+it("saves changed webhook filters and allows clearing default skip markers", async () => {
+  state.project = { ...project, auto_deploy: true };
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => Response.json({}));
+  renderSource();
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Auto-deploy on push" }),
+  );
+  fireEvent.change(screen.getByLabelText("Branches"), {
+    target: { value: " main \n feature/**\n" },
+  });
+  fireEvent.change(screen.getByLabelText("Include paths"), {
+    target: { value: "src/**" },
+  });
+  fireEvent.change(screen.getByLabelText("Skip markers"), {
+    target: { value: "" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save automatic deployments" }),
+  );
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/projects/project-1",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({
+          auto_deploy: false,
+          webhook_filters: {
+            branches: ["main", "feature/**"],
+            include_paths: ["src/**"],
+            exclude_paths: [],
+            skip_markers: [],
+          },
+        }),
+      }),
+    ),
+  );
+  await waitFor(() => expect(state.refresh).toHaveBeenCalled());
+});
+
+it("reports an error saving automatic deployments without refreshing", async () => {
+  state.project = project;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_, options) =>
+    options?.method === "PATCH"
+      ? Response.json({ error: "Settings could not be saved" }, { status: 409 })
+      : Response.json({}),
+  );
+  renderSource();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save automatic deployments" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Settings could not be saved",
+  );
+  expect(state.refresh).not.toHaveBeenCalled();
+});
+
+it("shows automatic deployment settings read-only without project settings permission", () => {
+  state.project = { ...project, auto_deploy: true };
+  state.editable = false;
+  renderSource();
+  expect(
+    screen.getByRole("checkbox", { name: "Auto-deploy on push" }),
+  ).toBeChecked();
+  expect(
+    screen.getByRole("checkbox", { name: "Auto-deploy on push" }),
+  ).toBeDisabled();
+  expect(screen.getByLabelText("Branches")).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Save automatic deployments" }),
+  ).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save source" })).toBeEnabled();
+});
+
+it("lets settings editors save filters without permission to change auto-deploy", async () => {
+  state.project = { ...project, auto_deploy: true };
+  state.canManageEnvironments = false;
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => Response.json({}));
+  renderSource();
+  expect(
+    screen.getByRole("checkbox", { name: "Auto-deploy on push" }),
+  ).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Branches"), {
+    target: { value: "main" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save automatic deployments" }),
+  );
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/projects/project-1",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({
+          webhook_filters: {
+            branches: ["main"],
+            include_paths: [],
+            exclude_paths: [],
+            skip_markers: ["[skip ci]", "[ci skip]"],
+          },
+        }),
+      }),
+    ),
+  );
+});
+
 it("hides manual webhook controls for a GitHub App source even if it has a secret", () => {
   state.project = {
     ...project,
@@ -94,6 +236,9 @@ it("hides manual webhook controls for a GitHub App source even if it has a secre
   ).toBeVisible();
   expect(screen.queryByLabelText("Payload URL")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Webhook secret")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("checkbox", { name: "Auto-deploy on push" }),
+  ).toBeVisible();
   expect(
     screen.queryByRole("button", { name: "Show secret" }),
   ).not.toBeInTheDocument();
@@ -170,6 +315,9 @@ it("switches among ZIP, Git, and GitHub without mixing source fields", () => {
     screen.queryByRole("heading", { name: "Deployments" }),
   ).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Payload URL")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("checkbox", { name: "Auto-deploy on push" }),
+  ).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Git" }));
   expect(screen.getByLabelText("Repository URL")).toBeVisible();
   expect(screen.queryByLabelText("Replace ZIP file")).not.toBeInTheDocument();

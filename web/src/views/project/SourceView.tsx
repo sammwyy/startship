@@ -1,5 +1,9 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type UseQueryResult,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useProject } from "../../layouts/ProjectLayout";
 import { useLiveSubscription } from "../../providers/LiveProvider";
@@ -7,8 +11,11 @@ import { useSession } from "../../providers/SessionProvider";
 import { useUI } from "../../providers/UIProvider";
 import { request } from "../../services/api";
 import { queries } from "../../services/queries";
-import type { ProjectGitHubPushStatus } from "../../services/types";
-import { sourceRequest } from "../../lib/project";
+import type {
+  ProjectGitHubPushStatus,
+  ProjectSourceInfo,
+} from "../../services/types";
+import { sourceRequest, text } from "../../lib/project";
 import { SourceFields } from "../../components/SourceFields";
 import { ProjectHeading } from "../../components/ProjectHeading";
 import { AsyncForm, ErrorMessage, Field } from "../../components/ui";
@@ -133,13 +140,6 @@ function ExternalConfigPreview({ projectId }: { projectId: string }) {
   );
 }
 
-const settingsReasonCodes = new Set([
-  "auto_deploy_disabled",
-  "path_filter",
-  "branch_filter",
-  "skip_marker",
-]);
-
 function formatPushTime(unixSeconds: number) {
   return new Date(unixSeconds * 1000).toLocaleString();
 }
@@ -172,9 +172,13 @@ function pushBadge(status: ProjectGitHubPushStatus): {
   return { label: "No evidence", tone: "neutral" };
 }
 
-function LatestGitHubPush({ projectId }: { projectId: string }) {
-  useLiveSubscription({ topic: "project_source", project_id: projectId });
-  const sourceInfo = useQuery(queries.projectSource(projectId));
+function LatestGitHubPush({
+  projectId,
+  sourceInfo,
+}: {
+  projectId: string;
+  sourceInfo: UseQueryResult<ProjectSourceInfo>;
+}) {
   const status = sourceInfo.data?.push_status;
 
   if (sourceInfo.isPending && !status) {
@@ -243,13 +247,6 @@ function LatestGitHubPush({ projectId }: { projectId: string }) {
               View deployments
             </Link>
           )}
-          {!latest.deployment_id &&
-            latest.outcome === "skipped" &&
-            settingsReasonCodes.has(latest.reason_code) && (
-              <Link to={`/project/${projectId}/settings`}>
-                Deployment settings
-              </Link>
-            )}
         </div>
       )}
       {(status.evidence === "pending_delivery" ||
@@ -265,12 +262,168 @@ function LatestGitHubPush({ projectId }: { projectId: string }) {
   );
 }
 
+function GitHubWebhookSettings() {
+  const { project, refresh } = useProject();
+  const { can } = useSession();
+  const ui = useUI();
+  const canEditAutoDeploy = can("environments.manage", project);
+  const filters = project.webhook_filters;
+  const currentFilters = {
+    branches: filters?.branches ?? [],
+    include_paths: filters?.include_paths ?? [],
+    exclude_paths: filters?.exclude_paths ?? [],
+    skip_markers: filters?.skip_markers ?? ["[skip ci]", "[ci skip]"],
+  };
+
+  return (
+    <AsyncForm
+      key={project.id}
+      disabled={!can("project.settings", project)}
+      onSubmit={async (form) => {
+        const lines = (name: string) =>
+          text(form, name)
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean);
+        const updatedFilters = {
+          branches: lines("webhook_branches"),
+          include_paths: lines("webhook_include"),
+          exclude_paths: lines("webhook_exclude"),
+          skip_markers: lines("webhook_markers"),
+        };
+        await request(
+          `projects/${project.id}`,
+          {
+            ...(canEditAutoDeploy
+              ? { auto_deploy: form.has("auto_deploy") }
+              : {}),
+            ...(JSON.stringify(updatedFilters) !==
+            JSON.stringify(currentFilters)
+              ? { webhook_filters: updatedFilters }
+              : {}),
+          },
+          "PATCH",
+        );
+        await refresh();
+        ui.notify("Automatic deployment settings saved");
+      }}
+    >
+      <label className="inline-check">
+        <input
+          type="checkbox"
+          name="auto_deploy"
+          defaultChecked={project.auto_deploy}
+          disabled={!canEditAutoDeploy}
+        />
+        Auto-deploy on push
+      </label>
+      <div className="webhook-filters">
+        <div>
+          <h4>Webhook deploy filters</h4>
+          <p className="small muted">
+            One pattern per line. Use <code>*</code> within a path segment and
+            <code> ** </code> for any depth. At least one changed file must
+            match an include pattern (if set) without matching an exclude
+            pattern. Production still deploys only the shared branch.
+          </p>
+        </div>
+        <div className="split">
+          <label>
+            Branches
+            <textarea
+              name="webhook_branches"
+              rows={2}
+              placeholder="main&#10;feature/**"
+              defaultValue={currentFilters.branches.join("\n")}
+            />
+          </label>
+          <label>
+            Skip markers
+            <textarea
+              name="webhook_markers"
+              rows={2}
+              defaultValue={currentFilters.skip_markers.join("\n")}
+            />
+          </label>
+        </div>
+        <div className="split">
+          <label>
+            Include paths
+            <textarea
+              name="webhook_include"
+              rows={2}
+              placeholder="src/**"
+              defaultValue={currentFilters.include_paths.join("\n")}
+            />
+          </label>
+          <label>
+            Exclude paths
+            <textarea
+              name="webhook_exclude"
+              rows={2}
+              placeholder="docs/**"
+              defaultValue={currentFilters.exclude_paths.join("\n")}
+            />
+          </label>
+        </div>
+      </div>
+      <button type="submit" className="primary">
+        Save automatic deployments
+      </button>
+    </AsyncForm>
+  );
+}
+
+function GitHubWebhook() {
+  const { project } = useProject();
+  const [reveal, setReveal] = useState(false);
+  useLiveSubscription({ topic: "project_source", project_id: project.id });
+  const sourceInfo = useQuery(queries.projectSource(project.id));
+  return (
+    <section className="source-settings-webhook">
+      <h3>Automatic deployments</h3>
+      <p className="small muted">
+        {project.github
+          ? "The GitHub App delivers signed events automatically. A manually configured webhook is not needed for this source."
+          : "A signed GitHub push queues a project deployment when automatic deployment is enabled and its webhook filters match."}
+      </p>
+      <GitHubWebhookSettings />
+      <LatestGitHubPush projectId={project.id} sourceInfo={sourceInfo} />
+      {!project.github && (
+        <>
+          <Field
+            label="Payload URL"
+            readOnly
+            value={
+              project.webhook_secret
+                ? (sourceInfo.data?.webhook_url ??
+                  `${location.origin}/api/webhooks/github/${project.id}`)
+                : ""
+            }
+          />
+          <Field
+            label="Webhook secret"
+            readOnly
+            type={reveal ? "text" : "password"}
+            value={project.webhook_secret || "Connect a source first"}
+          />
+          <button onClick={() => setReveal(!reveal)}>
+            {reveal ? "Hide secret" : "Show secret"}
+          </button>
+          <p className="small muted">
+            Content type: application/json · Event: push
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function SourceView() {
   const { project, refresh } = useProject(),
     { can } = useSession(),
     client = useQueryClient(),
     ui = useUI(),
-    [reveal, setReveal] = useState(false),
     [saved, setSaved] = useState(0);
   return (
     <>
@@ -295,7 +448,6 @@ export function SourceView() {
                 queryKey: queries.projectSource(project.id).queryKey,
               });
               setSaved((value) => value + 1);
-              setReveal(false);
               ui.notify("Project source saved");
             }}
           >
@@ -317,40 +469,7 @@ export function SourceView() {
               use webhooks.
             </p>
           ) : (
-            <section className="source-settings-webhook">
-              <h3>GitHub webhook</h3>
-              <p className="small muted">
-                {project.github
-                  ? "The GitHub App delivers signed events automatically. A manually configured webhook is not needed for this source."
-                  : "A signed push queues a project deployment when automatic deployment is enabled and its webhook filters match."}
-              </p>
-              <LatestGitHubPush projectId={project.id} />
-              {!project.github && (
-                <>
-                  <Field
-                    label="Payload URL"
-                    readOnly
-                    value={
-                      project.webhook_secret
-                        ? `${location.origin}/api/webhooks/github/${project.id}`
-                        : ""
-                    }
-                  />
-                  <Field
-                    label="Webhook secret"
-                    readOnly
-                    type={reveal ? "text" : "password"}
-                    value={project.webhook_secret || "Connect a source first"}
-                  />
-                  <button onClick={() => setReveal(!reveal)}>
-                    {reveal ? "Hide secret" : "Show secret"}
-                  </button>
-                  <p className="small muted">
-                    Content type: application/json · Event: push
-                  </p>
-                </>
-              )}
-            </section>
+            <GitHubWebhook key={`webhook:${project.id}:${saved}`} />
           )}
         </section>
       </div>

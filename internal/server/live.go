@@ -100,6 +100,7 @@ type liveSub struct {
 	identity      sessionIdentity
 	requests      liveRequestState
 	requestSeq    uint64
+	request       *http.Request
 }
 
 func (s *liveSub) relevant(r Record) bool {
@@ -562,7 +563,7 @@ func (a *Server) liveData(ctx context.Context, uid string, s *liveSub) (any, map
 	case "certificates":
 		return map[string]any{"certificates": a.certificates(s.WorkspaceID)}, nil, r, ""
 	case "project_source":
-		return a.projectSourceView(x, r), nil, r, ""
+		return a.projectSourceView(s.request, x, r), nil, r, ""
 	case "uptime":
 		data, err := a.summarizeUptime(r, time.Now(), 30, true)
 		if err != nil {
@@ -797,6 +798,7 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 				return
 			}
 			req.identity = identity
+			req.request = r
 			a.touchSession(identity)
 			if old := subs[req.ID]; old != nil {
 				if old.cancel != nil {
@@ -969,6 +971,10 @@ func (a *Server) liveHandler(w http.ResponseWriter, r *http.Request, uid string)
 					key = "workspaces"
 				}
 				_, relevant := pending[key]
+				if s.Topic == "project_source" {
+					_, dashboardChanged := pending["system_dashboard"]
+					relevant = relevant || dashboardChanged
+				}
 				_, protectionChanged := pending["deployment_protection:"+s.ProjectID]
 				protectionChanged = protectionChanged && s.Topic == "environments"
 				relevant = relevant || protectionChanged

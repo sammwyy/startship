@@ -1006,7 +1006,7 @@ func (a *Server) projectSourceAPI(w http.ResponseWriter, r *http.Request, p []st
 	}
 	switch r.Method {
 	case "GET":
-		reply(w, 200, a.projectSourceView(x, project))
+		reply(w, 200, a.projectSourceView(r, x, project))
 	case "PUT":
 		if !x.can(project, "project.source") {
 			forbidden(w)

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { ListenAddressPicker } from "../components/ListenAddressPicker";
 import { ErrorMessage, Field, Loading } from "../components/ui";
 import { useLiveStatus, useLiveSubscription } from "../providers/LiveProvider";
@@ -58,13 +59,17 @@ export function DashboardListenPanel() {
       setDomainDraft(undefined);
       setProxiesDraft(undefined);
       setPublicURLDraft(undefined);
-      if (!data.public_url || data.public_url !== savedPublicURL)
+      if (
+        (data.public_url ?? "") !== savedPublicURL ||
+        (!data.public_url && (data.dashboard_domain ?? "") !== savedDomain)
+      )
         void client.invalidateQueries({
           queryKey: queries.githubApp().queryKey,
         });
     },
   });
   const cfg = status.data;
+  const sync = save.data?.github_webhook_sync;
   const value =
     (admin ? draft : undefined) ?? cfg?.dashboard_listen.join(", ") ?? "";
   const addresses = value
@@ -228,8 +233,10 @@ export function DashboardListenPanel() {
           />
           <p className="small muted" id="public-webhook-help">
             Optional. The router serves GitHub webhooks on this host, never the
-            dashboard or internal API. Startship uses it when creating a GitHub
-            App. HTTPS domains use the router’s ACME settings.
+            dashboard or internal API. Startship uses it for GitHub App
+            webhooks. Update any manually configured project webhooks using the
+            Payload URL on the project’s Source page. HTTPS domains use the
+            router’s ACME settings.
           </p>
           {publicURLUsesHTTP && (
             <p className="note router-warning" id="public-webhook-http-warning">
@@ -254,6 +261,17 @@ export function DashboardListenPanel() {
             </>
           )}
           <ErrorMessage error={save.error} />
+          {sync?.synced ? (
+            <p className="note" role="status">
+              GitHub App webhook synced to <code>{sync.webhook_url}</code>.
+            </p>
+          ) : sync?.error ? (
+            <p className="note router-warning" role="alert">
+              Dashboard settings saved, but the GitHub App webhook could not be
+              synced: {sync.error}. Retry in{" "}
+              <Link to="/system/github">GitHub App settings</Link>.
+            </p>
+          ) : null}
           {admin ? (
             <div className="form-actions">
               <button className="primary" disabled={!changed || save.isPending}>

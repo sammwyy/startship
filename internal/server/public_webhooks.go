@@ -15,6 +15,13 @@ import (
 const publicGitHubWebhookPrefix = "/_public/webhooks/github/"
 const legacyGitHubWebhookPrefix = "/api/webhooks/github/"
 
+func projectWebhookURL(dashboard, public, projectID string) string {
+	if public != "" {
+		return public + publicGitHubWebhookPrefix + projectID
+	}
+	return dashboard + legacyGitHubWebhookPrefix + projectID
+}
+
 func (a *Server) publicWebhookURL() string {
 	a.proxyMu.RLock()
 	defer a.proxyMu.RUnlock()

@@ -49,6 +49,20 @@ func getProjectSourceStatus(t *testing.T, h http.Handler, projectID string, cook
 	return generic, body.PushStatus, raw
 }
 
+func TestProjectSourceWebhookURL(t *testing.T) {
+	f := newRBACFixture(t)
+	f.a.setDashboardDomain("panel.example.com")
+	data, _, _ := getProjectSourceStatus(t, f.h, f.project.ID, f.alice)
+	if got, want := data["webhook_url"], "https://panel.example.com/api/webhooks/github/"+f.project.ID; got != want {
+		t.Fatalf("legacy webhook URL = %q, want %q", got, want)
+	}
+	f.a.setPublicWebhookURL("https://hooks.example.com")
+	data, _, _ = getProjectSourceStatus(t, f.h, f.project.ID, f.alice)
+	if got, want := data["webhook_url"], "https://hooks.example.com/_public/webhooks/github/"+f.project.ID; got != want {
+		t.Fatalf("public webhook URL = %q, want %q", got, want)
+	}
+}
+
 func TestProjectGitHubPushStatusDecisionsAndNoPayloadExposure(t *testing.T) {
 	f := newRBACFixture(t)
 	project := f.project

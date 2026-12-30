@@ -361,6 +361,7 @@ export interface ProjectSourceInfo {
   git_url?: string;
   archive?: string;
   unavailable?: string;
+  webhook_url?: string;
   push_status: ProjectGitHubPushStatus;
 }
 export interface GitHubIntegration {
@@ -662,6 +663,11 @@ export interface DashboardConfig {
   trusted_proxies?: string[];
   public_url?: string;
   suggested_public_url?: string;
+  github_webhook_sync?: {
+    synced: boolean;
+    webhook_url: string;
+    error?: string;
+  };
   https?: DashboardHTTPSStatus;
   config_path: string;
 }
