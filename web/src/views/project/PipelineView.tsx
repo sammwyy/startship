@@ -125,20 +125,22 @@ export function PipelineView() {
   return (
     <>
       <ProjectHeading title="Pipeline" />
-      {strategy && (
-        <StrategyEditor
-          key={`${project.id}:${strategy.version}`}
-          strategy={strategy}
-        />
-      )}
-      {strategy?.kind === "compose" ? null : isPending ? (
-        <Loading layout="cards" label="Loading pipeline templates…" />
-      ) : error ? (
-        <ErrorMessage error={error} />
-      ) : (
-        <PipelineEditor key={project.id} templates={data!} />
-      )}
-      <DeploymentHooksEditor />
+      <div className="settings-stack">
+        {strategy && (
+          <StrategyEditor
+            key={`${project.id}:${strategy.version}`}
+            strategy={strategy}
+          />
+        )}
+        {strategy?.kind === "compose" ? null : isPending ? (
+          <Loading layout="cards" label="Loading pipeline templates…" />
+        ) : error ? (
+          <ErrorMessage error={error} />
+        ) : (
+          <PipelineEditor key={project.id} templates={data!} />
+        )}
+        <DeploymentHooksEditor />
+      </div>
     </>
   );
 }
@@ -173,6 +175,9 @@ function StrategyEditor({ strategy }: { strategy: ProjectStrategy }) {
   return (
     <AsyncForm
       className="panel panel-pad project-form"
+      fieldsClassName={
+        kind === "standard" ? "form-fields-inline-actions" : "settings-stack"
+      }
       disabled={!can("project.settings", project)}
       onSubmit={async (form) => {
         await request(
@@ -427,6 +432,7 @@ function PipelineEditor({ templates }: { templates: PipelineTemplate[] }) {
         </p>
       )}
       <AsyncForm
+        fieldsClassName="settings-stack"
         onSubmit={async () => {
           if (!editable) return;
           await request(
@@ -517,54 +523,56 @@ function PipelineEditor({ templates }: { templates: PipelineTemplate[] }) {
           </fieldset>
         </section>
         <div className="panel pipeline-editor-tabs">
-          <div
-            role="tablist"
-            aria-label="Pipeline stages"
-            className="settings-navigation pipeline-tabs"
-          >
-            {tabs.map((value, index) => {
-              const configured =
-                JSON.stringify(stageValues(pipeline, value, auto)) !==
-                JSON.stringify(stageValues(defaults, value, auto));
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  id={`pipeline-tab-${value}`}
-                  aria-controls={`pipeline-panel-${value}`}
-                  aria-selected={tab === value}
-                  tabIndex={tab === value ? 0 : -1}
-                  onClick={() => selectTab(value)}
-                  onKeyDown={(event) => {
-                    let next = index;
-                    if (event.key === "ArrowRight")
-                      next = (index + 1) % tabs.length;
-                    else if (event.key === "ArrowLeft")
-                      next = (index + tabs.length - 1) % tabs.length;
-                    else if (event.key === "Home") next = 0;
-                    else if (event.key === "End") next = tabs.length - 1;
-                    else return;
-                    event.preventDefault();
-                    selectTab(tabs[next]);
-                    document
-                      .getElementById(`pipeline-tab-${tabs[next]}`)
-                      ?.focus();
-                  }}
-                >
-                  <span>{index + 1}</span> {tabNames[index]}{" "}
-                  {configured && (
-                    <span
-                      className="pipeline-tab-modified"
-                      aria-label="Differs from template defaults"
-                      title="Differs from template defaults"
-                    >
-                      Modified
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          <div className="panel-tab-header">
+            <div
+              role="tablist"
+              aria-label="Pipeline stages"
+              className="settings-navigation pipeline-tabs"
+            >
+              {tabs.map((value, index) => {
+                const configured =
+                  JSON.stringify(stageValues(pipeline, value, auto)) !==
+                  JSON.stringify(stageValues(defaults, value, auto));
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="tab"
+                    id={`pipeline-tab-${value}`}
+                    aria-controls={`pipeline-panel-${value}`}
+                    aria-selected={tab === value}
+                    tabIndex={tab === value ? 0 : -1}
+                    onClick={() => selectTab(value)}
+                    onKeyDown={(event) => {
+                      let next = index;
+                      if (event.key === "ArrowRight")
+                        next = (index + 1) % tabs.length;
+                      else if (event.key === "ArrowLeft")
+                        next = (index + tabs.length - 1) % tabs.length;
+                      else if (event.key === "Home") next = 0;
+                      else if (event.key === "End") next = tabs.length - 1;
+                      else return;
+                      event.preventDefault();
+                      selectTab(tabs[next]);
+                      document
+                        .getElementById(`pipeline-tab-${tabs[next]}`)
+                        ?.focus();
+                    }}
+                  >
+                    <span>{index + 1}</span> {tabNames[index]}{" "}
+                    {configured && (
+                      <span
+                        className="pipeline-tab-modified"
+                        aria-label="Differs from template defaults"
+                        title="Differs from template defaults"
+                      >
+                        Modified
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <section
             hidden={tab !== "build"}
