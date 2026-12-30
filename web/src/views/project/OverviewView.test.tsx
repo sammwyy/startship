@@ -112,7 +112,6 @@ describe("project overview", () => {
         "projects/p1",
         {
           name: "New storefront",
-          auto_deploy: true,
           previews: false,
           preview_namespace: "",
           root_dir: ".",
@@ -148,32 +147,14 @@ describe("project overview", () => {
       screen.getByLabelText("Project name").closest("fieldset")?.disabled,
     ).toBe(true);
   });
-  it("saves changed webhook filters and allows clearing default skip markers", async () => {
+  it("does not show deployment controls that are now managed on the Source page", () => {
     showSettings();
-    fireEvent.change(screen.getByLabelText("Branches"), {
-      target: { value: " main \n feature/**\n" },
-    });
-    fireEvent.change(screen.getByLabelText("Include paths"), {
-      target: { value: "src/**" },
-    });
-    fireEvent.change(screen.getByLabelText("Skip markers"), {
-      target: { value: "" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() =>
-      expect(state.request).toHaveBeenCalledWith(
-        "projects/p1",
-        expect.objectContaining({
-          webhook_filters: {
-            branches: ["main", "feature/**"],
-            include_paths: ["src/**"],
-            exclude_paths: [],
-            skip_markers: [],
-          },
-        }),
-        "PATCH",
-      ),
-    );
+    expect(screen.queryByLabelText("Branches")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Include paths")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Skip markers")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: /deploy.*push/i }),
+    ).not.toBeInTheDocument();
   });
   it("saves branch previews using the settings checkbox", async () => {
     showSettings();

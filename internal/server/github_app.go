@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -26,6 +27,12 @@ type githubAppSettings struct {
 	SettingsURL     string   `json:"settings_url,omitempty"`
 	Permissions     []string `json:"permissions"`
 	Events          []string `json:"events"`
+}
+
+type githubWebhookSyncResult struct {
+	Synced     bool   `json:"synced"`
+	WebhookURL string `json:"webhook_url"`
+	Error      string `json:"error,omitempty"`
 }
 
 var githubAppPermissions = []string{"Contents: Read-only", "Metadata: Read-only", "Pull requests: Read-only", "Members (organization): Read-only"}
@@ -55,15 +62,76 @@ func (a *Server) githubAppSettings(r *http.Request) githubAppSettings {
 }
 
 func githubAppWebhookURL(dashboard, public string) string {
-	if public != "" {
-		return public + publicGitHubWebhookPrefix + "app"
+	return projectWebhookURL(dashboard, public, "app")
+}
+
+func (a *Server) syncGitHubAppWebhook(ctx context.Context, dashboardBase string) *githubWebhookSyncResult {
+	if a.store == nil || a.store.DB == nil {
+		return nil
 	}
-	return dashboard + legacyGitHubWebhookPrefix + "app"
+	g, err := a.githubApp()
+	if err != nil {
+		return nil
+	}
+	return a.syncGitHubWebhook(ctx, g, dashboardBase)
+}
+
+func (a *Server) syncGitHubWebhook(ctx context.Context, g githubApp, dashboardBase string) *githubWebhookSyncResult {
+	targetURL := githubAppWebhookURL(dashboardBase, a.publicWebhookURL())
+	result := &githubWebhookSyncResult{WebhookURL: targetURL}
+	jwt, err := g.jwt()
+	if err == nil {
+		err = a.patchGitHubAppWebhook(ctx, jwt, targetURL, g.Secret)
+	}
+	result.Synced = err == nil
+	if err != nil {
+		result.Error = err.Error()
+	}
+	return result
+}
+
+func (a *Server) patchGitHubAppWebhook(ctx context.Context, jwt, targetURL, secret string) error {
+	return a.githubRequest(ctx, "PATCH", "/app/hook/config", jwt, map[string]any{
+		"url": targetURL, "content_type": "json", "secret": secret, "insecure_ssl": "0",
+	}, nil)
+}
+
+func (a *Server) reconcileGitHubAppWebhook(ctx context.Context) {
+	publicURL := a.publicWebhookURL()
+	if publicURL == "" {
+		return
+	}
+	g, err := a.githubApp()
+	if err != nil {
+		return
+	}
+	jwt, err := g.jwt()
+	if err != nil {
+		log.Printf("GitHub App webhook startup reconciliation: %v", err)
+		return
+	}
+	var cfg struct {
+		URL         string `json:"url"`
+		ContentType string `json:"content_type"`
+	}
+	if err := a.githubRequest(ctx, "GET", "/app/hook/config", jwt, nil, &cfg); err != nil {
+		log.Printf("GitHub App webhook startup reconciliation: %v", err)
+		return
+	}
+	targetURL := githubAppWebhookURL("", publicURL)
+	if cfg.URL == targetURL && cfg.ContentType == "json" || a.publicWebhookURL() != publicURL {
+		return
+	}
+	if err := a.patchGitHubAppWebhook(ctx, jwt, targetURL, g.Secret); err != nil {
+		log.Printf("GitHub App webhook startup reconciliation: %v", err)
+		return
+	}
+	log.Printf("GitHub App webhook synced to %s on startup", targetURL)
 }
 
 // githubSystemAPI serves the Platform Admin registration of the singleton GitHub App.
 func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []string, uid string, x *access) bool {
-	if len(p) < 3 || p[1] != "system" || p[2] != "github-app" || len(p) > 4 || len(p) == 4 && p[3] != "test" && p[3] != "manifest" {
+	if len(p) < 3 || p[1] != "system" || p[2] != "github-app" || len(p) > 4 || len(p) == 4 && p[3] != "test" && p[3] != "manifest" && p[3] != "sync-webhook" {
 		return false
 	}
 	if !x.admin {
@@ -82,6 +150,16 @@ func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []str
 		g, err := a.githubApp()
 		if err != nil {
 			fail(w, 409, "configure the GitHub App first")
+			return true
+		}
+		if p[3] == "sync-webhook" {
+			res := a.syncGitHubWebhook(r.Context(), g, a.githubPublicBase(r))
+			a.audit(r.Context(), uid, "github_app.sync_webhook", g.Slug, scopePlatform, "", map[string]any{"app_id": g.ID, "webhook_url": res.WebhookURL, "ok": res.Synced})
+			if !res.Synced {
+				fail(w, 502, res.Error)
+			} else {
+				reply(w, 200, map[string]any{"ok": true, "webhook_url": res.WebhookURL})
+			}
 			return true
 		}
 		result, err := a.testGitHubApp(r.Context(), g)

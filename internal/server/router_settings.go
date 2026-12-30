@@ -513,13 +513,14 @@ type dashboardHTTPSStatus struct {
 }
 
 type dashboardConfig struct {
-	DashboardListen    []string             `json:"dashboard_listen"`
-	DashboardDomain    string               `json:"dashboard_domain"`
-	PublicURL          string               `json:"public_url"`
-	SuggestedPublicURL string               `json:"suggested_public_url,omitempty"`
-	TrustedProxies     []string             `json:"trusted_proxies"`
-	HTTPS              dashboardHTTPSStatus `json:"https"`
-	ConfigPath         string               `json:"config_path"`
+	DashboardListen    []string                 `json:"dashboard_listen"`
+	DashboardDomain    string                   `json:"dashboard_domain"`
+	PublicURL          string                   `json:"public_url"`
+	SuggestedPublicURL string                   `json:"suggested_public_url,omitempty"`
+	TrustedProxies     []string                 `json:"trusted_proxies"`
+	HTTPS              dashboardHTTPSStatus     `json:"https"`
+	ConfigPath         string                   `json:"config_path"`
+	GitHubWebhookSync  *githubWebhookSyncResult `json:"github_webhook_sync,omitempty"`
 }
 
 func (a *Server) dashboardHTTPSStatus(settings config.Daemon) dashboardHTTPSStatus {
@@ -786,7 +787,13 @@ func (a *Server) updateDashboardSettings(w http.ResponseWriter, r *http.Request,
 		"public_url":       next.PublicURL,
 	})
 	a.live.publish(liveEvent{id: "system_dashboard", changeKey: "system_dashboard"})
-	reply(w, http.StatusOK, a.dashboardConfigFrom(next))
+	result := a.dashboardConfigFrom(next)
+	if publicURLChanged || (domainChanged && next.PublicURL == "") {
+		syncCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		result.GitHubWebhookSync = a.syncGitHubAppWebhook(syncCtx, a.githubPublicBase(r))
+	}
+	reply(w, http.StatusOK, result)
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}

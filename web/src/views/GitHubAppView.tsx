@@ -31,6 +31,14 @@ export function GitHubAppView() {
         {},
       ),
   });
+  const sync = useMutation({
+    mutationFn: () =>
+      request<{ ok: boolean; webhook_url: string }>(
+        "system/github-app/sync-webhook",
+        {},
+        "POST",
+      ),
+  });
   if (!app.data)
     return app.isError ? <ErrorMessage error={app.error} /> : <Loading />;
   const v = app.data;
@@ -101,29 +109,41 @@ export function GitHubAppView() {
           <ErrorMessage error={manifest.error} />
         </div>
       ) : (
-        <div className="app-actions">
-          <button disabled={test.isPending} onClick={() => test.mutate()}>
-            {test.isPending ? "Testing…" : "Test connection"}
-          </button>
-          {workspace && (
-            <Link
-              className="button"
-              to={`/workspace/${encodeURIComponent(workspace)}/integrations`}
-            >
-              Back to workspace Integrations
-            </Link>
+        <>
+          <Field label="Webhook URL" value={v.webhook_url} readOnly />
+          <div className="app-actions">
+            <button disabled={test.isPending} onClick={() => test.mutate()}>
+              {test.isPending ? "Testing…" : "Test connection"}
+            </button>
+            <button disabled={sync.isPending} onClick={() => sync.mutate()}>
+              {sync.isPending ? "Syncing…" : "Sync webhook URL"}
+            </button>
+            {workspace && (
+              <Link
+                className="button"
+                to={`/workspace/${encodeURIComponent(workspace)}/integrations`}
+              >
+                Back to workspace Integrations
+              </Link>
+            )}
+            {v.settings_url && (
+              <a
+                className="button"
+                href={v.settings_url}
+                target="_blank"
+                rel="noopener"
+              >
+                Open App settings on GitHub
+              </a>
+            )}
+          </div>
+          <ErrorMessage error={sync.error} />
+          {sync.data && (
+            <p className="note" role="status">
+              GitHub App webhook synced to <code>{sync.data.webhook_url}</code>.
+            </p>
           )}
-          {v.settings_url && (
-            <a
-              className="button"
-              href={v.settings_url}
-              target="_blank"
-              rel="noopener"
-            >
-              Open App settings on GitHub
-            </a>
-          )}
-        </div>
+        </>
       )}
       <ErrorMessage error={test.error} />
       {test.data && (

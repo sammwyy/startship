@@ -26,6 +26,7 @@ let config: RouterConfig;
 let interfaces: NetworkInterface[];
 let error: Error | undefined;
 let dashboardError: Error | undefined;
+let webhookSync: DashboardConfig["github_webhook_sync"];
 
 function renderView(
   live = false,
@@ -80,6 +81,7 @@ beforeEach(() => {
   ];
   error = undefined;
   dashboardError = undefined;
+  webhookSync = undefined;
   vi.mocked(request).mockReset();
   vi.mocked(request).mockImplementation(async (path, body, method) => {
     if (path === "system/interfaces") {
@@ -92,6 +94,7 @@ beforeEach(() => {
           ...dashboardConfig,
           ...(body as DashboardSettings),
         };
+        return { ...dashboardConfig, github_webhook_sync: webhookSync };
       }
       return dashboardConfig;
     }
@@ -147,6 +150,40 @@ it("shows the daemon’s custom config path once for both panels", async () => {
 });
 
 describe("node dashboard listen settings", () => {
+  it.each([true, false])(
+    "reports GitHub webhook sync after saving (synced: %s)",
+    async (synced) => {
+      const webhook_url =
+        "https://hooks.example.com/_public/webhooks/github/app";
+      webhookSync = {
+        synced,
+        webhook_url,
+        ...(synced ? {} : { error: "GitHub API returned HTTP 422" }),
+      };
+      const panel = renderView(false, "Dashboard");
+      const user = userEvent.setup();
+      const field = await panel.findByRole("textbox", {
+        name: "Public webhook URL",
+      });
+      await user.type(field, "https://hooks.example.com");
+      await user.click(panel.getByRole("button", { name: "Save" }));
+      if (synced) {
+        expect(await panel.findByRole("status")).toHaveTextContent(
+          `GitHub App webhook synced to ${webhook_url}`,
+        );
+      } else {
+        expect(await panel.findByRole("alert")).toHaveTextContent(
+          "Dashboard settings saved, but the GitHub App webhook could not be synced: GitHub API returned HTTP 422",
+        );
+        expect(
+          panel.getByRole("link", { name: "GitHub App settings" }),
+        ).toHaveAttribute("href", "/system/github");
+      }
+      expect(field).toHaveValue("https://hooks.example.com");
+      expect(panel.getByRole("button", { name: "Save" })).toBeDisabled();
+    },
+  );
+
   it("requires saving a detected webhook address and lets the admin edit it", async () => {
     dashboardConfig.suggested_public_url = "http://203.0.113.10";
     const panel = renderView(false, "Dashboard");
@@ -192,6 +229,9 @@ describe("node dashboard listen settings", () => {
         "PUT",
       ),
     );
+    expect(
+      panel.queryByText(/GitHub App webhook synced/),
+    ).not.toBeInTheDocument();
   });
 
   it("switches between a detected interface, any interface, and custom addresses", async () => {

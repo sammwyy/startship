@@ -105,7 +105,7 @@ func (c Client) Request(ctx context.Context, method, endpoint, token string, inp
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return ResponseError{res.StatusCode}
 	}
-	if json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(output) != nil {
+	if output != nil && json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(output) != nil {
 		return errors.New("invalid GitHub API response")
 	}
 	return nil

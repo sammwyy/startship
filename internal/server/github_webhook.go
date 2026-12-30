@@ -240,6 +240,11 @@ func (a *Server) wakeGitHubDispatcher() {
 
 func (a *Server) runGitHubDispatcher(ctx context.Context) {
 	a.githubWake = make(chan struct{}, 1)
+	go func() {
+		syncCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		a.reconcileGitHubAppWebhook(syncCtx)
+	}()
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
