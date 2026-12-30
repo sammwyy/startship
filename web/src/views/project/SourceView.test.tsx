@@ -169,6 +169,144 @@ it("reports an error saving automatic deployments without refreshing", async () 
   expect(state.refresh).not.toHaveBeenCalled();
 });
 
+it("compares saved and draft push rules without saving", async () => {
+  state.project = {
+    ...project,
+    branch: "main",
+    auto_deploy: true,
+    webhook_filters: { include_paths: ["src/**"] },
+  };
+  const production = {
+    eligible: false,
+    summary: "Branch mismatch",
+    detail: 'Production tracks "main", not "feature/docs".',
+  };
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (path) =>
+      path === "/api/projects/project-1/source/push-preview"
+        ? Response.json({
+            saved: {
+              filter: {
+                allowed: false,
+                summary: "Skipped by path filters",
+                detail: "No changed files matched src/**.",
+              },
+              production,
+              other_targets: [],
+            },
+            draft: {
+              filter: {
+                allowed: true,
+                summary: "Matched deploy filters",
+                detail: "A changed path matched.",
+              },
+              production,
+              other_targets: [],
+            },
+            comparison: { summary: "Filters: skipped → matched" },
+          })
+        : Response.json({}),
+    );
+  renderSource();
+  fireEvent.change(screen.getByLabelText("Include paths"), {
+    target: { value: "  docs/** " },
+  });
+  fireEvent.click(screen.getByText("Test push rules"));
+  expect(screen.getByLabelText("Push branch")).toHaveValue("main");
+  fireEvent.change(screen.getByLabelText("Push branch"), {
+    target: { value: "feature/docs" },
+  });
+  fireEvent.change(screen.getByLabelText("Changed paths (one per line)"), {
+    target: { value: "  docs/guide.md \n\n" },
+  });
+  fireEvent.change(screen.getByLabelText("Commit message"), {
+    target: { value: "Update guide" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Auto-deploy on push" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Preview push" }));
+  expect(await screen.findByText("Filters: skipped → matched")).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/projects/project-1/source/push-preview",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        branch: "feature/docs",
+        changed_paths: ["docs/guide.md"],
+        commit_message: "Update guide",
+        draft: {
+          auto_deploy: false,
+          webhook_filters: {
+            branches: [],
+            include_paths: ["docs/**"],
+            exclude_paths: [],
+            skip_markers: ["[skip ci]", "[ci skip]"],
+          },
+        },
+      }),
+    }),
+  );
+  expect(
+    fetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
+  ).toBe(false);
+  expect(state.refresh).not.toHaveBeenCalled();
+  const saved = within(screen.getByRole("article", { name: "Saved rules" }));
+  const draft = within(screen.getByRole("article", { name: "Unsaved draft" }));
+  expect(saved.getByText("No changed files matched src/**.")).toBeVisible();
+  expect(saved.getAllByText("Skipped")).toHaveLength(2);
+  expect(draft.getByText("Matched")).toBeVisible();
+  expect(draft.getByText("Skipped")).toBeVisible();
+  expect(draft.getByText(production.detail)).toBeVisible();
+
+  fireEvent.change(screen.getByLabelText("Include paths"), {
+    target: { value: "src/**" },
+  });
+  expect(
+    screen.queryByRole("article", { name: "Unsaved draft" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Inputs changed. Run the preview again."),
+  ).toBeVisible();
+});
+
+it("allows a read-only viewer to test an empty push and surfaces preview failures", async () => {
+  state.project = { ...project, branch: "main" };
+  state.editable = false;
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (path) =>
+      path === "/api/projects/project-1/source/push-preview"
+        ? Response.json(
+            { error: "Could not evaluate this push" },
+            { status: 500 },
+          )
+        : Response.json({}),
+    );
+  renderSource();
+  fireEvent.click(screen.getByText("Test push rules"));
+  fireEvent.click(screen.getByRole("button", { name: "Preview push" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not evaluate this push",
+  );
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/projects/project-1/source/push-preview",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        branch: "main",
+        changed_paths: [],
+        commit_message: "",
+        draft: {},
+      }),
+    }),
+  );
+  expect(
+    screen.queryByRole("article", { name: "Saved rules" }),
+  ).not.toBeInTheDocument();
+});
+
 it("shows automatic deployment settings read-only without project settings permission", () => {
   state.project = { ...project, auto_deploy: true };
   state.editable = false;

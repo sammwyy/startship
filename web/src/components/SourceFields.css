@@ -236,6 +236,60 @@
 .source-push-meta a:hover {
   text-decoration: underline;
 }
+.source-push-preview {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.source-push-preview > summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+.source-push-preview p {
+  margin: 6px 0;
+}
+.source-push-preview label {
+  margin-bottom: 12px;
+}
+.source-push-preview textarea {
+  min-height: 0;
+}
+.source-push-preview .source-push-badge-ok {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 35%, var(--line));
+}
+.source-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 8px;
+}
+.source-preview-delta {
+  padding-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.source-preview-card {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.source-preview-card h5 {
+  margin: 0;
+  font-size: 14px;
+}
+.source-preview-decision {
+  margin-top: 8px;
+}
+.source-preview-decision strong {
+  font-size: 13px;
+}
+.source-preview-targets {
+  margin: 8px 0 0;
+  padding-inline-start: 18px;
+}
 .source-settings button[type="submit"] {
   margin-top: 12px;
 }

@@ -1492,37 +1492,14 @@ func (a *Server) handleGitHubEventWithSource(ctx context.Context, project Record
 			DeploymentsCount: count,
 		})
 	}
-	productionBranch, productionEnabled := project.Branch, true
-	productionRefKind, productionState := "", "enabled"
-	var matching []store.Environment
-	var disabledBranchEnv string
-	err := a.store.Tx(func(tx *store.Tx) error {
-		envs, err := tx.EnvironmentsForProject(project.ID)
-		if err != nil {
-			return err
-		}
-		for _, env := range envs {
-			ref := project.Branch
-			if env.SourceRef != nil {
-				ref = *env.SourceRef
-			}
-			if env.Production {
-				productionBranch = ref
-				productionRefKind, productionState = env.RefKind, env.State
-				productionEnabled = env.State == "enabled" && env.RefKind != "tag"
-			}
-			if !env.Production && env.Kind == "persistent" && env.RefKind != "tag" && env.State == "enabled" && env.AutoDeploy && ref == branch {
-				matching = append(matching, env)
-			} else if !env.Production && env.Kind == "persistent" && env.RefKind != "tag" && ref == branch && disabledBranchEnv == "" {
-				disabledBranchEnv = env.Name
-			}
-		}
-		return nil
-	})
+	targets, err := a.githubPushTargets(project, branch)
 	if err != nil {
 		recordPush("failed", "environment_lookup_failed", "Could not evaluate deployment environments", "Startship could not read this project's deployment environments when the push arrived.", "", 0)
 		return 500, map[string]string{"error": "could not read deployment environments"}
 	}
+	productionBranch, productionEnabled := targets.productionBranch, targets.productionEnabled
+	productionRefKind, productionState := targets.productionRefKind, targets.productionState
+	matching, disabledBranchEnv := targets.matching, targets.disabledBranchEnv
 	isPush := kind == "push" && !remove && strings.HasPrefix(event.Ref, "refs/heads/")
 	if isPush && len(matching) > 0 {
 		releases := []apiRecord{}
