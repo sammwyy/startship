@@ -6,11 +6,108 @@ import { ServicePicker } from "../components/ServiceUI";
 import { useUI } from "../providers/UIProvider";
 import { request } from "../services/api";
 import { queries } from "../services/queries";
-import type { GitHubAppSettings } from "../services/types";
+import type {
+  GitHubAppSettings,
+  GitHubWebhookDiagnostics,
+} from "../services/types";
 import { text } from "../lib/project";
 import { AsyncForm, ErrorMessage, Field, Loading } from "../components/ui";
 import { useGitHubManifest } from "./useGitHubManifest";
 import "./WorkspaceIntegrationsView.css";
+
+const diagnosticLabels: Record<GitHubWebhookDiagnostics["status"], string> = {
+  mismatch: "URL mismatch",
+  delivery_failed: "Delivery failed",
+  no_deliveries: "No deliveries",
+  ok: "Matched",
+};
+
+function WebhookDiagnostics({ result }: { result: GitHubWebhookDiagnostics }) {
+  const delivery = result.latest_delivery;
+  return (
+    <section
+      className="github-webhook-diagnostics"
+      aria-label="Webhook delivery check"
+      aria-live="polite"
+    >
+      <header>
+        <h3>Webhook delivery check</h3>
+        <span className="integration-pill" data-status={result.status}>
+          {result.status === "mismatch" && result.url_matches
+            ? "Content type mismatch"
+            : diagnosticLabels[result.status]}
+        </span>
+      </header>
+      <p className="small muted">{result.summary}</p>
+      <dl className="github-webhook-urls">
+        <div>
+          <dt>Expected by Startship</dt>
+          <dd>
+            <code>{result.expected_url || "Not set"}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Configured on GitHub</dt>
+          <dd>
+            <code>{result.github_url || "Not set"}</code>
+          </dd>
+          {result.content_type !== "json" && (
+            <dd className="small muted">
+              Content type: {result.content_type || "Not set"} (expected JSON)
+            </dd>
+          )}
+        </div>
+      </dl>
+      <h4>Latest GitHub delivery</h4>
+      {delivery ? (
+        <dl className="github-webhook-delivery">
+          <div>
+            <dt>Result</dt>
+            <dd>
+              {delivery.status_code
+                ? `HTTP ${delivery.status_code}`
+                : "No HTTP response"}
+              {delivery.status && ` · ${delivery.status}`}
+            </dd>
+          </div>
+          <div>
+            <dt>Event</dt>
+            <dd>
+              {delivery.event || "Unknown"}
+              {delivery.action && ` · ${delivery.action}`}
+            </dd>
+          </div>
+          <div>
+            <dt>Attempted at</dt>
+            <dd>
+              {delivery.delivered_at ? (
+                <time dateTime={delivery.delivered_at}>
+                  {new Date(delivery.delivered_at).toLocaleString()}
+                </time>
+              ) : (
+                "Not reported"
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Duration</dt>
+            <dd>{delivery.duration} s</dd>
+          </div>
+          <div>
+            <dt>Redelivery</dt>
+            <dd>{delivery.redelivery ? "Yes" : "No"}</dd>
+          </div>
+        </dl>
+      ) : (
+        <p className="small muted">No delivery history reported by GitHub.</p>
+      )}
+      <div className="github-webhook-guidance">
+        <h4>Next steps</h4>
+        <p className="small">{result.guidance}</p>
+      </div>
+    </section>
+  );
+}
 
 export function GitHubAppView() {
   const ui = useUI(),
@@ -31,6 +128,12 @@ export function GitHubAppView() {
         {},
       ),
   });
+  const diagnostics = useMutation({
+    mutationFn: () =>
+      request<GitHubWebhookDiagnostics>(
+        "system/github-app/webhook-diagnostics",
+      ),
+  });
   const sync = useMutation({
     mutationFn: () =>
       request<{ ok: boolean; webhook_url: string }>(
@@ -38,6 +141,7 @@ export function GitHubAppView() {
         {},
         "POST",
       ),
+    onSuccess: () => diagnostics.reset(),
   });
   if (!app.data)
     return app.isError ? <ErrorMessage error={app.error} /> : <Loading />;
@@ -118,6 +222,12 @@ export function GitHubAppView() {
             <button disabled={sync.isPending} onClick={() => sync.mutate()}>
               {sync.isPending ? "Syncing…" : "Sync webhook URL"}
             </button>
+            <button
+              disabled={diagnostics.isPending || sync.isPending}
+              onClick={() => diagnostics.mutate()}
+            >
+              {diagnostics.isPending ? "Checking…" : "Check webhook delivery"}
+            </button>
             {workspace && (
               <Link
                 className="button"
@@ -143,6 +253,8 @@ export function GitHubAppView() {
               GitHub App webhook synced to <code>{sync.data.webhook_url}</code>.
             </p>
           )}
+          <ErrorMessage error={diagnostics.error} />
+          {diagnostics.data && <WebhookDiagnostics result={diagnostics.data} />}
         </>
       )}
       <ErrorMessage error={test.error} />
@@ -177,6 +289,7 @@ export function GitHubAppView() {
                 "PUT",
               );
               client.setQueryData(queries.githubApp().queryKey, saved);
+              diagnostics.reset();
               ui.notify("GitHub App saved");
             }}
           >

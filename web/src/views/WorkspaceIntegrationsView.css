@@ -305,6 +305,64 @@ a.integration-login:hover {
 .github-app-setup p {
   margin: 0;
 }
+.github-webhook-diagnostics {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.github-webhook-diagnostics > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.github-webhook-diagnostics :is(h3, h4, p, dl, dd) {
+  margin: 0;
+}
+.github-webhook-diagnostics .integration-pill[data-status="ok"] {
+  color: var(--success);
+}
+.github-webhook-diagnostics .integration-pill[data-status="mismatch"] {
+  color: var(--warning);
+}
+.github-webhook-diagnostics .integration-pill[data-status="delivery_failed"] {
+  color: var(--error);
+}
+.github-webhook-urls,
+.github-webhook-delivery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.github-webhook-delivery {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+}
+.github-webhook-diagnostics dt {
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+}
+.github-webhook-urls > div,
+.github-webhook-guidance {
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+}
+.github-webhook-guidance {
+  display: grid;
+  gap: 0.3rem;
+}
+@media (max-width: 560px) {
+  .github-webhook-urls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .github-app-manual {
   margin-top: 1rem;
   padding-top: 1rem;

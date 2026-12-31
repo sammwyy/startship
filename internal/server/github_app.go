@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -33,6 +34,31 @@ type githubWebhookSyncResult struct {
 	Synced     bool   `json:"synced"`
 	WebhookURL string `json:"webhook_url"`
 	Error      string `json:"error,omitempty"`
+}
+
+type githubWebhookDelivery struct {
+	ID          int64   `json:"id"`
+	DeliveredAt string  `json:"delivered_at"`
+	Event       string  `json:"event"`
+	Action      string  `json:"action"`
+	Status      string  `json:"status"`
+	StatusCode  int     `json:"status_code"`
+	Duration    float64 `json:"duration"`
+	Redelivery  bool    `json:"redelivery"`
+	Succeeded   bool    `json:"succeeded"`
+}
+
+type githubWebhookDiagnostics struct {
+	ExpectedURL    string                 `json:"expected_url"`
+	GitHubURL      string                 `json:"github_url"`
+	ContentType    string                 `json:"content_type"`
+	InsecureSSL    string                 `json:"insecure_ssl"`
+	URLMatches     bool                   `json:"url_matches"`
+	ConfigMatches  bool                   `json:"config_matches"`
+	Status         string                 `json:"status"`
+	Summary        string                 `json:"summary"`
+	Guidance       string                 `json:"guidance"`
+	LatestDelivery *githubWebhookDelivery `json:"latest_delivery"`
 }
 
 var githubAppPermissions = []string{"Contents: Read-only", "Metadata: Read-only", "Pull requests: Read-only", "Members (organization): Read-only"}
@@ -129,9 +155,77 @@ func (a *Server) reconcileGitHubAppWebhook(ctx context.Context) {
 	log.Printf("GitHub App webhook synced to %s on startup", targetURL)
 }
 
+func sanitizeDiagnosticURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "(invalid URL)"
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
+}
+
+func (a *Server) diagnoseGitHubAppWebhook(ctx context.Context, r *http.Request, g githubApp) (githubWebhookDiagnostics, error) {
+	var result githubWebhookDiagnostics
+	jwt, err := g.jwt()
+	if err != nil {
+		return result, errors.New("could not authenticate the GitHub App")
+	}
+	var cfg struct {
+		URL         string `json:"url"`
+		ContentType string `json:"content_type"`
+		InsecureSSL string `json:"insecure_ssl"`
+	}
+	if err := a.githubRequest(ctx, http.MethodGet, "/app/hook/config", jwt, nil, &cfg); err != nil {
+		return result, err
+	}
+	var deliveries []githubWebhookDelivery
+	if err := a.githubRequest(ctx, http.MethodGet, "/app/hook/deliveries?per_page=1", jwt, nil, &deliveries); err != nil {
+		return result, err
+	}
+	expected := githubAppWebhookURL(a.githubPublicBase(r), a.publicWebhookURL())
+	result.ExpectedURL = sanitizeDiagnosticURL(expected)
+	result.GitHubURL = sanitizeDiagnosticURL(cfg.URL)
+	result.ContentType, result.InsecureSSL = cfg.ContentType, cfg.InsecureSSL
+	result.URLMatches = cfg.URL != "" && cfg.URL == expected
+	result.ConfigMatches = result.URLMatches && cfg.ContentType == "json"
+	if len(deliveries) > 0 {
+		result.LatestDelivery = &deliveries[0]
+		code := result.LatestDelivery.StatusCode
+		result.LatestDelivery.Succeeded = code >= 200 && code < 300
+	}
+	switch {
+	case !result.ConfigMatches:
+		result.Status = "mismatch"
+		result.Summary = "The webhook settings on GitHub differ from what Startship expects."
+		result.Guidance = "Check the public webhook URL in System > Network, then use Sync webhook URL to align the App settings. The comparison includes URL details hidden from this check."
+	case result.LatestDelivery == nil:
+		result.Status = "no_deliveries"
+		result.Summary = "GitHub has no recorded App webhook deliveries."
+		result.Guidance = "Check again after a real App event, such as a push to a repository where the App is installed."
+	case !result.LatestDelivery.Succeeded:
+		result.Status = "delivery_failed"
+		result.Summary = "GitHub reports that its latest App webhook delivery failed."
+		if result.LatestDelivery.StatusCode == http.StatusUnauthorized {
+			result.Guidance = "Check that the webhook secret is in sync (Sync webhook URL) and that GitHub can reach the webhook endpoint without dashboard authentication."
+		} else {
+			result.Guidance = "Check that GitHub can reach the public webhook endpoint and that your proxy routes it to Startship."
+		}
+	default:
+		result.Status = "ok"
+		result.Summary = "The current settings match, and GitHub reports a successful past delivery."
+		result.Guidance = "After changing the URL, check again after a new App event."
+	}
+	if result.LatestDelivery != nil {
+		result.Guidance += " GitHub’s delivery summary does not say which URL was used. The delivery may have targeted a different URL and does not verify today’s URL."
+	}
+	return result, nil
+}
+
 // githubSystemAPI serves the Platform Admin registration of the singleton GitHub App.
 func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []string, uid string, x *access) bool {
-	if len(p) < 3 || p[1] != "system" || p[2] != "github-app" || len(p) > 4 || len(p) == 4 && p[3] != "test" && p[3] != "manifest" && p[3] != "sync-webhook" {
+	if len(p) < 3 || p[1] != "system" || p[2] != "github-app" || len(p) > 4 || len(p) == 4 && p[3] != "test" && p[3] != "manifest" && p[3] != "sync-webhook" && p[3] != "webhook-diagnostics" {
 		return false
 	}
 	if !x.admin {
@@ -139,7 +233,14 @@ func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []str
 		return true
 	}
 	if len(p) == 4 {
-		if r.Method != "POST" {
+		method := http.MethodPost
+		if p[3] == "webhook-diagnostics" {
+			method = http.MethodGet
+		}
+		if r.Method != method {
+			if p[3] == "webhook-diagnostics" {
+				w.Header().Set("Allow", method)
+			}
 			fail(w, 405, "method not allowed")
 			return true
 		}
@@ -150,6 +251,15 @@ func (a *Server) githubSystemAPI(w http.ResponseWriter, r *http.Request, p []str
 		g, err := a.githubApp()
 		if err != nil {
 			fail(w, 409, "configure the GitHub App first")
+			return true
+		}
+		if p[3] == "webhook-diagnostics" {
+			result, err := a.diagnoseGitHubAppWebhook(r.Context(), r, g)
+			if err != nil {
+				fail(w, 502, err.Error())
+			} else {
+				reply(w, 200, result)
+			}
 			return true
 		}
 		if p[3] == "sync-webhook" {

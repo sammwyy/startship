@@ -415,6 +415,29 @@ export interface GitHubAppSettings {
   permissions: string[];
   events: string[];
 }
+export interface GitHubWebhookDelivery {
+  id: number;
+  delivered_at: string;
+  event: string;
+  action: string;
+  status: string;
+  status_code: number;
+  duration: number;
+  redelivery: boolean;
+  succeeded: boolean;
+}
+export interface GitHubWebhookDiagnostics {
+  expected_url: string;
+  github_url: string;
+  content_type: string;
+  insecure_ssl: string;
+  url_matches: boolean;
+  config_matches: boolean;
+  status: "mismatch" | "delivery_failed" | "no_deliveries" | "ok";
+  summary: string;
+  guidance: string;
+  latest_delivery: GitHubWebhookDelivery | null;
+}
 export interface EnvironmentLimits {
   memory_mb?: number;
   cpus?: number;
